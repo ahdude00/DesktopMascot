@@ -1,0 +1,174 @@
+#pragma once
+
+#include "Robot.h"
+#include "Util.h"
+
+#include <QElapsedTimer>
+#include <QRectF>
+#include <QVector>
+#include <QWidget>
+#include <memory>
+#include <optional>
+
+class BedWindow;
+
+// Gardi'nin şeffaf, her zaman üstte duran penceresi. Fizik (yer çekimi, zıplama, yürüme),
+// üzerinde durulabilen platformlar (görev çubukları ve pencere üst kenarları), saklanma,
+// sürükle-bırak ve fare etkileşimleri burada; ne zaman ne yapacağına Brain karar verir.
+class PetWindow : public QWidget {
+    Q_OBJECT
+public:
+    enum class Mode { Ground, Charge, Air, Drag, Hide };
+    enum class Bed { None, Going, Hopping, Lying, Rising }; // yatağa yürüyor / atlıyor / yatıyor / kalkıyor
+    enum class ChaseEnd { GaveUp, Released, Escaped }; // yakalayamadı / kendisi bıraktı / sen kurtuldun
+
+    explicit PetWindow(QWidget* parent = nullptr);
+    ~PetWindow() override;
+
+    Robot& robot() { return m_robot; }
+    Mode mode() const { return m_mode; }
+    bool shaking() const { return m_shaking; }
+    bool isIdle() const
+    {
+        return m_mode == Mode::Ground && !m_walkTo && !chasing() && !holding() && m_bed == Bed::None && !petting() && !m_puppet;
+    }
+    bool petting() const; // şu an başı okşanıyor (ayaktayken ya da yatakta)
+    Bed bedState() const { return m_bed; }
+    const BedWindow* bedWindow() const { return m_bedWin.get(); }
+    bool chasing() const { return m_chaseT > 0; }
+    bool holding() const { return m_holdT > 0; }
+    bool onWindow() const { return m_mode == Mode::Ground && m_support.hwnd != 0; }
+    bool hiding() const { return m_mode == Mode::Hide; }
+    QPointF feet() const { return {m_fx, m_fy}; }
+    double scale() const { return m_S; }
+    QRect screenArea() const;
+
+    void step(double dt);
+    void jump(double power, double vx = 0);
+    bool jumpTo(QPointF target);
+    std::optional<QPointF> pickJumpTarget(bool windowsOnly) const;
+    void walkTo(double x);
+    void walkRandom();
+    void walkToEdge();
+    void walkToScreenCenter();
+    void stopWalking() { m_walkTo.reset(); }
+    // Görev çubuğunda x'e yürür; bir pencerenin üstündeyse önce o taraftaki kenardan iner. Vardıysa true.
+    bool walkOnGround(double x);
+    bool walking() const { return m_walkTo.has_value(); }
+    void setSpeed(double k) { m_speedK = k; } // yürüme hızı çarpanı (oyunlarda koşar)
+    void setLean(double deg) { m_extraLean = deg; } // öne/yana eğilme (çiçek koparırken)
+    // Kukla: Gardi yerinde durur, kendi penceresi onu çizmez ve tıklanmaz; onu bir sahne penceresi
+    // (ör. şezlong) çizer.
+    void setPuppet(bool on);
+    bool puppet() const { return m_puppet; }
+    // Kuklayken fizik çalışmaz; ayakların yerini (ör. uçan süpürge) sahne söyler, konuşma balonu da onu izler.
+    void setPuppetFeet(QPointF feet);
+    void glance(QPointF dir, double sec);
+    bool hideBehind();
+    void popOut(bool found, bool announce = true);
+    void recall(); // imlecin olduğu ekranın üstünden aşağı bırakır
+    // İmleci sec saniye kovalar; yakalarsa bir süre tutup sağa sola çekiştirir.
+    // Herhangi bir fare tuşu ya da Esc imleci hemen kurtarır.
+    bool chase(double sec);
+    void stopChase() { endChase(ChaseEnd::Escaped, false); }
+    // Ekranın en yakın alt köşesinde yatak açar, oraya yürüyüp yatar. wakeUp yorganı atıp kalkar.
+    void goToBed();
+    void wakeUp();
+    void place(QPointF feet, QPointF velocity); // verilen noktadan havaya bırakır
+    QString describeWorld() const;              // test/hata ayıklama için platform listesi
+
+signals:
+    void poked();
+    void petted();
+    void released(bool shaken);
+    void landed(double impact, bool fellOff);
+    void hideEnded(bool found);
+    void riding();
+    void caught();
+    void bedPoked();
+    void chaseEnded(PetWindow::ChaseEnd how);
+    void menuRequested(const QPoint& globalPos);
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void mousePressEvent(QMouseEvent* e) override;
+    void mouseMoveEvent(QMouseEvent* e) override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
+    void leaveEvent(QEvent*) override;
+    void showEvent(QShowEvent*) override;
+    void hideEvent(QHideEvent*) override;
+
+private:
+    // Üzerinde durulabilen yatay kenar. hwnd == 0 ise bir görev çubuğunun üstüdür.
+    struct Platform {
+        double x1 = 0, x2 = 0, y = 0;
+        quintptr hwnd = 0;
+    };
+
+    QPointF feetLocal() const;
+    QPointF toRobot(QPointF widgetPos) const;
+    bool hit(QPointF widgetPos) const;
+    bool headHit(QPointF widgetPos) const;
+    double groundAt(double x, double y) const;
+    std::optional<Platform> platformAt(double x, double y) const;
+    std::optional<double> columnBottom(double x) const;
+    QRectF desktopBounds() const;
+    void refreshWorld();
+    void followSupport(double dt);
+    void land(double impact);
+    void fall(double vx);
+    void syncWindow();
+    void updateChase(double dt);
+    void updateHold(double dt);
+    void endChase(ChaseEnd how, bool announce = true);
+    QPointF handPoint() const;
+    void updateBed();
+    void cancelBed();
+    bool bedLocked() const { return m_bed == Bed::Lying || m_bed == Bed::Rising; }
+    bool locked() const { return bedLocked() || m_puppet; }
+
+    Robot m_robot;
+    double m_S = .62;
+    Mode m_mode = Mode::Ground;
+    double m_fx = 0, m_fy = 0, m_vx = 0, m_vy = 0;
+    std::optional<double> m_walkTo;
+    double m_walkDir = 0;
+    double m_chargeT = 0, m_jumpV = 0, m_jumpVx = 0;
+    bool m_fellOff = false;
+    double m_lastFx = 0, m_lastVx = 0;
+
+    QVector<Platform> m_platforms;
+    double m_worldT = 0;
+    Platform m_support;     // üzerinde durduğu (ya da arkasına saklandığı) kenar
+    QRectF m_supportRect;   // destek pencerenin son bilinen dikdörtgeni
+    qint64 m_lastRideSignal = -100000;
+
+    double m_hideDepth = 0, m_hideT = 0, m_hideDriftT = 0, m_hideX = 0;
+    std::optional<QPointF> m_glanceDir;
+    double m_glanceT = 0;
+
+    bool m_dragging = false;
+    Mode m_prevMode = Mode::Ground;
+    QPointF m_dragOff, m_pressPos;
+    double m_moved = 0, m_dvx = 0, m_dvy = 0;
+    int m_lastSign = 0;
+    QVector<qint64> m_reversals;
+    bool m_shaking = false;
+    QElapsedTimer m_pressTimer, m_moveTimer;
+
+    double m_chaseT = 0, m_chaseJumpCd = 0;
+    double m_holdT = 0, m_tugT = 0, m_tugDir = 1;
+    QPoint m_heldAt; // imleci en son koyduğumuz yer; kullanıcının çekişi buna göre ölçülür
+
+    std::unique_ptr<BedWindow> m_bedWin;
+    Bed m_bed = Bed::None;
+    bool m_bedAirborne = false;
+
+    PetSense m_petSense;
+    bool m_puppet = false;
+    double m_speedK = 1, m_extraLean = 0;
+
+    QElapsedTimer m_clock;
+    QPoint m_lastCursor;
+    qint64 m_cursorMovedAt = -100000;
+};

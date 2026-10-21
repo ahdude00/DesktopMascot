@@ -1,0 +1,45 @@
+cmake_minimum_required(VERSION 3.21)
+project(myGuard VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+if(MSVC)
+    add_compile_options(/utf-8 /W3)
+endif()
+add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Multimedia)
+qt_standard_project_setup()
+
+# Gardi: masaüstü robotu
+add_executable(Gardi WIN32
+    src/app/main.cpp
+    src/app/Util.h
+    src/app/Robot.h src/app/Robot.cpp
+    src/app/Moods.cpp
+    src/app/PetWindow.h src/app/PetWindow.cpp
+    src/app/Bubble.h src/app/Bubble.cpp
+    src/app/BedWindow.h src/app/BedWindow.cpp
+    src/app/Dreams.h src/app/Dreams.cpp
+    src/app/Sound.h src/app/Sound.cpp
+    src/app/Play.h src/app/Play.cpp
+    src/app/Brain.h src/app/Brain.cpp
+    src/app/ClaudeBridge.h src/app/ClaudeBridge.cpp
+    src/app/WinSys.h src/app/WinSys.cpp
+    src/app/Wordle.h src/app/Wordle.cpp
+)
+target_link_libraries(Gardi PRIVATE Qt6::Widgets Qt6::Network Qt6::Multimedia user32 shell32 dwmapi)
+
+# gardi-notify: Claude Code hook'larının çağırdığı, Qt'siz küçük istemci
+add_executable(gardi-notify src/notify/main.cpp)
+
+# Qt DLL'lerini exe'nin yanına kopyala
+find_program(WINDEPLOYQT windeployqt HINTS "${Qt6_DIR}/../../../bin")
+if(WINDEPLOYQT)
+    add_custom_command(TARGET Gardi POST_BUILD
+        COMMAND "${WINDEPLOYQT}" --no-translations --no-system-d3d-compiler --no-opengl-sw
+                --no-compiler-runtime $<IF:$<CONFIG:Debug>,--debug,--release> "$<TARGET_FILE:Gardi>"
+        COMMENT "windeployqt")
+endif()

@@ -1,0 +1,130 @@
+#pragma once
+
+#include <QChar>
+#include <QColor>
+#include <QPixmap>
+#include <QPointF>
+#include <QString>
+#include <optional>
+#include <vector>
+
+class QPainter;
+class QPainterPath;
+
+struct RGB {
+    double r = 0, g = 0, b = 0;
+    QColor toColor(double alpha = 1.0) const;
+};
+RGB mix(const RGB& a, const RGB& b, double k);
+
+struct EyeParams {
+    double lidT = 0, lidB = 0, curve = 0, slant = 0, s = 1, sy = 1;
+};
+
+// Yüzün ve duruşun tüm sürekli parametreleri. Duygular bu yapının hedef değerleridir;
+// Robot her karede mevcut değerleri hedefe doğru yumuşakça yaklaştırır.
+struct FaceParams {
+    double eyeW = 24, eyeH = 34, eyeR = .5;
+    EyeParams L, R;
+    double mouthCurve = .25, mouthOpen = 0, mouthW = 11, mouthA = .9;
+    double blush = 0, tilt = 0, armL = 8, armR = 8;
+    RGB eyeCol{95, 243, 231};
+    double tint = 0;
+    RGB tintCol{255, 70, 50};
+    double dim = 0, lookX = 0, lookY = 0, lookLock = 0;
+    double bob = 1, breath = 2.2, jiggle = 0, wobble = 0, glyphA = 0;
+};
+void approach(FaceParams& p, const FaceParams& target, double k);
+
+enum class Mood { Calm, Happy, Love, Laugh, Wink, Curious, Surprised, Alert, Angry, Sad, Bored, Sleepy, Asleep, Dizzy, Count };
+enum class EyeShape { Rect, Heart, Spiral, Squeeze };
+enum class Emit { None, Z, Heart, Tear };
+enum class Held { None, Cocktail, Flowers }; // sağ elinde tuttuğu şey
+
+struct MoodDef {
+    Mood mood = Mood::Calm;
+    const char* key = "";
+    QString label;
+    FaceParams p;
+    EyeShape shape = EyeShape::Rect;
+    QChar glyph;
+    Emit emitter = Emit::None;
+    bool noBlink = false;
+};
+const MoodDef& moodDef(Mood m);
+std::optional<Mood> moodFromKey(const QString& key);
+
+// Gardi'nin görünümü: duygu parametreleri, göz kırpma, bakış, anten yayı, ezilme-uzama ve çizim.
+// Koordinatlar ayak ortası (0,0) olan yerel birimlerdedir; robot yaklaşık 235 birim boyundadır.
+class Robot {
+public:
+    explicit Robot(Mood mood = Mood::Calm);
+
+    void setMood(Mood mood, bool instant = false);
+    Mood mood() const { return m_mood; }
+
+    void update(double dt);
+    void paint(QPainter& p, QPointF feet, double S) const;
+    void aim(QPointF target, QPointF head, bool active, double dt);
+    void lookDir(double x, double y) { m_lookIn = {x, y}; }
+    void wave(double sec) { m_waveT = sec; }
+    void squashImpulse(double v) { m_sqV += v; }
+    void antennaKick(double v) { m_antV += v; }
+
+    static QPixmap renderIcon(int size);
+
+    // Tutan elin ucu, ayak ortasına göre ve ölçeksiz (grabSide tarafındaki el)
+    QPointF handLocal() const;
+
+    // Sahibi (PetWindow) tarafından her karede ayarlanan fiziksel girdiler
+    double ax = 0, stretch = 0, air = 0, walking = 0, walkPh = 0, lean = 0;
+    double grab = 0;  // 0..1: bir kolunu kaldırıp imleci tutuyor
+    double pet = 0;   // 0..1: başı okşanıyor; gözlerini kısar, kızarır, başını ele sürter
+    int grabSide = 1; // tutan kol: -1 sol, 1 sağ
+    bool fx = true;   // parçacıklar (z, kalp) çizilsin mi; yataktayken onları yatak çizer
+    Held held = Held::None;
+    std::vector<QColor> bouquet; // Held::Flowers iken buketteki çiçeklerin renkleri
+    double armPose = 0;          // 0..1: sağ kol armAngle açısına gelir (0 aşağı, 90 yana, 180 yukarı)
+    double armAngle = 60;
+    double kick = 0;             // 0..1: kickSide tarafındaki ayağını kaldırıp ileri savurur
+    int kickSide = 1;
+    double shades = 0;           // 0..1: güneş gözlüğü yukarıdan iner
+    double earCup = 0;           // 0..1: kolları uzayıp iki elini kulaklarına götürür (Icardi sevinci)
+    double hat = 0;              // 0..1: cadı şapkası (süpürgeyle uçarken) zıplayarak belirir
+    RGB led{95, 243, 231};
+    double ledTarget = 0;
+
+private:
+    struct Particle {
+        Emit type;
+        double x, y, vx, vy, life, max, size;
+        int side;
+    };
+
+    double blinkAmount() const;
+    void armAngles(double& aL, double& aR) const;
+    void spawn(Emit type);
+    void paintFeet(QPainter& p, double liftL, double liftR) const;
+    void paintArm(QPainter& p, int side, double angle, double len = 30) const;
+    void paintBody(QPainter& p) const;
+    void paintHead(QPainter& p) const;
+    void paintEye(QPainter& p, double cx, double cy, const EyeParams& e, int side, EyeShape shape) const;
+    void paintMouth(QPainter& p, double mx, double my) const;
+    void paintFx(QPainter& p) const;
+    void paintHeld(QPainter& p, QPointF hand) const;
+    void paintHat(QPainter& p) const;
+
+    Mood m_mood = Mood::Calm;
+    FaceParams m_p, m_target;
+    double m_time = 0;
+    EyeShape m_shapeL = EyeShape::Rect, m_shapeR = EyeShape::Rect;
+    std::optional<EyeShape> m_pendShape;
+    QChar m_glyph;
+    double m_blinkPh = -1, m_nextBlink = 2;
+    bool m_dbl = false;
+    QPointF m_look, m_lookIn;
+    double m_sacT = 0;
+    double m_antA = 0, m_antV = 0, m_sq = 0, m_sqV = 0, m_waveT = 0;
+    double m_ledOn = 0, m_emitT = 0;
+    std::vector<Particle> m_parts;
+};
