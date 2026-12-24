@@ -1,11 +1,14 @@
 #include "Tree.h"
+#include "Sculpt.h"
 #include "Util.h"
 
 #include <QGuiApplication>
 #include <QPainter>
 #include <QPainterPath>
 #include <QScreen>
+#include <atomic>
 #include <cmath>
+#include <thread>
 
 namespace {
 
@@ -102,6 +105,25 @@ void gift(QPainter& p, double x, double w, double h, const QColor& col, const QC
 
 } // namespace
 
+// Pencere iş bitmeden kapanabilir; sonuç paylaşılan kutuda durur, iş parçacığı pencereye hiç dokunmaz.
+struct Tree::Job {
+    std::atomic<bool> ready{false};
+    double dpr = 1;
+    QImage img;
+};
+
+Tree::~Tree() = default;
+
+void Tree::requestSculpt()
+{
+    m_job = std::make_shared<Job>();
+    m_job->dpr = devicePixelRatioF();
+    std::thread([job = m_job, res = m_S * m_job->dpr] {
+        job->img = Sculpt::render(Sculpt::Part::Tree, res, true);
+        job->ready = true;
+    }).detach();
+}
+
 Tree::Tree()
     : QWidget(nullptr)
 {
@@ -136,6 +158,7 @@ void Tree::place(double S)
     if (S != m_S) {
         m_S = S;
         m_still = {};
+        m_sculpted = false;
         setFixedSize(int(std::ceil(kW * S)), int(std::ceil(kH * S)));
     }
     move(m_side < 0 ? a.left() : a.right() + 1 - width(), a.bottom() + 1 - height() + int(kFoot * S * .5));
@@ -149,6 +172,20 @@ void Tree::tick(double dt)
     if (m_checkT <= 0) {
         m_checkT = 1;
         place(m_S);
+    }
+    if (m_job && m_job->ready) {
+        if (m_job->dpr == devicePixelRatioF()) {
+            m_still = QPixmap(size() * m_job->dpr);
+            m_still.setDevicePixelRatio(m_job->dpr);
+            m_still.fill(Qt::transparent);
+            QPainter p(&m_still);
+            QImage img = m_job->img;
+            img.setDevicePixelRatio(m_job->dpr);
+            p.drawImage(QPointF(0, height() - kFoot * m_S + Sculpt::bounds(Sculpt::Part::Tree).top() * m_S), img);
+            m_sculpted = true;
+        }
+        m_job.reset();
+        update();
     }
     m_t += dt;
     m_sparkT = std::max(0.0, m_sparkT - dt);
@@ -265,8 +302,11 @@ void Tree::renderStill()
 
 void Tree::paintEvent(QPaintEvent*)
 {
-    if (m_still.isNull() || m_still.devicePixelRatio() != devicePixelRatioF())
+    if (m_still.isNull() || m_still.devicePixelRatio() != devicePixelRatioF()) {
         renderStill();
+        m_sculpted = false;
+        requestSculpt();
+    }
     QPainter p(this);
     p.setCompositionMode(QPainter::CompositionMode_Source);
     p.fillRect(rect(), Qt::transparent);
@@ -308,7 +348,8 @@ void Tree::paintEvent(QPaintEvent*)
     QLinearGradient gold(0, top.y() - 18, 0, top.y() + 16);
     gold.setColorAt(0, QColor(0xFF, 0xF1, 0xA8));
     gold.setColorAt(1, QColor(0xF2, 0xA5, 0x1E));
-    fillStroke(p, starPath(top, 18), gold, 2.6);
+    if (!m_sculpted)
+        fillStroke(p, starPath(top, 18), gold, 2.6);
 
     p.setPen(Qt::NoPen);
     for (const Flake& f : m_flakes) {

@@ -462,6 +462,34 @@ bool Snow::knock(QPointF at, double r)
     return any;
 }
 
+double Snow::onWindow(double x, double y) const
+{
+    for (const Cap& c : m_caps)
+        if (std::abs(c.rect.top() - y) < 4 && x >= c.rect.left() && x <= c.rect.right()) {
+            double s = 0;
+            for (float v : c.h)
+                s += v;
+            return s / double(c.h.size());
+        }
+    return 0;
+}
+
+void Snow::shove(double x0, double x1, double y, double vx)
+{
+    for (Cap& c : m_caps) {
+        if (std::abs(c.rect.top() - y) >= 4 || x1 < c.rect.left() || x0 > c.rect.right())
+            continue;
+        double mass = 0;
+        const int a = std::max(0, int((x0 - c.rect.left()) / kC)), b = std::min(int(c.h.size()) - 1, int((x1 - c.rect.left()) / kC));
+        for (int i = a; i <= b; ++i)
+            mass += std::exchange(c.h[size_t(i)], 0.f);
+        if (mass > 1)
+            burst({(x0 + x1) / 2, y - 6}, mass, 1 + int(mass / 14), {vx, -150}, 80);
+        mark(QRectF(x0 - 8, y - kWindowMax - 4, x1 - x0 + 16, kWindowMax + 8));
+        return;
+    }
+}
+
 void Snow::fill(double k)
 {
     for (Ground& g : m_grounds) {
@@ -526,14 +554,14 @@ void Snow::step(double dt)
             if (prev > top || f.y < top || !within(c.top, x))
                 continue;
             if (c.still > 1) {
-                deposit(c.h, x - c.rect.left(), rnd(4, 8), kWindowMax, 26);
+                deposit(c.h, x - c.rect.left(), rnd(7, 13), kWindowMax, 26);
                 mark(QRectF(x - 46, c.rect.top() - kWindowMax - 4, 92, kWindowMax + 8));
             }
             landed = true;
             break;
         }
         if (!landed && f.y >= g.y() - heightAt(x, g.y())) {
-            deposit(g.h, x - g.area.left(), rnd(5, 9), g.cap, 0);
+            deposit(g.h, x - g.area.left(), rnd(9, 16), g.cap, 0); // Gardi bol bol oynadığı için bol bol da birikir
             markGround(g, x - 20, x + 20);
             landed = true;
         }

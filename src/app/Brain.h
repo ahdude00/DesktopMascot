@@ -98,8 +98,11 @@ private:
     void updateBreak(double dt);
     void updateCoffee(double dt);
     void updateNewYear(double dt);
-    void callToWindow(quintptr hwnd); // seni bekleyen pencereyi sallar
-    bool startShake(quintptr hwnd);
+    void callToWindow(quintptr hwnd); // seni bekleyen pencereye tırmanıp sallar
+    bool startShake(quintptr hwnd, bool hold = false);
+    void updateClimb();
+    // Uyarı yok ya da yalnızca "bitti" haberi var ve gördün sayılır: Gardi ışığı yanık, kendi işine döner
+    bool settled() const;
     void onToolFail();
     Mind::Context context() const;
 
@@ -158,6 +161,8 @@ private:
     WindowShaker m_shaker;
     bool m_shake = true;
     QHash<quintptr, qint64> m_shookAt;
+    quintptr m_climbTo = 0;       // tırmanmayı beklediği pencere
+    qint64 m_climbUntil = 0;
     bool m_newYear = true, m_treeVisit = false;
     int m_greetedYear = 0; // yeni yılı en son hangi yıl kutladı
 
@@ -171,7 +176,7 @@ private:
     std::optional<std::pair<Mood, qint64>> m_temp;
     bool m_auto = true, m_fast = false;
     bool m_sleeping = false, m_away = false, m_busy = false;
-    double m_idle = 0, m_nextAuto = 10;
+    double m_idle = 0, m_nextAuto = 4;
     Mind m_mind;
     qint64 m_autoPauseUntil = 0, m_lastPoll = -1000, m_softUntil = 0;
 
@@ -190,6 +195,8 @@ private:
     QList<qint64> m_fails;
     qint64 m_lastFailFace = -10000000;
     int m_level = 0;
+    bool m_wasSettled = true;
+    qint64 m_nagUntil = 0; // seviye arttı: bu ana kadar oyuna dönmez
     double m_actT = 0;
     struct Ask {
         PermissionAsk a;
@@ -221,7 +228,7 @@ private:
     qint64 m_playStarted = 0;
     bool m_selfStart = false;     // oyun şu an kendiliğinden başlatılıyor
     bool m_selfPlay = false;      // oyunu kendi başlattı; sen işe dönünce toplar
-    Playground::Kind m_lastPlay = Playground::Kind::None, m_pendingPlay = Playground::Kind::None;
+    Playground::Kind m_lastPlay = Playground::Kind::None, m_playBefore = Playground::Kind::None, m_pendingPlay = Playground::Kind::None;
     bool m_pendingChase = false;  // oyun toplanınca imleci kovalayacak
     double m_snoreT = 3;
     int m_sleepSounds = 0; // bu uykuda kalan horlama/rüya sesi hakkı; bütün gün horlamasın

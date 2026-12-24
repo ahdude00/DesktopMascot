@@ -7,7 +7,8 @@
 namespace {
 
 constexpr double kLead = .22;  // küçüldükten sonra sallanmadan önceki an
-constexpr double kShake = .8, kRest = .15;
+constexpr double kShake = 1.3, kRest = .15;
+constexpr double kMaxHold = 3; // Gardi yetişemezse kendiliğinden sallanır
 constexpr double kShrink = .92;
 // Karşı pencere donmuşsa beklememek için hep ASYNC; hiçbir çağrı pencereyi etkinleştirmez.
 constexpr UINT kQuiet = SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_NOOWNERZORDER;
@@ -21,9 +22,16 @@ bool mouseDown()
     return ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) | GetAsyncKeyState(VK_MBUTTON)) & 0x8000) != 0;
 }
 
+// O an bu pencereyi mi tutuyorsun? Başka yere tıklaman sallanmayı bozmaz.
+bool grabbedByUser(HWND h)
+{
+    POINT p;
+    return mouseDown() && GetCursorPos(&p) && GetAncestor(WindowFromPoint(p), GA_ROOT) == h;
+}
+
 } // namespace
 
-bool WindowShaker::start(std::uintptr_t hwnd)
+bool WindowShaker::start(std::uintptr_t hwnd, bool hold)
 {
     HWND h = hwndOf(hwnd);
     if (running() || !h || !IsWindow(h) || !IsWindowVisible(h))
@@ -61,7 +69,8 @@ bool WindowShaker::start(std::uintptr_t hwnd)
     }
     const UINT dpi = GetDpiForWindow(h);
     m_amp = 14.0 * (dpi ? dpi : 96) / 96;
-    m_t = 0;
+    m_t = m_wait = 0;
+    m_hold = hold;
     m_hwnd = hwnd;
     return true;
 }
@@ -71,15 +80,20 @@ void WindowShaker::tick(double dt)
     if (!running())
         return;
     HWND h = hwndOf(m_hwnd);
+    if (m_hold && (m_wait += dt) < kMaxHold) {
+        if (!IsWindow(h) || grabbedByUser(h) || IsIconic(h) || (IsZoomed(h) != FALSE) != m_zoomed)
+            finish();
+        return;
+    }
     m_t += dt;
     const double t = m_t - (m_big ? kLead : 0);
-    if (!IsWindow(h) || mouseDown() || IsIconic(h) || (IsZoomed(h) != FALSE) != m_zoomed || t >= kShake + (m_big ? kRest : 0)) {
+    if (!IsWindow(h) || grabbedByUser(h) || IsIconic(h) || (IsZoomed(h) != FALSE) != m_zoomed || t >= kShake + (m_big ? kRest : 0)) {
         finish(); // bitti ya da pencereye sen dokundun
         return;
     }
     const double u = t / kShake;
-    const double fade = u <= 0 || u >= 1 ? 0 : 1 - u * u;
-    const int dx = int(std::lround(std::sin(t * 2 * 3.14159265358979 * 9) * m_amp * fade));
+    const double fade = u <= 0 || u >= 1 ? 0 : std::min(1.0, u * 6) * (1 - u * u); // asılarak hızlanır
+    const int dx = int(std::lround(std::sin(t * 2 * 3.14159265358979 * 7) * m_amp * fade));
     SetWindowPos(h, nullptr, m_base.x + dx, m_base.y, 0, 0, kQuiet | SWP_NOZORDER | SWP_NOSIZE);
 }
 

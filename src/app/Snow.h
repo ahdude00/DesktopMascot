@@ -39,6 +39,8 @@ public:
     void throwBall(QPointF from, QPointF to, double sec, double r, std::function<void()> onHit);
     std::optional<QPointF> findIcicle(QPointF from, double maxDx) const; // atılabilecek bir sarkıtın ortası
     bool knock(QPointF at, double r);                        // oradaki sarkıtları düşürür
+    double onWindow(double x, double y) const;               // o pencere kenarındaki ortalama kar
+    void shove(double x0, double x1, double y, double vx);   // pencere üstündeki karı yandan aşağı iter
     void fill(double k);                                     // denemek için: hemen k oranında doldurur
 
     static constexpr double kGroundMax = 14, kWindowMax = 11;

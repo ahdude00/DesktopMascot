@@ -1,4 +1,5 @@
 #include "PlayCore.h"
+#include "Sculpt.h"
 #include "Snow.h"
 
 #include <QCursor>
@@ -27,6 +28,14 @@ public:
         if (!ready(pet))
             return false;
         m_area = pet->screenArea();
+        if (pet->onWindow() && pg->snow()->onWindow(fx(), pet->feet().y()) > 1.2) {
+            // Pencerenin üstündeyse orayı kürür: karı kenardan aşağı iter
+            m_top = true;
+            m_dir = rnd01() < .5 ? 1 : -1;
+            enter(St::Push);
+            say(pick({QStringLiteral("Çatıyı kürüyorum ❄️"), QStringLiteral("Aşağıdakiler dikkat! ❄️")}), 1800);
+            return true;
+        }
         m_dir = pet->freeCorner(fx() < m_area.center().x() ? 1 : -1);
         const double len = std::min(900.0, m_area.width() * .55), lo = m_area.left() + 80 * S, hi = m_area.right() - 80 * S;
         m_from = clampd(fx(), lo, hi);
@@ -70,6 +79,10 @@ public:
             pet->setSpeed(1.15);
             r.armAngle = 40 + std::sin(m_t * 8) * 13;
             pet->setLean(m_dir * 5);
+            if (m_top) {
+                roof(dt);
+                break;
+            }
             const bool there = pet->walkOnGround(m_to);
             if (pet->mode() == PetWindow::Mode::Ground && !pet->onWindow())
                 push();
@@ -108,6 +121,29 @@ private:
     }
     double front() const { return fx() + m_dir * 74 * S; } // fırçanın ucu
 
+    // Pencerenin üstünde: bir uca, sonra öbür uca
+    void roof(double)
+    {
+        if (!pet->onWindow()) { // kenardan düştü ya da pencere oynadı
+            enter(pet->mode() == PetWindow::Mode::Ground ? St::Done : St::Push);
+            return;
+        }
+        const auto [a, b] = pet->supportSpan();
+        const double end = m_dir > 0 ? b - 24 * S : a + 24 * S, x = front(), y = pet->feet().y();
+        pg->snow()->shove(std::min(x - m_dir * 60, x + m_dir * 14), std::max(x - m_dir * 60, x + m_dir * 14), y, m_dir * 190);
+        if (!pet->walking())
+            pet->walkTo(end);
+        if (std::abs(end - fx()) < 6) {
+            if (++m_passes >= 2) {
+                say(pick({QStringLiteral("Çatı tertemiz! ✨"), QStringLiteral("Oldu bu iş 😎")}), 1800);
+                enter(St::Done);
+            } else {
+                m_dir = -m_dir;
+                pet->stopWalking();
+            }
+        }
+    }
+
     void push()
     {
         // Yığın her karede kaldırılıp biraz ileri konur; taşıyabileceğinden fazlası toz olup uçar
@@ -128,7 +164,8 @@ private:
     QRect m_area;
     int m_dir = 1;
     double m_from = 0, m_to = 0, m_t = 0, m_stT = 0, m_puffAt = 0, m_swishAt = 0;
-    bool m_flung = false;
+    bool m_flung = false, m_top = false;
+    int m_passes = 0;
     St m_st = St::Reach;
 };
 
@@ -489,11 +526,10 @@ private:
 
     void ball(QPainter& p, double r) const
     {
-        QRadialGradient g(QPointF(-r * .35, -r * .45), r * 1.7);
-        g.setColorAt(0, Qt::white);
-        g.setColorAt(.55, QColor(0xEE, 0xF5, 0xFC));
-        g.setColorAt(1, QColor(0xA9, 0xC3, 0xE0));
-        fillStroke(p, circle({0, 0}, r), g, 2.6);
+        p.save();
+        p.scale(r / 30, r / 30); // parça 30 birim yarıçapında yontulur
+        Sculpt::sculpt(p, Sculpt::Part::Snowball);
+        p.restore();
     }
 
     // Kardan adamın birimlerinde, ayak ortası (0,0)
@@ -608,6 +644,299 @@ private:
     std::vector<Debris> m_debris;
 };
 
+// ---------------------------------------------------------------- kızak
+
+// Kızağına atlayıp karların üstünde ekranı boydan boya kayar, arada tümsekten uçar. Hızlı hareket ettiği için
+// süpürgedeki gibi kendisiyle birlikte giden, içeriği sabit bir pencerede çizilir.
+class Sled final : public Playground::Activity {
+public:
+    using Activity::Activity;
+    Playground::Kind kind() const override { return Playground::Kind::Sled; }
+
+    bool begin() override
+    {
+        if (!ready(pet) || pet->onWindow())
+            return false;
+        m_area = pet->screenArea();
+        m_x = fx();
+        m_dir = m_x < m_area.center().x() ? 1 : -1;
+        m_runs = 3 + int(rnd01() * 2);
+        m_win = makeWindow();
+        m_win->paintFn = [this](QPainter& p) { paint(p); };
+        placeWindow();
+        m_win->want(true);
+        say(pick({QStringLiteral("Kızak vakti! 🛷"), QStringLiteral("Yol açın, geliyorum! 🛷"), QStringLiteral("Tutunun! 🛷")}), 1800);
+        return true;
+    }
+    void stop() override
+    {
+        if (m_st != St::Off)
+            enter(St::Brake);
+    }
+    bool done() const override { return m_st == St::Off; }
+
+    void step(double dt) override
+    {
+        m_t += dt;
+        m_stT += dt;
+        Robot& r = robot();
+        const double lo = m_area.left() + 95 * S, hi = m_area.right() - 95 * S;
+        switch (m_st) {
+        case St::Mount:
+            if (pet->mode() == PetWindow::Mode::Drag) {
+                finish();
+                return;
+            }
+            m_k = std::min(1.0, m_k + dt / .35);
+            if (m_stT > .8 && pet->mode() == PetWindow::Mode::Ground) {
+                m_x = fx();
+                pet->setPuppet(true);
+                enter(St::Ride);
+                sfx(Sound::Fx::Whee);
+                feel(Mood::Laugh, 1.5);
+            }
+            break;
+        case St::Ride: {
+            const double left = m_dir > 0 ? hi - m_x : m_x - lo;
+            const double want = m_dir * std::min(640.0, 60 + left * 2.4);
+            m_v += (want - m_v) * (1 - std::exp(-dt * 2.6));
+            if (left < 14) {
+                if (--m_runs <= 0) {
+                    enter(St::Brake);
+                    break;
+                }
+                m_dir = -m_dir; // geri dön
+                m_v = 0;
+                pg->snow()->burst({m_x, m_area.bottom() - 6.0}, 0, 14, {m_dir * -80.0, -160}, 150);
+                if (rnd01() < .5)
+                    say(pick({QStringLiteral("Bir tur daha! 🛷"), QStringLiteral("Vuhuuu! 🎿"), QStringLiteral("Çok hızlıyım! 💨")}), 1300);
+            }
+            m_x = clampd(m_x + m_v * dt, lo, hi);
+            // Arada bir tümsek: havalanır
+            if (m_h <= 0 && std::abs(m_v) > 380 && m_t > m_bumpAt) {
+                m_bumpAt = m_t + rnd(1.0, 2.2);
+                m_vh = rnd(300, 430);
+                sfx(Sound::Fx::Boing, rnd(.9, 1.2), .7);
+            }
+            if (m_vh != 0 || m_h > 0) {
+                m_vh -= 1500 * dt;
+                m_h += m_vh * dt;
+                if (m_h <= 0) {
+                    m_h = m_vh = 0;
+                    r.squashImpulse(4);
+                    pg->snow()->burst({m_x, m_area.bottom() - 6.0}, 0, 12, {m_v * .2, -170}, 160);
+                    sfx(Sound::Fx::Bop, 1.1, .5);
+                }
+            }
+            // Kayarken karı arkasına savurur
+            if (m_h <= 0 && std::abs(m_v) > 120) {
+                const double tail = m_x - m_dir * 46 * S, mass = pg->snow()->take(m_area, m_x - 16, m_x + 16);
+                if (mass > 2)
+                    pg->snow()->burst({tail, m_area.bottom() - 8.0}, mass, 3, {-m_v * .18, -190}, 110);
+            }
+            break;
+        }
+        case St::Brake:
+            m_v *= std::exp(-dt * 6);
+            m_h = std::max(0.0, m_h - 500 * dt);
+            m_x = clampd(m_x + m_v * dt, lo, hi);
+            if (m_stT > .5 && m_h <= 0) {
+                const bool rode = pet->puppet();
+                if (rode) {
+                    pet->setPuppetFeet({m_x, m_area.bottom() + 1.0});
+                    pet->setPuppet(false);
+                    pet->place({m_x, m_area.bottom() + 1.0 - 20 * S}, {0, -330});
+                    say(pick({QStringLiteral("Süperdi! Yine isterim 🤩"), QStringLiteral("Başım döndü ama değdi 😄"), QStringLiteral("Kızak şampiyonu Gardi! 🏆")}), 2000);
+                }
+                enter(St::Fade);
+            }
+            break;
+        case St::Fade:
+            m_k = std::max(0.0, m_k - dt / .3);
+            if (m_k <= 0)
+                finish();
+            break;
+        case St::Off:
+            break;
+        }
+        if (m_st == St::Off)
+            return;
+        if (pet->puppet())
+            pet->setPuppetFeet({m_x, m_area.bottom() + 1.0 - m_h - 14 * S});
+        placeWindow();
+        m_win->update();
+    }
+
+private:
+    enum class St { Mount, Ride, Brake, Fade, Off };
+    void enter(St s)
+    {
+        m_st = s;
+        m_stT = 0;
+    }
+    void finish()
+    {
+        m_win->want(false);
+        m_st = St::Off;
+    }
+    void placeWindow() { m_win->setArea(QRectF(m_x - 150 * S, m_area.bottom() + 1 - m_h - 320 * S, 300 * S, 328 * S)); }
+
+    void paint(QPainter& p) const
+    {
+        p.save();
+        p.translate(m_x, m_area.bottom() + 1 - m_h);
+        p.scale(S, S);
+        const double tilt = clampd(-m_vh * .035 * m_dir, -14, 14);
+        p.rotate(tilt);
+        if (pet->puppet()) { // geriye yaslanmış, kolları havada
+            p.save();
+            p.translate(-m_dir * 6, -15);
+            p.rotate(clampd(-m_v * .016, -11, 11));
+            pet->robot().paint(p, {0, 0}, 1.0);
+            p.restore();
+        }
+        p.setOpacity(m_k);
+        p.scale(m_dir, 1);
+        // Kızak: kıvrık demir kızaklar, üstünde tahtalar
+        QPainterPath runner;
+        runner.moveTo(-54, -3);
+        runner.lineTo(46, -3);
+        runner.cubicTo(66, -3, 72, -26, 54, -28);
+        p.strokePath(runner, roundPen(kOutline, 7));
+        p.strokePath(runner, roundPen(QColor(0x9F, 0xB0, 0xC4), 3.8));
+        for (double x : {-38.0, 0.0, 36.0}) {
+            p.setPen(roundPen(kOutline, 6));
+            p.drawLine(QPointF(x, -4), QPointF(x, -14));
+        }
+        fillStroke(p, roundRect(-56, -21, 108, 9, 4), vgrad(-21, -12, QColor(0xE6, 0x4A, 0x4F), QColor(0xB2, 0x22, 0x2E)), 2.6);
+        p.setPen(roundPen(QColor(255, 255, 255, 120), 1.8));
+        p.drawLine(QPointF(-50, -18.5), QPointF(46, -18.5));
+        p.restore();
+    }
+
+    PropWindow* m_win = nullptr;
+    QRect m_area;
+    St m_st = St::Mount;
+    int m_dir = 1, m_runs = 3;
+    double m_x = 0, m_v = 0, m_h = 0, m_vh = 0, m_k = 0, m_t = 0, m_stT = 0, m_bumpAt = 1.4;
+};
+
+// ---------------------------------------------------------------- kar meleği
+
+// Karın üstüne sırtüstü yatıp kollarını, bacaklarını açıp kapar.
+class Angel final : public Playground::Activity {
+public:
+    using Activity::Activity;
+    Playground::Kind kind() const override { return Playground::Kind::Angel; }
+
+    bool begin() override
+    {
+        if (!ready(pet) || pet->onWindow())
+            return false;
+        m_area = pet->screenArea();
+        m_x = clampd(fx(), m_area.left() + 190 * S, m_area.right() - 190 * S);
+        m_dir = rnd01() < .5 ? 1 : -1;
+        m_win = makeWindow();
+        m_win->setArea(QRectF(m_x - 190 * S, m_area.bottom() + 1 - 260 * S, 380 * S, 268 * S));
+        m_win->paintFn = [this](QPainter& p) { paint(p); };
+        m_win->want(true);
+        say(pick({QStringLiteral("Kar meleği yapacağım 👼"), QStringLiteral("Kendimi karlara bırakıyorum ❄️")}), 1800);
+        return true;
+    }
+    void stop() override
+    {
+        if (m_st == St::Go)
+            finish();
+        else if (m_st != St::Off)
+            m_st = St::Rise;
+    }
+    bool done() const override { return m_st == St::Off; }
+
+    void step(double dt) override
+    {
+        m_t += dt;
+        Robot& r = robot();
+        switch (m_st) {
+        case St::Go:
+            if (pet->mode() == PetWindow::Mode::Drag) {
+                finish();
+                return;
+            }
+            if (pet->walkOnGround(m_x)) {
+                pet->setPuppet(true);
+                m_st = St::Fall;
+                pg->snow()->burst({m_x, m_area.bottom() - 6.0}, 0, 16, {0, -170}, 150);
+                sfx(Sound::Fx::Bop, .8);
+            }
+            break;
+        case St::Fall:
+            m_lie = std::min(1.0, m_lie + dt / .4);
+            if (m_lie >= 1) {
+                m_st = St::Flap;
+                m_t = 0;
+                feel(Mood::Laugh, 5);
+            }
+            break;
+        case St::Flap:
+            r.air = 1.1 + 1.1 * std::sin(m_t * 5.5); // iki kol birden
+            r.walking = 1;
+            r.walkPh = m_t * 5.5;
+            if (m_t > m_puffAt) {
+                m_puffAt = m_t + .28;
+                for (int s : {-1, 1})
+                    pg->snow()->burst({m_x + s * 85 * S, m_area.bottom() - 10.0}, 0, 3, {s * 50.0, -120}, 70);
+            }
+            if (m_t > 5)
+                m_st = St::Rise;
+            break;
+        case St::Rise:
+            m_lie = std::max(0.0, m_lie - dt / .4);
+            if (m_lie <= 0) {
+                pet->setPuppet(false);
+                pet->place({m_x, m_area.bottom() + 1.0}, {0, -380});
+                pg->snow()->take(m_area, m_x - 70 * S, m_x + 70 * S); // izi kalır
+                say(pick({QStringLiteral("Bak, melek oldum! 👼"), QStringLiteral("Brrr, buz gibi! 🥶"), QStringLiteral("En güzel iz benimki ❄️")}), 2000);
+                finish();
+                return;
+            }
+            break;
+        case St::Off:
+            return;
+        }
+        if (pet->puppet())
+            pet->setPuppetFeet({m_x, m_area.bottom() + 1.0 - 40 * S * m_lie});
+        m_win->update();
+    }
+
+private:
+    enum class St { Go, Fall, Flap, Rise, Off };
+    void finish()
+    {
+        m_win->want(false);
+        m_st = St::Off;
+    }
+    void paint(QPainter& p) const
+    {
+        if (!pet->puppet())
+            return;
+        const double e = smooth(m_lie);
+        p.save();
+        p.translate(m_x, m_area.bottom() + 1);
+        p.scale(S, S);
+        // Ayakta durduğu yerden sırtüstüne: gövdenin ortası çevresinde döner
+        p.translate(-m_dir * 105 * e, -58 * e);
+        p.rotate(m_dir * 84 * e);
+        pet->robot().paint(p, {0, 0}, 1.0);
+        p.restore();
+    }
+
+    PropWindow* m_win = nullptr;
+    QRect m_area;
+    St m_st = St::Go;
+    int m_dir = 1;
+    double m_x = 0, m_lie = 0, m_t = 0, m_puffAt = 0;
+};
+
 } // namespace
 
 std::unique_ptr<Playground::Activity> makeSnowActivity(Playground* pg, Playground::Kind k)
@@ -618,6 +947,8 @@ std::unique_ptr<Playground::Activity> makeSnowActivity(Playground* pg, Playgroun
     case Playground::Kind::Sweep: return std::make_unique<Sweep>(pg);
     case Playground::Kind::Snowball: return std::make_unique<Snowballs>(pg);
     case Playground::Kind::Snowman: return std::make_unique<Snowman>(pg);
+    case Playground::Kind::Sled: return std::make_unique<Sled>(pg);
+    case Playground::Kind::Angel: return std::make_unique<Angel>(pg);
     default: return nullptr;
     }
 }

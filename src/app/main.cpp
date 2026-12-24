@@ -167,15 +167,21 @@ int mindTest(const QString& path)
         for (double t = 0; t < total; t += dt) {
             idle = std::fmod(t, k.active + k.rest) < k.active ? 0 : idle + dt;
             m.observe(idle, 60, dt);
-            Mind::Context c{m.user(), k.working, int(t / 600) % 2 == 1, true, k.hour, std::min(1.0, std::fmod(t, 1800) / 1500)};
+            Mind::Context c;
+            c.user = m.user();
+            c.working = k.working;
+            c.onWindow = int(t / 600) % 2 == 1;
+            c.canHop = true;
+            c.hour = k.hour;
+            c.snow = std::min(1.0, std::fmod(t, 400) / 300);
             sleep = std::max(0.0, sleep - dt);
             m.tick(dt, c, sleep > 0);
             dozed += sleep > 0 ? dt : 0;
             if (play > 0) {
                 play -= dt;
                 played += dt;
-                if (play <= 0 || c.user == Mind::User::Focused) {
-                    m.played(70 - std::max(0.0, play));
+                if (play <= 0) {
+                    m.played(25);
                     play = 0;
                 }
                 continue;
@@ -189,9 +195,11 @@ int mindTest(const QString& path)
             last = a;
             inFocus += c.user == Mind::User::Focused && a > Mind::Act::Doze;
             if (a == Mind::Act::Game)
-                play = 70;
+                play = 25;
+            if (a == Mind::Act::Sweep)
+                play = 12;
             if (a == Mind::Act::Doze)
-                sleep = 60;
+                sleep = 30;
         }
         ts << k.name << ": oyun %" << qRound(100 * played / total) << ", kestirme %" << qRound(100 * dozed / total)
            << ", art arda tekrar " << repeats << ", mesgulken hareket " << inFocus << "\n   saatte:";

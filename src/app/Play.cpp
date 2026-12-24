@@ -1664,6 +1664,8 @@ QString Playground::label(Kind k)
     case Kind::Sweep: return QStringLiteral("Kar süpür 🧹");
     case Kind::Snowball: return QStringLiteral("Kar topu ❄️");
     case Kind::Snowman: return QStringLiteral("Kardan adam ⛄");
+    case Kind::Sled: return QStringLiteral("Kızak 🛷");
+    case Kind::Angel: return QStringLiteral("Kar meleği 👼");
     default: return {};
     }
 }

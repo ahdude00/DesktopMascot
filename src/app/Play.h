@@ -21,7 +21,7 @@ class QWidget;
 class Playground : public QObject {
     Q_OBJECT
 public:
-    enum class Kind { None, Football, Flowers, Beach, Broom, Sweep, Snowball, Snowman }; // son üçü kar yağarken
+    enum class Kind { None, Football, Flowers, Beach, Broom, Sweep, Snowball, Snowman, Sled, Angel }; // son beşi kar yağarken
     class Activity;
 
     explicit Playground(PetWindow* pet, QObject* parent = nullptr);

@@ -1,10 +1,9 @@
 #include "Robot.h"
+#include "Sculpt.h"
 #include "Util.h"
 
 #include <QFont>
 #include <QFontMetricsF>
-#include <QHash>
-#include <QImage>
 #include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
@@ -100,64 +99,7 @@ void radialGlow(QPainter& p, QPointF c, double r, const RGB& col, double alpha)
     p.drawEllipse(c, r, r);
 }
 
-// Yuvarlak bir kabuğun hacmi: ışık sol üstten gelir, alt kenar gölgede kalır, en altta yerden seken ince ışık
-void shadeShell(QPainter& p, const QPainterPath& path, const QRectF& r, double strength = 1)
-{
-    p.save();
-    p.setClipPath(path, Qt::IntersectClip);
-    QRadialGradient lit(QPointF(r.left() + r.width() * .32, r.top() + r.height() * .18), std::max(r.width(), r.height()) * .95);
-    lit.setColorAt(0, Qt::white);
-    lit.setColorAt(.45, kShell);
-    lit.setColorAt(1, kShellLo);
-    p.fillPath(path, lit);
-    QLinearGradient low(0, r.bottom() - r.height() * .34, 0, r.bottom());
-    low.setColorAt(0, QColor(70, 92, 125, 0));
-    low.setColorAt(1, QColor(70, 92, 125, int(70 * strength)));
-    p.fillRect(r.adjusted(-4, 0, 4, 4), low);
-    p.strokePath(path.translated(0, -3.2), roundPen(QColor(255, 255, 255, int(150 * strength)), 2.2));
-    p.restore();
-}
-
-// Turuncu parçalar: üstte parlak şerit
-void shadeAccent(QPainter& p, const QPainterPath& path, const QRectF& r)
-{
-    QLinearGradient g = vgrad(r.top(), r.bottom(), QColor(0xFF, 0xC8, 0x5A), QColor(0xE0, 0x7E, 0x00));
-    g.setColorAt(.45, kAccent);
-    p.fillPath(path, g);
-    p.save();
-    p.setClipPath(path, Qt::IntersectClip);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(255, 255, 255, 110));
-    p.drawEllipse(QPointF(r.center().x() - r.width() * .12, r.top() + r.height() * .24), r.width() * .26, r.height() * .11);
-    p.restore();
-}
-
-// Hiç değişmeyen parçalar (kabuk, cam, şapka) her karede yeniden hesaplanmasın: bir kez büyükçe çizilir,
-// sonra resim olarak basılır. Çözünürlük, o anki ölçeğin en az 1,6 katıdır; dönünce de keskin kalır.
-enum class Layer { Head, Glass, Body, Santa };
-
-template <typename Fn>
-void drawLayer(QPainter& p, Layer id, const QRectF& r, Fn&& paint)
-{
-    static auto& cache = *new QHash<int, QImage>; // uygulama kapanırken yok edilme sırası dert olmasın diye bırakılır
-    const double scale = std::sqrt(std::abs(p.combinedTransform().determinant())); // ekran ölçeği dahil
-    const int step = int(std::ceil(std::log(std::max(scale, .05)) / std::log(1.6)));
-    const double res = std::pow(1.6, step + 1);
-    QImage& img = cache[int(id) * 100 + step + 50];
-    if (img.isNull()) {
-        img = QImage((r.size() * res).toSize() + QSize(1, 1), QImage::Format_ARGB32_Premultiplied);
-        img.fill(Qt::transparent);
-        QPainter q(&img);
-        q.setRenderHint(QPainter::Antialiasing);
-        q.scale(res, res);
-        q.translate(-r.topLeft());
-        paint(q);
-    }
-    p.save();
-    p.setRenderHint(QPainter::SmoothPixmapTransform);
-    p.drawImage(QRectF(r.topLeft(), QSizeF(img.size()) / res), img);
-    p.restore();
-}
+using Sculpt::sculpt;
 
 QPainterPath textPath(const QString& text, double pixelSize, double x, double y, bool centered)
 {
@@ -407,7 +349,6 @@ void Robot::paint(QPainter& p, QPointF feet, double S) const
         paintArm(p, 1, aR, lenR);
     }
     paintBody(p);
-    p.fillPath(roundRect(-15, -92, 30, 16, 6), kJoint); // boyun
     if (atDesk) {
         paintArm(p, -1, aL, lenL);
         paintArm(p, 1, aR, lenR);
@@ -471,45 +412,21 @@ void Robot::paintSanta(QPainter& p) const
     p.rotate(-5 + sway);
     p.scale(pop, pop);
     p.setOpacity(std::min(1.0, k * 2));
-    static const QPointF tip(63, -26);
-    drawLayer(p, Layer::Santa, QRectF(-64, -72, 138, 94), [](QPainter& p) {
-        QPainterPath cloth;
-        cloth.moveTo(-51, 0);
-        cloth.cubicTo(-46, -40, -20, -66, 12, -64);
-        cloth.cubicTo(40, -62, 58, -48, tip.x() + 3, tip.y() - 4);
-        cloth.lineTo(tip.x() - 8, tip.y() + 2);
-        cloth.cubicTo(48, -36, 44, -32, 42, -28);
-        cloth.cubicTo(46, -18, 50, -8, 51, 0);
-        cloth.closeSubpath();
-        QLinearGradient red(-40, -60, 40, 0);
-        red.setColorAt(0, QColor(0xF2, 0x4B, 0x4B));
-        red.setColorAt(.6, QColor(0xD6, 0x26, 0x32));
-        red.setColorAt(1, QColor(0xA3, 0x12, 0x22));
-        fillStroke(p, cloth, red, 2.8);
-        QPainterPath fold; // kumaşın kıvrımı
-        fold.moveTo(8, -50);
-        fold.quadTo(34, -48, 43, -30);
-        p.strokePath(fold, roundPen(QColor(110, 8, 22, 130), 2.4));
-        // Tüylü kenar
-        QPainterPath fur;
-        for (int i = 0; i < 9; ++i) {
-            QPainterPath puff;
-            const double a = (i - 4) / 4.0;
-            puff.addEllipse(QPointF(a * 50, 1 + a * a * 5), 9.5, 8.5);
-            fur = fur.united(puff);
-        }
-        fillStroke(p, fur, vgrad(-8, 15, Qt::white, QColor(0xCF, 0xDB, 0xEA)), 2.6);
-    });
+    static const QPointF tip(61, -25);
+    sculpt(p, Sculpt::Part::Santa);
     // Ponpon
     const double on = m_ledOn, pulse = .55 + .45 * std::sin(m_time * 7);
     radialGlow(p, tip, 26, led, .75 * on * pulse);
-    const RGB c = mix({250, 252, 255}, led, on * (.55 + .3 * pulse));
-    QRadialGradient pg(tip - QPointF(3, 4), 14);
-    pg.setColorAt(0, mix(c, {255, 255, 255}, .6).toColor());
-    pg.setColorAt(1, mix(c, {130, 155, 190}, .35).toColor());
-    QPainterPath pom;
-    pom.addEllipse(tip, 9.5, 9.5);
-    fillStroke(p, pom, pg, 2.6);
+    p.translate(tip);
+    sculpt(p, Sculpt::Part::Pompom);
+    if (on > .02) {
+        QRadialGradient g(QPointF(-2, -3), 12);
+        g.setColorAt(0, mix(led, {255, 255, 255}, .55).toColor(.8 * on * (.6 + .4 * pulse)));
+        g.setColorAt(1, led.toColor(.6 * on * (.6 + .4 * pulse)));
+        p.setPen(Qt::NoPen);
+        p.setBrush(g);
+        p.drawEllipse(QPointF(0, 0), 9.6, 9.6);
+    }
     p.restore();
 }
 
@@ -521,12 +438,10 @@ void Robot::paintDesk(QPainter& p) const
     p.save();
     p.scale(pop, pop);
     p.setOpacity(std::min(1.0, k * 2));
-    for (int s : {-1, 1})
-        fillStroke(p, roundRect(s * 40 - 4, -14, 8, 14, 3), QColor(0x9C, 0x65, 0x3D), 2.5);
-    fillStroke(p, roundRect(-52, -20, 104, 9, 4), vgrad(-20, -11, QColor(0xD9, 0xA0, 0x6E), QColor(0xC9, 0x8B, 0x5B)), 2.8);
+    sculpt(p, Sculpt::Part::Desk);
     // Ekranın ışığı gövdeye vurur
     radialGlow(p, QPointF(0, -50), 34, RGB{95, 243, 231}, .22 + .05 * std::sin(m_time * 5));
-    fillStroke(p, roundRect(-31, -51, 62, 32, 5), vgrad(-51, -19, QColor(0x6B, 0x7A, 0x8A), QColor(0x46, 0x52, 0x60)), 2.8);
+    sculpt(p, Sculpt::Part::Laptop);
     const double on = .65 + .35 * std::sin(m_time * 2.2);
     p.fillPath(heartPath(0, -35, 5.5), RGB{95, 243, 231}.toColor(on));
     p.restore();
@@ -615,12 +530,9 @@ void Robot::paintHeld(QPainter& p, QPointF hand) const
         umb.closeSubpath();
         fillStroke(p, umb, QColor(0x4F, 0xC3, 0xF7), 2);
     } else if (held == Held::Snowball) {
-        QPainterPath ball;
-        ball.addEllipse(QPointF(3, 1), 10, 10);
-        QRadialGradient g(QPointF(-1, -4), 16);
-        g.setColorAt(0, Qt::white);
-        g.setColorAt(1, QColor(0xA9, 0xC3, 0xE0));
-        fillStroke(p, ball, g, 2.4);
+        p.translate(3, 1);
+        p.scale(1 / 3.0, 1 / 3.0);
+        sculpt(p, Sculpt::Part::Snowball);
     } else if (held == Held::Broom) {
         // Sapı elden geçer, süpürgesi yere değer; sapın eğimi kolun açısıyla değişir
         p.rotate(-24 - (armAngle - 40) * .9);
@@ -640,14 +552,7 @@ void Robot::paintHeld(QPainter& p, QPointF hand) const
         fillStroke(p, roundRect(-7, 20, 14, 7, 2.5), QColor(0xD6, 0x3A, 0x5A), 2.2);
     } else if (held == Held::Coffee) {
         // Üstünde kalp olan kupa, tüten buhar
-        QPainterPath handle;
-        handle.addEllipse(QPointF(14, -9), 7, 7.5);
-        p.strokePath(handle, roundPen(kOutline, 6.5));
-        p.strokePath(handle, roundPen(QColor(0xE9, 0x4F, 0x5C), 2.6));
-        fillStroke(p, roundRect(-13, -22, 26, 27, 5), vgrad(-22, 5, QColor(0xFF, 0x7A, 0x7F), QColor(0xD2, 0x36, 0x48)), 2.6);
-        QPainterPath top;
-        top.addEllipse(QPointF(0, -21), 12.5, 3.6);
-        fillStroke(p, top, QColor(0x5A, 0x34, 0x1E), 2.2);
+        sculpt(p, Sculpt::Part::Mug);
         p.fillPath(heartPath(0, -7, 5), QColor(255, 255, 255, 235));
         for (int i = 0; i < 2; ++i) {
             const double ph = std::fmod(m_time * .45 + i * .5, 1.0), x = i ? 4 : -4;
@@ -739,13 +644,7 @@ void Robot::paintFeet(QPainter& p, double liftL, double liftR) const
         p.save();
         p.translate(x, -9 - l);
         p.rotate(-s * 25 * k);
-        const QPainterPath boot = roundRect(-15.5, -9, 31, 18, 9);
-        shadeAccent(p, boot, QRectF(-15.5, -9, 31, 18));
-        p.save();
-        p.setClipPath(boot, Qt::IntersectClip);
-        p.fillRect(QRectF(-17, 4.5, 34, 6), kJoint); // taban
-        p.restore();
-        p.strokePath(boot, roundPen(kOutline, 2.8));
+        sculpt(p, Sculpt::Part::Boot);
         p.restore();
     }
 }
@@ -755,58 +654,22 @@ void Robot::paintArm(QPainter& p, int side, double angle, double len) const
     p.save();
     p.translate(side * 38, -66);
     p.rotate(-side * angle);
-    // Kol, bilekte bir halka ve yuvarlak eldiven
-    const QPainterPath arm = roundRect(-7.5, -7, 15, len - 1, 7.5);
-    QLinearGradient g(-8, 0, 8, 0);
-    g.setColorAt(0, Qt::white);
-    g.setColorAt(.5, kShell);
-    g.setColorAt(1, kShellLo);
-    fillStroke(p, arm, g, 2.8);
-    static const auto mittFor = [](int s) { // el bileğe göre; birleştirme pahalı, iki kez yapılır
-        QPainterPath m;
-        m.addEllipse(QPointF(0, -6), 9.2, 9);
-        return m.united(roundRect(-s * 9 - 3.5, -13, 7, 10, 3.5)); // başparmak gövdeye bakar
-    };
-    static const QPainterPath mitts[] = {mittFor(-1), mittFor(1)};
-    const QPainterPath mitt = mitts[side > 0].translated(0, len);
-    shadeAccent(p, mitt, QRectF(-9.2, len - 15, 18.4, 18));
-    p.strokePath(mitt, roundPen(kOutline, 2.6));
-    p.fillPath(roundRect(-8, len - 17, 16, 5, 2.5), kJoint);
+    p.save();
+    p.scale(1, len / 30);
+    sculpt(p, Sculpt::Part::Arm);
+    p.restore();
+    p.translate(0, len - 5.5);
+    p.scale(side, 1); // başparmak gövdeye bakar
+    sculpt(p, Sculpt::Part::Mitt);
     p.restore();
 }
 
 void Robot::paintBody(QPainter& p) const
 {
-    drawLayer(p, Layer::Body, QRectF(-46, -86, 92, 74), [](QPainter& p) {
-        const QRectF r(-42, -82, 84, 66);
-        const QPainterPath shell = roundRect(r.x(), r.y(), r.width(), r.height(), 27);
-        shadeShell(p, shell, r);
-        p.save();
-        p.setClipPath(shell, Qt::IntersectClip);
-        // Kafanın gövdeye düşen gölgesi
-        QRadialGradient neck(QPointF(0, -84), 40);
-        neck.setColorAt(0, QColor(40, 56, 84, 120));
-        neck.setColorAt(1, QColor(40, 56, 84, 0));
-        p.fillRect(QRectF(-44, -84, 88, 30), neck);
-        // Karın kapağı: altta ince bir ek yeri, iki vida
-        QPainterPath seam;
-        seam.moveTo(-40, -34);
-        seam.quadTo(0, -24, 40, -34);
-        p.strokePath(seam, roundPen(QColor(37, 48, 58, 60), 1.8));
-        p.strokePath(seam.translated(0, 1.8), roundPen(QColor(255, 255, 255, 170), 1.3));
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(37, 48, 58, 80));
-        for (int s : {-1, 1})
-            p.drawEllipse(QPointF(s * 27, -40), 1.7, 1.7);
-        p.restore();
-        p.strokePath(shell, roundPen(kOutline, 3));
-    });
+    sculpt(p, Sculpt::Part::Body);
 
     // Göğüs ışığı: metal çerçeveli bildirim lambası
     const double on = m_ledOn, pulse = .55 + .45 * std::sin(m_time * 7);
-    p.setPen(roundPen(kOutline, 1.6));
-    p.setBrush(vgrad(-62, -42, QColor(0x5A, 0x68, 0x76), kJoint));
-    p.drawEllipse(QPointF(0, -52), 9.4, 9.4);
     radialGlow(p, QPointF(0, -52), 22, led, .65 * on * pulse);
     const RGB lamp = mix(kLedOff, led, on * (.6 + .4 * pulse));
     QRadialGradient lg(QPointF(-1.6, -54), 7.5);
@@ -831,45 +694,31 @@ void Robot::paintHead(QPainter& p) const
     stem.quadTo(std::sin(a) * 6, -128, tx, ty);
     p.strokePath(stem, roundPen(kJoint, 4));
     radialGlow(p, QPointF(tx, ty), 24, led, .7 * on * pulse);
-    QPainterPath ball;
-    ball.addEllipse(QPointF(tx, ty), 7.5, 7.5);
-    const RGB bulb = mix(kAcc, led, on);
-    QRadialGradient ballG(QPointF(tx - 2.5, ty - 3), 11);
-    ballG.setColorAt(0, mix(bulb, {255, 255, 255}, .65).toColor());
-    ballG.setColorAt(.45, bulb.toColor());
-    ballG.setColorAt(1, mix(bulb, {90, 40, 0}, .3).toColor());
-    fillStroke(p, ball, ballG, 2.8);
-    p.fillPath(roundRect(-9, -122, 18, 9, 4), kJoint);
+    p.save();
+    p.translate(tx, ty);
+    sculpt(p, Sculpt::Part::Ball);
+    if (on > .02) { // uyarı ışığı topun içinden yanar
+        QRadialGradient g(QPointF(-1.5, -2), 9);
+        g.setColorAt(0, mix(led, {255, 255, 255}, .5).toColor(.95 * on));
+        g.setColorAt(1, led.toColor(.8 * on));
+        p.setPen(Qt::NoPen);
+        p.setBrush(g);
+        p.drawEllipse(QPointF(0, 0), 7.2, 7.2);
+    }
+    p.restore();
 
-    const QPainterPath screen = roundRect(-57, -104, 114, 88, 33);
-    drawLayer(p, Layer::Head, QRectF(-88, -121, 176, 124), [&screen](QPainter& p) {
-        // Kulak modülleri: ortasında küçük bir ızgara
-        for (int s : {-1, 1}) {
-            const QRectF er(s * 73 - 9.5, -81, 19, 44);
-            const QPainterPath ear = roundRect(er.x(), er.y(), er.width(), er.height(), 8.5);
-            shadeAccent(p, ear, er);
-            p.strokePath(ear, roundPen(kOutline, 2.8));
-            p.setPen(roundPen(QColor(120, 62, 0, 150), 1.8));
-            for (double y : {-63.0, -57.0, -51.0})
-                p.drawLine(QPointF(s * 78 - 1.6, y), QPointF(s * 78 + 1.6, y));
-        }
+    sculpt(p, Sculpt::Part::Head);
+    const QPainterPath screen = roundRect(-55, -102, 110, 84, 31);
 
-        // Kabuk
-        const QRectF hr(-70, -116, 140, 114);
-        const QPainterPath head = roundRect(hr.x(), hr.y(), hr.width(), hr.height(), 47);
-        shadeShell(p, head, hr);
-        p.strokePath(head, roundPen(kOutline, 3.2));
-
-        // Ekran yüz: kabuğa gömülü, kenarında koyu bir çerçeve
-        p.strokePath(screen.translated(0, 1.4), roundPen(QColor(255, 255, 255, 200), 5));
-        p.strokePath(screen.translated(0, -.8), roundPen(QColor(70, 92, 125, 90), 5));
-        QRadialGradient sg(QPointF(0, -74), 86);
-        sg.setColorAt(0, QColor(0x24, 0x33, 0x58));
-        sg.setColorAt(.6, kScreenHi);
-        sg.setColorAt(1, kScreenLo);
-        p.fillPath(screen, sg);
-        p.strokePath(screen, roundPen(QColor(0x2A, 0x35, 0x44), 2.6));
-    });
+    // Gözlerin ışığı ekrana ve yuvasının kenarına vurur
+    {
+        const double a = 1 - f.dim * .55;
+        QRadialGradient g(QPointF(m_look.x() * 9, -62 + m_look.y() * 7), 66);
+        g.setColorAt(0, f.eyeCol.toColor(.20 * a));
+        g.setColorAt(.6, f.eyeCol.toColor(.07 * a));
+        g.setColorAt(1, f.eyeCol.toColor(0));
+        p.fillPath(roundRect(-60, -107, 120, 94, 36), g);
+    }
 
     p.save();
     p.setClipPath(screen, Qt::IntersectClip);
@@ -927,39 +776,7 @@ void Robot::paintHead(QPainter& p) const
     }
 
     p.restore();
-    drawLayer(p, Layer::Glass, QRectF(-70, -116, 140, 104), [&screen](QPainter& p) {
-        p.save();
-        p.setClipPath(screen);
-        // Cam: sol üstten süzülen iki eğik parlama ve kenardaki ince yansıma
-        p.setPen(Qt::NoPen);
-        QPainterPath sheen;
-        sheen.moveTo(-64, -58);
-        sheen.lineTo(-18, -110);
-        sheen.lineTo(4, -110);
-        sheen.lineTo(-64, -34);
-        sheen.closeSubpath();
-        sheen.moveTo(-64, -25);
-        sheen.lineTo(12, -110);
-        sheen.lineTo(19, -110);
-        sheen.lineTo(-64, -17);
-        sheen.closeSubpath();
-        QLinearGradient glass(-50, -100, 0, -50);
-        glass.setColorAt(0, QColor(255, 255, 255, 46));
-        glass.setColorAt(1, QColor(255, 255, 255, 5));
-        p.fillPath(sheen, glass);
-        p.strokePath(roundRect(-54, -101, 108, 82, 30), roundPen(QColor(150, 190, 255, 26), 1.6));
-        p.restore();
-
-        // Kabuk parlaması
-        p.save();
-        p.translate(-43, -106.5);
-        p.rotate(-30);
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(255, 255, 255, 235));
-        p.drawEllipse(QPointF(0, 0), 10, 3.2);
-        p.drawEllipse(QPointF(15, 1.5), 2.6, 2);
-        p.restore();
-    });
+    sculpt(p, Sculpt::Part::Glass);
 }
 
 void Robot::paintEye(QPainter& p, double cx, double cy, const EyeParams& e, int side, EyeShape shape) const

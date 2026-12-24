@@ -9,10 +9,10 @@
 class Mind {
 public:
     enum class User {
-        Focused, // klavye/fare durmadan işliyor: sessiz ve yerinde
-        Light,   // ara sıra dokunuyorsun: sakin hareketler, konuşma yok
-        Free,    // mola verdin ama buralardasın: oyun ve sohbet zamanı
-        Away     // başında değilsin: kimse izlemiyorken gösteri yok
+        Focused, // klavye/fare durmadan işliyor: oynar ama konuşmaz, ses çıkarmaz
+        Light,   // ara sıra dokunuyorsun
+        Free,    // mola verdin ama buralardasın: sohbet ve davet zamanı
+        Away     // başında değilsin
     };
     enum class Act {
         Rest,    // hiçbir şey
@@ -38,6 +38,7 @@ public:
         bool onWindow = false;  // bir pencerenin üstünde duruyor
         bool canHop = false;    // zıplayabileceği bir kenar var
         int hour = 12;
+        bool calm = false;      // "Sessiz" dedin: yerinden kalkmaz
         double snow = 0;        // görev çubuğunda biriken kar, 0..1
     };
 

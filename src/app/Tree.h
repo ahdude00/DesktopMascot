@@ -1,8 +1,10 @@
 #pragma once
 
+#include <QImage>
 #include <QPixmap>
 #include <QPointF>
 #include <QWidget>
+#include <memory>
 #include <vector>
 
 // Yılbaşı ağacı: ekranın alt köşesinde hep durur. Fareye tamamen geçirgendir, altındaki pencereyi kullanmanı
@@ -10,6 +12,7 @@
 class Tree : public QWidget {
 public:
     Tree();
+    ~Tree() override;
 
     void setCorner(int side); // -1 sol, 1 sağ
     int side() const { return m_side; }
@@ -32,10 +35,14 @@ private:
         double life, max;
         QColor c;
     };
-    void renderStill();
+    void renderStill();   // hemen hazır olan yassı çizim
+    void requestSculpt(); // üç boyutlusu bir iş parçacığında hazırlanır, bitince yerine geçer
 
     QRect m_area;
     QPixmap m_still;
+    bool m_sculpted = false;
+    struct Job;
+    std::shared_ptr<Job> m_job;
     int m_side = -1;
     double m_S = 0, m_t = 0, m_frame = 0, m_checkT = 0, m_sparkT = 0, m_fireT = 0, m_nextBurst = 0;
     std::vector<Flake> m_flakes;

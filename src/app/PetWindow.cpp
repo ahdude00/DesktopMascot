@@ -324,7 +324,7 @@ std::optional<QPointF> PetWindow::pickJumpTarget(bool windowsOnly) const
 
 void PetWindow::walkTo(double x)
 {
-    if (locked() || m_mode == Mode::Edge)
+    if (locked() || m_mode == Mode::Edge || gripping())
         return;
     const QRectF b = desktopBounds();
     m_walkTo = clampd(x, b.left() + 40 * m_S, b.right() - 40 * m_S);
@@ -428,6 +428,104 @@ void PetWindow::popOut(bool found, bool announce)
     m_robot.squashImpulse(-6);
     if (announce)
         emit hideEnded(found);
+}
+
+// ---------------------------------------------------------------- pencereye tırmanma
+
+std::optional<QPointF> PetWindow::gripPoint()
+{
+    const std::optional<QRect> nr = WinSys::windowRect(m_gripHwnd);
+    if (!nr)
+        return std::nullopt;
+    QRectF w = nativeToLogical(*nr);
+    QScreen* s = QGuiApplication::screenAt(w.center().toPoint());
+    const QRectF a = (s ? s : QGuiApplication::primaryScreen())->availableGeometry();
+    if (w.width() > a.width() * .95 && w.height() > a.height() * .95) // ekranı kaplıyor: tutununca biraz küçülecek
+        w = a.adjusted(a.width() * .04, a.height() * .04, -a.width() * .04, -a.height() * .04);
+    // Kolu kenara yetişsin: gövdesi dışarıda, orada yer yoksa içeride
+    const double reach = 66 * m_S, body = 88 * m_S;
+    const auto room = [&](int side) { return side > 0 ? a.right() - w.right() : w.left() - a.left(); };
+    if (m_leapT <= 0) {
+        m_gripSide = m_fx > w.center().x() ? 1 : -1;
+        if (room(m_gripSide) < reach + body && room(-m_gripSide) >= reach + body)
+            m_gripSide = -m_gripSide;
+        m_gripOut = room(m_gripSide) >= reach + body ? 1 : -1;
+    }
+    const double x = (m_gripSide > 0 ? w.right() : w.left()) + m_gripSide * m_gripOut * reach;
+    const double y = clampd(w.top() + std::min(w.height() * .42, 190.0) + 95 * m_S, a.top() + 255 * m_S, a.bottom() - 4);
+    return QPointF(x, y);
+}
+
+bool PetWindow::climb(quintptr hwnd)
+{
+    if (locked() || m_bed != Bed::None || holding() || chasing()
+        || (m_mode != Mode::Ground && m_mode != Mode::Air && m_mode != Mode::Charge))
+        return false;
+    m_gripHwnd = hwnd;
+    m_leapT = 0;
+    if (!gripPoint())
+        return false;
+    m_walkTo.reset();
+    m_support = {};
+    m_supportRect = {};
+    m_leapFrom = {m_fx, m_fy};
+    m_leapT = 1e-6;
+    m_gripT = 0;
+    m_climbed = false;
+    m_vx = m_vy = 0;
+    m_mode = Mode::Leap;
+    m_robot.grabSide = -m_gripSide * m_gripOut;
+    m_robot.squashImpulse(-6);
+    return true;
+}
+
+void PetWindow::updateGrip(double dt)
+{
+    const std::optional<QPointF> to = gripPoint();
+    m_gripT += dt;
+    if (!to || m_gripT > 9) {
+        letGo(); // pencere kapandı
+        return;
+    }
+    constexpr double kClimb = .75;
+    const double below = 105 * m_S; // önce aşağıdan yakalar, sonra tırmanır
+    if (m_mode == Mode::Leap) {
+        const QPointF at = *to + QPointF(0, below);
+        const double sec = clampd(QLineF(m_leapFrom, at).length() / 1150, .42, 1.0);
+        m_leapT += dt / sec;
+        const double u = std::min(1.0, m_leapT);
+        const QPointF p = m_leapFrom + (at - m_leapFrom) * u - QPointF(0, std::sin(u * 3.14159265) * (90 + 120 * sec) * m_S);
+        m_fx = p.x();
+        m_fy = p.y();
+        if (u >= 1) {
+            m_mode = Mode::Grip;
+            m_gripT = 0;
+            m_robot.squashImpulse(4);
+            m_robot.antennaKick(m_gripSide * 4);
+            emit gripped(m_gripHwnd);
+        }
+        return;
+    }
+    // Pencere kayınca ona asılı kalır, biraz geriden gelir: savruluyor gibi
+    const double u = std::min(1.0, m_gripT / kClimb), k = 1 - std::exp(-dt * 26);
+    const double step = std::abs(std::sin(u * 3 * 3.14159265)) * 5 * m_S * (u < 1 ? 1 : 0); // kesik kesik çekiş
+    m_fx += (to->x() - m_fx) * k;
+    m_fy += (to->y() + below * (1 - u) + step - m_fy) * k;
+    if (u < 1) {
+        m_robot.walking = 1;
+        m_robot.walkPh += dt * 15;
+    } else if (!m_climbed) {
+        m_climbed = true;
+        emit climbed();
+    }
+}
+
+void PetWindow::letGo()
+{
+    if (!gripping())
+        return;
+    const int away = m_gripSide * m_gripOut;
+    place({m_fx, m_fy}, QPointF(away * 130, -260));
 }
 
 // Yalnızca yanında başka ekran olmayan kenarlar; yoksa saklanan yarısı komşu ekranda görünürdü.
@@ -668,10 +766,12 @@ void PetWindow::step(double dt)
 
     if (m_mode == Mode::Edge)
         updateEdge(dt);
+    else if (gripping())
+        updateGrip(dt);
 
     Robot& r = m_robot;
     r.walking = m_walkDir != 0 ? std::min(1.0, r.walking + dt * 5) : std::max(0.0, r.walking - dt * 5);
-    const double airT = (m_mode == Mode::Air || m_mode == Mode::Drag) ? 1 : 0;
+    const double airT = (m_mode == Mode::Air || m_mode == Mode::Drag || m_mode == Mode::Leap) ? 1 : 0;
     r.air += (airT - r.air) * (1 - std::exp(-dt * 8));
     const double vxNow = (m_fx - m_lastFx) / std::max(dt, .001);
     r.ax = (vxNow - m_lastVx) / std::max(dt, .001);
@@ -679,6 +779,7 @@ void PetWindow::step(double dt)
     m_lastVx = vxNow;
     const double leanT = m_mode == Mode::Drag ? clampd(-m_dvx * .012, -22, 22)
                        : m_mode == Mode::Edge ? -m_edgeSide * 9.0
+                       : m_mode == Mode::Grip ? clampd(-vxNow * .07, -26, 26) - m_gripSide * m_gripOut * 6.0
                                                : m_walkDir * (holding() ? 11 : chasing() || m_speedK > 1.2 ? 7 : 4) + m_extraLean;
     r.lean += (leanT - r.lean) * (1 - std::exp(-dt * 10));
     if (m_mode == Mode::Drag) {
@@ -700,7 +801,7 @@ void PetWindow::step(double dt)
     } else {
         r.aim(cursor, QPointF(m_fx, m_fy - 143 * m_S), m_clock.elapsed() - m_cursorMovedAt < 2500, dt);
     }
-    r.grab += ((holding() ? 1.0 : 0.0) - r.grab) * (1 - std::exp(-dt * 12));
+    r.grab += ((holding() || m_mode == Mode::Grip ? 1.0 : 0.0) - r.grab) * (1 - std::exp(-dt * 12));
     r.pet += ((petting() ? 1.0 : 0.0) - r.pet) * (1 - std::exp(-dt * 8));
     r.fx = !locked();
     r.update(dt);
@@ -722,7 +823,7 @@ void PetWindow::step(double dt)
 
 bool PetWindow::chase(double sec)
 {
-    if (m_mode == Mode::Drag || m_mode == Mode::Hide || m_mode == Mode::Edge || holding() || m_bed != Bed::None)
+    if (m_mode == Mode::Drag || m_mode == Mode::Hide || m_mode == Mode::Edge || gripping() || holding() || m_bed != Bed::None)
         return false;
     m_chaseT = sec;
     m_chaseJumpCd = .6;
@@ -829,7 +930,7 @@ void PetWindow::endChase(ChaseEnd how, bool announce)
 
 void PetWindow::goToBed()
 {
-    if (m_bed != Bed::None || m_mode == Mode::Drag || m_mode == Mode::Edge) // kenardaysa olduğu yerde uyur
+    if (m_bed != Bed::None || m_mode == Mode::Drag || m_mode == Mode::Edge || gripping()) // kenardaysa olduğu yerde uyur
         return;
     endChase(ChaseEnd::Escaped, false);
     popOut(false, false);
@@ -948,7 +1049,7 @@ void PetWindow::paintEvent(QPaintEvent*)
     if (locked())
         return; // Gardi yatakta, onu yatak penceresi çiziyor
     const QPointF f = feetLocal();
-    if (m_mode != Mode::Drag && m_mode != Mode::Hide && m_mode != Mode::Edge) {
+    if (m_mode != Mode::Drag && m_mode != Mode::Hide && m_mode != Mode::Edge && !gripping()) {
         const double g = groundAt(m_fx, m_fy);
         const double gy = f.y() + (g - m_fy);
         if (gy < height()) {

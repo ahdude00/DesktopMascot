@@ -19,20 +19,20 @@ struct ActInfo {
 // Sıra Mind::Act ile aynı olmalı.
 const ActInfo kActs[] = {
     {"dur", 1, 0, 0, 0},
-    {"bakin", 25, 0, 0, 0},
-    {"gerin", 60, -.02, -.02, 0},
+    {"bakin", 20, 0, 0, 0},
+    {"gerin", 45, -.02, -.01, 0},
     {"esne", 180, -.05, 0, 0},
-    {"kestir", 600, 0, 0, 0}, // yorgunluğu kestirirken azalır
-    {"yuru", 90, .02, -.10, 0},
-    {"zipla", 150, .04, -.16, 0},
-    {"saklan", 420, .02, -.20, 0},
-    {"asagi bak", 300, .01, -.10, 0},
-    {"el salla", 300, 0, -.02, -.20},
-    {"saka", 600, 0, -.06, -.35},
+    {"kestir", 900, 0, 0, 0}, // yorgunluğu kestirirken azalır
+    {"yuru", 30, .01, -.03, 0},
+    {"zipla", 40, .01, -.04, 0},
+    {"saklan", 150, .01, -.06, 0},
+    {"asagi bak", 120, 0, -.04, 0},
+    {"el salla", 200, 0, -.01, -.20},
+    {"saka", 400, 0, -.03, -.35},
     {"gece uyarisi", 2400, 0, 0, -.10},
-    {"davet", 900, 0, -.05, -.30},
-    {"oyun", 420, 0, 0, 0}, // etkisi oynadığı süreye göre played() içinde
-    {"supur", 900, 0, 0, 0},
+    {"davet", 600, 0, -.03, -.30},
+    {"oyun", 8, 0, 0, 0}, // etkisi oynadığı süreye göre played() içinde
+    {"supur", 150, 0, 0, 0},
 };
 static_assert(std::size(kActs) == size_t(Mind::Act::Count));
 
@@ -62,9 +62,9 @@ void Mind::tick(double dt, const Context& c, bool sleeping)
     m_t += dt;
     dt *= m_speed;
     const bool night = c.hour >= 23 || c.hour < 6;
-    m_fatigue += sleeping ? -dt / 90 : dt / (night ? 1500 : 3600);
-    // Çalışırken ya da uyurken canı daha az sıkılır
-    m_boredom += sleeping ? 0 : dt / (c.working ? 1500 : 700);
+    m_fatigue += sleeping ? -dt / 45 : dt / (night ? 2400 : 7200);
+    // Uzun süre boş duramaz: yarım dakikada canı sıkılır
+    m_boredom += sleeping ? 0 : dt / (c.working ? 60 : 32);
     m_social += c.user == User::Away || sleeping ? 0 : dt / 900;
     m_fatigue = clampd(m_fatigue, 0, 1);
     m_boredom = clampd(m_boredom, 0, 1);
@@ -79,48 +79,49 @@ void Mind::interacted()
 
 void Mind::played(double sec)
 {
-    m_boredom = std::max(0.0, m_boredom - .35 - sec / 120); // yarıda kalan oyun da biraz oyalar
-    m_fatigue = std::min(1.0, m_fatigue + sec / 400);
+    m_boredom = std::max(0.0, m_boredom - .4 - sec / 200); // yarıda kalan oyun da biraz oyalar
+    m_fatigue = std::min(1.0, m_fatigue + sec / 2400);
 }
 
 double Mind::pause(const Context& c) const
 {
     double s = 0;
     switch (c.user) {
-    case User::Focused: s = rnd(25, 50); break;
-    case User::Light: s = rnd(14, 30); break;
-    case User::Free: s = rnd(7, 14); break;
-    case User::Away: s = rnd(30, 60); break;
+    case User::Focused: s = rnd(2.5, 6); break;
+    case User::Light:
+    case User::Free: s = rnd(1.5, 4.5); break;
+    case User::Away: s = rnd(6, 14); break;
     }
     if (c.working)
-        s = std::max(s, rnd(14, 28));
+        s += rnd(6, 11); // arada masasında da çalışsın
+    if (c.calm)
+        s = rnd(20, 40);
     return m_speed > 1 ? s / 3 : s;
 }
 
 double Mind::score(Act a, const Context& c) const
 {
-    const bool free = c.user == User::Free, light = c.user == User::Light, focused = c.user == User::Focused;
-    const bool calmOnly = focused || c.working; // yerinden kalkmadan yapılanlar
-    const double pep = 1 - .6 * m_fatigue;      // yorgunken kalkmak istemez
+    // Hareket her zaman serbest: kendi kendine takılır. Senden dikkat isteyen işler (konuşma, el sallama, davet)
+    // yalnızca meşgul değilken. "Sessiz" dediysen (calm) yerinde kalır.
+    const bool free = c.user == User::Free, focused = c.user == User::Focused, away = c.user == User::Away;
+    const bool still = c.calm;
+    const double pep = 1 - .5 * m_fatigue; // yorgunken kalkmak istemez
     switch (a) {
-    case Act::Rest: return focused ? .4 : .2;
-    case Act::Look: return .3;
-    case Act::Stretch: return .22;
-    case Act::Yawn: return !focused && m_fatigue > .5 ? m_fatigue * .7 : 0;
-    case Act::Doze: return !c.working && m_fatigue > .7 ? m_fatigue : 0;
-    case Act::Stroll: return calmOnly || c.user == User::Away ? 0 : (.12 + .4 * m_boredom) * pep;
-    case Act::Hop: return calmOnly || !c.canHop || c.user == User::Away ? 0 : (.08 + .5 * m_boredom) * pep * (free ? 1 : .7);
-    case Act::Hide: return calmOnly || !c.onWindow || c.user == User::Away ? 0 : (.05 + .45 * m_boredom) * pep;
-    case Act::Peek: return calmOnly || !c.onWindow || c.user == User::Away ? 0 : .25 + .2 * m_boredom;
-    // Konuşma ve el sallama dikkat ister: yalnızca mola verdiğinde (el sallama hafif kullanımda da olur)
-    case Act::Wave: return calmOnly ? 0 : free ? .65 * m_social : light ? .35 * m_social : 0;
-    case Act::Joke: return calmOnly || !free ? 0 : .6 * m_social;
-    case Act::NightHint: return c.hour < 5 && !focused && c.user != User::Away ? .7 : 0;
-    case Act::Invite: return calmOnly || !free ? 0 : .7 * std::sqrt(m_boredom * m_social) * pep;
-    // Claude uzun uzun çalışırken canı iyice sıkılırsa o da mola verebilir
-    case Act::Game: return !free || m_boredom < (c.working ? .8 : .5) ? 0 : 1.1 * m_boredom * pep;
-    // Süpürmek sessiz bir iş: ara sıra dokunurken de olur, ama yazarken ve Claude çalışırken değil
-    case Act::Sweep: return calmOnly || c.snow < .4 ? 0 : (free ? .9 : .6) * c.snow * pep;
+    case Act::Rest: return still ? .4 : 0;
+    case Act::Look: return still ? .2 : .1;
+    case Act::Stretch: return still ? .15 : .08;
+    case Act::Yawn: return m_fatigue > .6 ? m_fatigue * .4 : 0;
+    case Act::Doze: return !c.working && m_fatigue > .85 ? m_fatigue : 0;
+    case Act::Stroll: return still ? 0 : (.22 + .15 * m_boredom) * pep;
+    case Act::Hop: return still || !c.canHop ? 0 : (.28 + .2 * m_boredom) * pep;
+    case Act::Hide: return still || !c.onWindow ? 0 : (.2 + .15 * m_boredom) * pep;
+    case Act::Peek: return still || !c.onWindow ? 0 : .25;
+    case Act::Wave: return still || focused || away ? 0 : (free ? .5 : .35) * m_social;
+    case Act::Joke: return still || focused || away ? 0 : (free ? .6 : .35) * m_social;
+    case Act::NightHint: return c.hour < 5 && !focused && !away ? .7 : 0;
+    case Act::Invite: return still || !free ? 0 : .6 * std::sqrt(m_boredom * m_social) * pep;
+    case Act::Game: return still || m_boredom < .3 ? 0 : (.6 + .9 * m_boredom) * pep;
+    case Act::Sweep: return still || c.snow < .3 ? 0 : (.35 + .8 * c.snow) * pep;
     case Act::Count: break;
     }
     return 0;

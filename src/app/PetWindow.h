@@ -19,7 +19,7 @@ class BedWindow;
 class PetWindow : public QWidget {
     Q_OBJECT
 public:
-    enum class Mode { Ground, Charge, Air, Drag, Hide, Edge }; // Edge: ekranın yanından başını uzatıyor
+    enum class Mode { Ground, Charge, Air, Drag, Hide, Edge, Leap, Grip }; // Edge: ekranın yanından başını uzatıyor; Leap, Grip: bir pencereye atlıyor, tutunuyor
     enum class Bed { None, Going, Hopping, Lying, Rising }; // yatağa yürüyor / atlıyor / yatıyor / kalkıyor
     enum class ChaseEnd { GaveUp, Released, Escaped }; // yakalayamadı / kendisi bıraktı / sen kurtuldun
 
@@ -59,6 +59,7 @@ public:
     // Görev çubuğunda x'e yürür; bir pencerenin üstündeyse önce o taraftaki kenardan iner. Vardıysa true.
     bool walkOnGround(double x);
     bool walking() const { return m_walkTo.has_value(); }
+    std::pair<double, double> supportSpan() const { return {m_support.x1, m_support.x2}; } // üstünde durduğu kenar
     void setSpeed(double k) { m_speedK = k; } // yürüme hızı çarpanı (oyunlarda koşar)
     void setLean(double deg) { m_extraLean = deg; } // öne/yana eğilme (çiçek koparırken)
     // Kukla: Gardi yerinde durur, kendi penceresi onu çizmez ve tıklanmaz; onu bir sahne penceresi
@@ -76,6 +77,10 @@ public:
     // Köşesi dolu ekran (yılbaşı ağacı): yatak, kale ve şezlong o ekranda öbür köşeye kurulur.
     void reserveCorner(const QRect& area, int side) { m_reserved = area; m_reservedSide = side; }
     int freeCorner(int want) const { return m_reserved.isValid() && screenArea() == m_reserved ? -m_reservedSide : want; }
+    // Pencerenin yan kenarına atlar, tutunup tırmanır (gripped, sonra climbed). Pencere sallanınca o da savrulur.
+    bool climb(quintptr hwnd);
+    void letGo();
+    bool gripping() const { return m_mode == Mode::Leap || m_mode == Mode::Grip; }
     void recall(); // imlecin olduğu ekranın üstünden aşağı bırakır
     // İmleci sec saniye kovalar; yakalarsa bir süre tutup sağa sola çekiştirir.
     // Herhangi bir fare tuşu ya da Esc imleci hemen kurtarır.
@@ -93,6 +98,8 @@ signals:
     void released(bool shaken);
     void landed(double impact, bool fellOff);
     void hideEnded(bool found);
+    void gripped(quintptr hwnd); // kenara tutundu
+    void climbed();              // yukarı çekti kendini, sallamaya hazır
     void tucked(); // kenara saklandı
     void riding();
     void caught();
@@ -129,6 +136,8 @@ private:
     void land(double impact);
     int outerEdge(QPointF global) const; // -1 sol, 1 sağ, 0 kenarda değil
     void updateEdge(double dt);
+    std::optional<QPointF> gripPoint(); // tutunduğu pencerede ayaklarının yeri
+    void updateGrip(double dt);
     void fall(double vx);
     void syncWindow();
     void updateChase(double dt);
@@ -161,6 +170,11 @@ private:
     int m_edgeSide = 0;                 // hangi kenarda
     double m_edgeX = 0, m_edgeOut = 0;  // kenarın x'i; 0 saklı .. 1 uzanmış
     bool m_peek = false;
+    quintptr m_gripHwnd = 0;
+    int m_gripSide = 1, m_gripOut = 1;  // hangi kenar; 1 dışından, -1 içinden asılıyor
+    double m_gripT = 0, m_leapT = 0;
+    bool m_climbed = false;
+    QPointF m_leapFrom;
     QRect m_reserved;
     int m_reservedSide = 0;
     std::optional<QPointF> m_glanceDir;
