@@ -616,6 +616,16 @@ int main(int argc, char* argv[])
     if (const qsizetype i = args.indexOf(QStringLiteral("--mind-test")); i >= 0 && i + 1 < args.size())
         return mindTest(args.at(i + 1));
 
+    //   Gardi.exe --icons-test cikti.txt   (masaüstü simgelerinin yerlerini yazar)
+    if (const qsizetype i = args.indexOf(QStringLiteral("--icons-test")); i >= 0 && i + 1 < args.size()) {
+        QFile f(args.at(i + 1));
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Text))
+            return 1;
+        for (const QRect& r : DesktopIcons::read())
+            f.write(QStringLiteral("%1 %2 %3 %4\n").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()).toUtf8());
+        return 0;
+    }
+
     if (!WinSys::acquireSingleInstance())
         return 0; // Gardi zaten çalışıyor
 
@@ -708,6 +718,14 @@ int main(int argc, char* argv[])
     snowA->setCheckable(true);
     snowA->setChecked(brain.snowing());
     QObject::connect(snowA, &QAction::toggled, &brain, &Brain::setSnowing);
+    QAction* decorA = newYear->addAction(QStringLiteral("Süsler (ışıklar, kurabiye ev, geri sayım)"));
+    decorA->setCheckable(true);
+    decorA->setChecked(brain.decor());
+    QObject::connect(decorA, &QAction::toggled, &brain, &Brain::setDecor);
+    QAction* santaA = newYear->addAction(QStringLiteral("Ara ara Noel Baba geçsin"));
+    santaA->setCheckable(true);
+    santaA->setChecked(brain.santaFlies());
+    QObject::connect(santaA, &QAction::toggled, &brain, &Brain::setSantaFlies);
     newYear->addSeparator();
     auto* sideGroup = new QActionGroup(&menu);
     for (int side : {-1, 1}) {
@@ -740,6 +758,7 @@ int main(int argc, char* argv[])
     dev->addAction(QStringLiteral("Mola başlat"), &brain, &Brain::takeBreak);
     dev->addAction(QStringLiteral("Karı hemen biriktir"), &brain, &Brain::fillSnow);
     dev->addAction(QStringLiteral("Yeni yıl kutlaması"), &brain, &Brain::celebrate);
+    dev->addAction(QStringLiteral("Noel Baba geçsin"), &brain, &Brain::callSanta);
     QAction* fastA = dev->addAction(QStringLiteral("Hızlı mod (uyarı 4 sn, mola 25 sn)"));
     fastA->setCheckable(true);
     fastA->setChecked(brain.fastMode());

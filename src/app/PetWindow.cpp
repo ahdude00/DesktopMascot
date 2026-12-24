@@ -17,8 +17,10 @@ namespace {
 constexpr double kGravity = 2600;
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
+} // namespace
+
 // Win32 fiziksel pikselleri Qt'nin mantıksal koordinatlarına çevirir (ekran ölçeği %100 değilse).
-QRectF nativeToLogical(const QRect& r)
+QRectF PetWindow::nativeToLogical(const QRect& r)
 {
     const QPoint c = r.center();
     for (QScreen* s : QGuiApplication::screens()) {
@@ -32,7 +34,6 @@ QRectF nativeToLogical(const QRect& r)
     }
     return QRectF(r.left(), r.top(), r.width(), r.height());
 }
-} // namespace
 
 PetWindow::PetWindow(QWidget* parent)
     : QWidget(parent)

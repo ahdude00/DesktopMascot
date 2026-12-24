@@ -2,6 +2,8 @@
 
 #include "AskCard.h"
 #include "ClaudeBridge.h"
+#include "DesktopIcons.h"
+#include "Festive.h"
 #include "Mind.h"
 #include "Play.h"
 #include "Pomodoro.h"
@@ -61,6 +63,11 @@ public:
     void setSnowing(bool on);
     void fillSnow(); // denemek için: hemen biriktirir
     void celebrate(); // yeni yıl kutlaması
+    bool decor() const { return m_decor; } // ışık teli, kurabiye ev, geri sayım
+    void setDecor(bool on);
+    bool santaFlies() const { return m_santaFlies; } // ara ara Noel Baba geçer
+    void setSantaFlies(bool on);
+    void callSanta(); // denemek için: hemen geçer
     bool pomodoro() const { return m_pomodoro; } // 25/5 mola hatırlatıcısı
     void setPomodoro(bool on);
     void takeBreak();
@@ -100,6 +107,9 @@ private:
     void updateBreak(double dt);
     void updateCoffee(double dt);
     void updateNewYear(double dt);
+    void updateGift();
+    void openedGift(const QString& line);
+    void applyFestive();
     void callToWindow(quintptr hwnd); // seni bekleyen pencereye tırmanıp sallar
     bool startShake(quintptr hwnd, bool hold = false);
     void updateClimb();
@@ -159,6 +169,11 @@ private:
     AskCard m_card;
     Tree m_tree;
     Snow m_snow;
+    DesktopIcons m_icons; // masaüstündeki simgeler; onların da üstünde kar birikir
+    Festive m_festive;
+    bool m_decor = true, m_santaFlies = true;
+    bool m_fetching = false; // Noel Baba'nın bıraktığı hediyeye gidiyor
+    int m_fetchDir = 1;
     bool m_snowWanted = true;
     WindowShaker m_shaker;
     bool m_shake = true;

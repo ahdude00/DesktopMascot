@@ -141,6 +141,13 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     m_newYear = s.value(QStringLiteral("newyear/on"), true).toBool();
     m_snowWanted = s.value(QStringLiteral("newyear/snow"), true).toBool();
     m_play.setSnow(&m_snow);
+    m_decor = s.value(QStringLiteral("newyear/decor"), true).toBool();
+    m_santaFlies = s.value(QStringLiteral("newyear/santa"), true).toBool();
+    m_festive.onOpenedByUser = [this](const QString& line) {
+        touched();
+        openedGift(line);
+    };
+    applyFestive();
     if (m_newYear) {
         m_snow.setOn(m_snowWanted);
         m_tree.place(m_pet->scale());
@@ -322,12 +329,16 @@ void Brain::tick()
             if (busy) {
                 m_pet->hide();
                 m_snow.setShown(false);
+                m_festive.setShown(false);
+                m_icons.watch(false);
                 m_tree.hide();
                 m_ring.dismiss();
                 m_ring.hide();
                 releaseAsks({}); // görünmeyen kart Claude'u bekletmesin
                 m_bubble->hide();
             } else {
+                m_festive.setShown(true);
+                applyFestive();
                 m_snow.setShown(true); // önce kar ve ağaç, sonra Gardi: önlerinde dursun
                 if (m_newYear)
                     m_tree.show();
@@ -405,6 +416,12 @@ void Brain::tick()
     updateBreak(real);
     updateCoffee(dt);
     updateNewYear(dt);
+    if (QVector<QRect> icons; m_icons.changed(&icons)) {
+        QVector<QRectF> at;
+        for (const QRect& r : std::as_const(icons))
+            at.append(PetWindow::nativeToLogical(r));
+        m_snow.setIcons(at);
+    }
     m_snow.tick(real, m_pet->windows());
 
     if (m_edgePeek && m_pet->isIdle()) {
@@ -602,6 +619,7 @@ bool Brain::startShake(quintptr hwnd, bool hold)
         return false;
     // Pencere öne geldi; Gardi, balonu ve izin kartı onun da önünde kalsın
     m_snow.raise();
+    m_festive.raise();
     const std::initializer_list<QWidget*> ours{&m_tree, m_pet, m_bubble, &m_ring, &m_card};
     for (QWidget* w : ours)
         if (w->isVisible())
@@ -754,6 +772,7 @@ void Brain::setNewYear(bool on)
     m_snow.setShown(!m_busy);
     m_snow.setOn(on && m_snowWanted);
     m_tree.setVisible(on && !m_busy);
+    applyFestive();
     if (on) {
         m_tree.place(m_pet->scale());
         m_tree.sparkle(3);
@@ -775,12 +794,83 @@ void Brain::setSnowing(bool on)
     QSettings().setValue(QStringLiteral("newyear/snow"), on);
     m_snow.setShown(!m_busy);
     m_snow.setOn(on && m_newYear);
+    applyFestive();
     if (on && m_newYear) { // kar katmanı yeni açıldı: Gardi ve ağaç önünde kalsın
         m_tree.raise();
         m_pet->raise();
     } else if (m_play.kind() >= Playground::Kind::Sweep) {
         m_play.stop();
     }
+}
+
+void Brain::applyFestive()
+{
+    m_festive.setOn(m_newYear && m_decor, m_newYear && m_santaFlies);
+    m_icons.watch(m_newYear && m_snowWanted && !m_busy);
+    if (!m_newYear || !m_santaFlies)
+        m_fetching = false;
+}
+
+void Brain::setDecor(bool on)
+{
+    m_decor = on;
+    QSettings().setValue(QStringLiteral("newyear/decor"), on);
+    applyFestive();
+}
+
+void Brain::setSantaFlies(bool on)
+{
+    m_santaFlies = on;
+    QSettings().setValue(QStringLiteral("newyear/santa"), on);
+    applyFestive();
+}
+
+void Brain::callSanta()
+{
+    m_festive.flyNow();
+}
+
+// Noel Baba'nın bıraktığı hediyeyi görünce koşup açar. Sen tıklarsan sen açmış olursun.
+void Brain::updateGift()
+{
+    const std::optional<double> gift = m_festive.giftX();
+    const bool free = gift && !m_play.active() && !m_working && settled() && !quiet() && !m_sleeping && !wantsSleep() && !m_away
+                   && !m_pet->chasing() && !m_pet->holding() && !m_pet->dragged() && !m_ring.isOpen() && m_pet->bedState() == PetWindow::Bed::None
+                   && m_pet->screenArea() == m_tree.area();
+    if (!free) {
+        if (std::exchange(m_fetching, false))
+            m_pet->setSpeed(1);
+        return;
+    }
+    if (!m_fetching) {
+        if (!m_pet->isIdle())
+            return;
+        m_fetching = true;
+        m_fetchDir = m_pet->feet().x() < *gift ? 1 : -1;
+        if (m_mind.user() != Mind::User::Focused)
+            say(pick({QStringLiteral("Hediye mi o? 🎁"), QStringLiteral("Noel Baba bir şey düşürdü! 🎁")}), 1600);
+    }
+    pauseAuto(2);
+    m_pet->setSpeed(1.7);
+    const double reach = (character().animal() ? 150 : 62) * m_pet->scale();
+    if (!m_pet->walkOnGround(*gift - m_fetchDir * reach))
+        return;
+    m_fetching = false;
+    m_pet->setSpeed(1);
+    m_pet->robot().beast.turnTo = m_fetchDir;
+    m_pet->glance(QPointF(m_fetchDir * .8, .4), 3);
+    openedGift(m_festive.openGift());
+}
+
+void Brain::openedGift(const QString& line)
+{
+    setTemp(Mood::Happy, 3.5);
+    sfx(Sound::Fx::Tada);
+    m_tree.sparkle(3);
+    if (m_pet->isIdle())
+        m_pet->jump(.45);
+    if (m_mind.user() != Mind::User::Focused)
+        say(line, 3200);
 }
 
 void Brain::fillSnow()
@@ -810,6 +900,8 @@ void Brain::updateNewYear(double dt)
         return;
     }
     m_tree.tick(dt);
+    m_festive.tick(dt, m_pet->scale(), m_tree.area(), m_tree.feetX(), m_tree.side(), m_pet->windows(), quiet());
+    updateGift();
     if (m_treeVisit && m_pet->isIdle()) {
         m_treeVisit = false;
         if (std::abs(m_pet->feet().x() - m_tree.feetX()) < 160 * m_pet->scale()) {

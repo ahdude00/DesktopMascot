@@ -49,6 +49,7 @@ public:
     QPointF feet() const { return {m_fx, m_fy}; }
     double scale() const { return m_S; }
     QRect screenArea() const;
+    static QRectF nativeToLogical(const QRect& r); // fiziksel ekran pikseli -> Qt koordinatı
     const QVector<Snow::Window>& windows() const { return m_windows; } // görünen pencereler, üstten alta
 
     void step(double dt);

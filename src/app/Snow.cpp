@@ -1,4 +1,5 @@
 #include "Snow.h"
+#include "Sculpt.h"
 #include "Util.h"
 
 #include <QGuiApplication>
@@ -136,6 +137,33 @@ void paintIcicle(QPainter& p, QPointF top, double w, double len)
     p.drawLine(top + QPointF(-w * .16, 1), top + QPointF(-w * .06, len * .5));
 }
 
+// Simgenin tepesine oturan kar: üstü kabarık, altı akmış gibi dalgalı. Simgeler farklı biçimlerde olduğu için
+// köşelere kadar uzanmaz.
+void paintIconCap(QPainter& p, const QRectF& icon, double k, int seed)
+{
+    if (k < .06)
+        return;
+    const double w = icon.width() * (.30 + .17 * std::sqrt(k)), h = (2 + 7.5 * k) * icon.width() / 48, cx = icon.center().x(), y = icon.top() + 2.5;
+    const auto r = [seed](int i) { return .5 + .5 * std::sin(seed * 12.9898 + i * 78.233); };
+    QPainterPath top;
+    top.moveTo(cx - w, y + 2);
+    top.cubicTo(cx - w * 1.02, y - h * .55, cx - w * (.62 - .2 * r(1)), y - h * (.9 + .2 * r(2)), cx - w * .12, y - h);
+    top.cubicTo(cx + w * (.3 + .2 * r(3)), y - h * (1.12 - .2 * r(4)), cx + w * 1.02, y - h * .6, cx + w, y + 2);
+    QPainterPath body = top;
+    constexpr int kDrips = 5;
+    for (int i = 0; i < kDrips; ++i) {
+        const double x0 = cx + w - 2 * w * i / kDrips, x1 = cx + w - 2 * w * (i + 1) / kDrips;
+        body.quadTo((x0 + x1) / 2, y + 2 + (2.5 + 7 * r(5 + i)) * k * icon.width() / 48 * 1.6, x1, y + 2);
+    }
+    body.closeSubpath();
+    QLinearGradient g(0, y - h, 0, y + 6);
+    g.setColorAt(0, Qt::white);
+    g.setColorAt(.6, QColor(0xF1, 0xF7, 0xFE));
+    g.setColorAt(1, kSnowLo);
+    p.fillPath(body, g);
+    p.strokePath(body, QPen(QColor(kEdge.red(), kEdge.green(), kEdge.blue(), 190), .9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+}
+
 } // namespace
 
 // Bir ekranın saydam katmanı. Ne çizeceğini Snow bilir.
@@ -184,6 +212,7 @@ void Snow::setOn(bool on)
     m_on = on;
     m_grounds.clear();
     m_caps.clear();
+    m_perches.clear();
     m_flakes.clear();
     m_clumps.clear();
     m_balls.clear();
@@ -310,11 +339,56 @@ void Snow::syncWindows(const QVector<Window>& windows)
         }
         above.append(r);
     }
+    for (Perch& k : m_perches) {
+        const Segs open = visibleParts(k.reach().left(), k.reach().right(), k.rect.top() - 12, k.rect.top() + 10, above);
+        if (open != k.open) {
+            k.open = open;
+            mark(k.reach());
+        }
+    }
     // Kapanan, küçültülen ya da ekranı kaplayan pencerenin karı da dökülür
     for (Cap& c : m_caps)
         if (!c.seen)
             shed(c, c.rect.left(), c.rect.right(), true);
     m_caps.erase(std::remove_if(m_caps.begin(), m_caps.end(), [](const Cap& c) { return !c.seen; }), m_caps.end());
+}
+
+void Snow::setIcons(const QVector<QRectF>& icons)
+{
+    if (!m_on)
+        return;
+    std::vector<Perch> next;
+    for (const QRectF& r : icons) {
+        const auto same = std::find_if(m_perches.begin(), m_perches.end(), [&](const Perch& k) {
+            return std::abs(k.rect.left() - r.left()) < 2 && std::abs(k.rect.top() - r.top()) < 2 && std::abs(k.rect.width() - r.width()) < 2;
+        });
+        if (same != m_perches.end()) {
+            next.push_back(std::move(*same));
+            m_perches.erase(same);
+        } else {
+            Perch k;
+            k.rect = r;
+            k.seed = int(rnd(1, 9999));
+            next.push_back(k);
+        }
+    }
+    // Geriye kalanlar taşındı ya da silindi. Simgelerin hepsi gizlendiyse kar da sessizce kaybolur.
+    for (Perch& k : m_perches) {
+        if (!icons.isEmpty())
+            shed(k);
+        mark(k.reach());
+    }
+    m_perches = std::move(next);
+}
+
+void Snow::shed(Perch& k)
+{
+    const double mass = std::exchange(k.snow, 0.0) * 70;
+    if (mass < 4 || !within(k.open, k.rect.center().x()))
+        return;
+    for (int i = 0; i < 4 && m_clumps.size() < kMaxClumps; ++i)
+        m_clumps.push_back({{k.rect.center().x() + rnd(-.3, .3) * k.rect.width(), k.rect.top()}, {rnd(-50, 50), rnd(-90, 0)}, mass / 4,
+                            2 + std::sqrt(mass / 4) * .7, 0, 0, 0, 0, {}});
 }
 
 // Pencerenin üstündeki [fromX, toX] arası karı topak topak, istenirse sarkıtları da bırakır.
@@ -510,6 +584,10 @@ void Snow::fill(double k)
         c.still = 10;
         mark(c.rect.adjusted(-6, -kWindowMax - 6, 6, kIceMax + 8));
     }
+    for (Perch& p : m_perches) {
+        p.snow = std::max(p.snow, k * rnd(.75, 1.1));
+        mark(p.reach());
+    }
 }
 
 // ---------------------------------------------------------------- akış
@@ -560,6 +638,16 @@ void Snow::step(double dt)
             landed = true;
             break;
         }
+        for (Perch& k : m_perches) {
+            if (landed)
+                break;
+            const double top = k.rect.top() + 1 - 7 * k.snow;
+            if (std::abs(x - k.rect.center().x()) > k.rect.width() * .42 || prev > top || f.y < top || !within(k.open, x))
+                continue;
+            k.snow = std::min(1.0, k.snow + rnd(.10, .18));
+            mark(k.reach());
+            landed = true;
+        }
         if (!landed && f.y >= g.y() - heightAt(x, g.y())) {
             deposit(g.h, x - g.area.left(), rnd(9, 16), g.cap, 0); // Gardi bol bol oynadığı için bol bol da birikir
             markGround(g, x - 20, x + 20);
@@ -573,6 +661,16 @@ void Snow::step(double dt)
             const int gi = f.g;
             f = newFlake(gi, false);
         }
+    }
+
+    // Simgeler küçük olduğu için tanelerin dışında kendiliğinden de yavaşça dolar
+    for (Perch& k : m_perches) {
+        if (k.snow >= 1 || !within(k.open, k.rect.center().x()))
+            continue;
+        const double before = k.snow;
+        k.snow = std::min(1.0, k.snow + dt / 260);
+        if (int(before * 24) != int(k.snow * 24))
+            mark(k.reach());
     }
 
     // Sarkıtlar: yavaşça uzar, büyüyen ara ara kopar
@@ -736,6 +834,29 @@ void Snow::flush()
 
 void Snow::paint(QPainter& p, const QRectF& r, const Ground& g) const
 {
+    for (const Perch& k : m_perches) {
+        if (k.snow < .06 || !r.intersects(k.reach()) || k.open.isEmpty())
+            continue;
+        const QRectF all = k.reach();
+        p.save();
+        if (k.open.size() > 1 || k.open[0].first > all.left() || k.open[0].second < all.right()) {
+            QPainterPath clip; // bir pencere simgenin yarısını örtüyor
+            for (const auto& s : k.open)
+                clip.addRect(QRectF(s.first, all.top(), s.second - s.first, all.height()));
+            p.setClipPath(clip, Qt::IntersectClip);
+        }
+        paintIconCap(p, k.rect, k.snow, k.seed);
+        if (k.seed % 6 == 0 && k.snow > .35) { // bazıları şapkasını da takmış
+            p.translate(k.rect.center().x() + k.rect.width() * .20, k.rect.top() - 1 - 5 * k.snow);
+            p.rotate(14);
+            const double s = k.rect.width() / 48 * .23 * std::min(1.0, (k.snow - .35) * 4);
+            p.scale(s, s);
+            Sculpt::sculpt(p, Sculpt::Part::Santa);
+            p.translate(61, -25);
+            Sculpt::sculpt(p, Sculpt::Part::Pompom);
+        }
+        p.restore();
+    }
     for (const Cap& c : m_caps) {
         if (r.right() < c.rect.left() - 4 || r.left() > c.rect.right() + 4)
             continue;
