@@ -585,7 +585,7 @@ void Snow::shed(Cap& c, double fromX, double toX, bool ice)
 void Snow::deposit(std::vector<float>& h, double pos, double mass, double cap, double taper)
 {
     // Küçük bir tümsek olarak düşer, dik kalırsa yana kayar
-    const int n = int(h.size()), c = int(std::lround(pos / kC)), w = std::clamp(int(1 + mass / 7), 2, 32);
+    const int n = int(h.size()), c = int(std::lround(pos / kC)), w = std::clamp(int(1 + mass / 7), 2, 70);
     double sum = 0;
     for (int i = -w; i <= w; ++i)
         sum += 1 + std::cos(kPi * i / (w + 1));

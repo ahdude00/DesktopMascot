@@ -160,6 +160,7 @@ DesktopIcons::DesktopIcons()
     std::thread([s = m_state] {
         std::unique_lock<std::mutex> hold(s->lock);
         Shapes known;
+        int round = 0;
         while (s->alive) {
             if (!s->wanted) {
                 s->wake.wait(hold);
@@ -168,6 +169,8 @@ DesktopIcons::DesktopIcons()
             hold.unlock();
             QVector<Icon> now;
             if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {
+                if (++round % 40 == 0) // simgesi ya da önizlemesi değişen dosyalar için arada baştan bakılır
+                    known.clear();
                 now = read(&known);
                 CoUninitialize();
             }

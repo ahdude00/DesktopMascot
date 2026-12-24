@@ -154,6 +154,10 @@ jobs:
             $b = New-Object Drawing.Bitmap $s[2], ($s[3] + 6)
             [Drawing.Graphics]::FromImage($b).CopyFromScreen($s[0], $s[1] - 6, 0, 0, $b.Size)
             $zemin = $b.GetPixel(0, 0); $fark = @()
+            $k1 = New-Object Drawing.Bitmap 78, 99; [Drawing.Graphics]::FromImage($k1).CopyFromScreen($s[0] - 15, $s[1] - 12, 0, 0, $k1.Size)
+            $z = $k1.GetPixel(1, 1); $x1 = 99; $x2 = -1; $sat = @()
+            for ($yy = 0; $yy -lt 99; $yy++) { $n = 0; for ($xx = 0; $xx -lt 78; $xx++) { $c = $k1.GetPixel($xx, $yy); if ([math]::Abs($c.R - $z.R) + [math]::Abs($c.G - $z.G) + [math]::Abs($c.B - $z.B) -gt 24) { $n++; if ($yy -lt 60) { $x1 = [math]::Min($x1, $xx); $x2 = [math]::Max($x2, $xx) } } }; $sat += $n }
+            "  zemin $z x: $($x1 - 15)..$($x2 - 15) satirlar(-12'den): $($sat -join ',')"
             for ($k = 0; $k -lt 24; $k++) {
               $x = [int](($k + .5) * $s[2] / 24); $ilk = -1
               for ($y = 0; $y -lt $b.Height; $y++) {
