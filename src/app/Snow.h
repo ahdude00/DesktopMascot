@@ -39,6 +39,8 @@ public:
     void throwBall(QPointF from, QPointF to, double sec, double r, std::function<void()> onHit);
     std::optional<QPointF> findIcicle(QPointF from, double maxDx) const; // atılabilecek bir sarkıtın ortası
     bool knock(QPointF at, double r);                        // oradaki sarkıtları düşürür
+    // Masaüstü simgeleri (resimlerinin kareleri). Yeri değişenin ya da silinenin karı dökülür.
+    void setIcons(const QVector<QRectF>& icons);
     double onWindow(double x, double y) const;               // o pencere kenarındaki ortalama kar
     void shove(double x0, double x1, double y, double vx);   // pencere üstündeki karı yandan aşağı iter
     void fill(double k);                                     // denemek için: hemen k oranında doldurur
@@ -67,6 +69,13 @@ private:
         double still = 0, nextIce = 3;
         bool seen = true;
     };
+    struct Perch { // bir masaüstü simgesinin tepesindeki kar
+        QRectF rect;
+        double snow = 0; // 0..1
+        int seed = 0;    // biçimi ve şapkası buna göre
+        QVector<QPair<double, double>> open; // pencerelerin örtmediği kısmı
+        QRectF reach() const { return rect.adjusted(-8, -30, 14, -rect.height() + 16); }
+    };
     struct Flake {
         int g;
         double x, y, v, r, ph, sway;
@@ -87,6 +96,7 @@ private:
 
     void syncScreens();
     void syncWindows(const QVector<Window>& windows);
+    void shed(Perch& k);
     void shed(Cap& c, double fromX, double toX, bool ice);
     void step(double dt);
     void deposit(std::vector<float>& h, double pos, double mass, double cap, double taper);
@@ -104,6 +114,7 @@ private:
     int m_settles = 0;
     std::vector<Ground> m_grounds;
     std::vector<Cap> m_caps;
+    std::vector<Perch> m_perches;
     std::vector<Flake> m_flakes;
     std::vector<Clump> m_clumps;
     std::vector<Ball> m_balls;

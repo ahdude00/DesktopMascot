@@ -109,6 +109,42 @@ jobs:
           if ($LASTEXITCODE) { throw "gardi-notify hata verdi: $LASTEXITCODE" }
           Stop-Process $p
 
+      - name: Masaüstü simgeleri
+        run: |
+          # Gardi'nin bulduğu simgeleri masaüstü listesinin kendi sayısı ve ızgarasıyla karşılaştırır
+          if (-not (Get-Process explorer -ErrorAction Ignore)) { Start-Process explorer; Start-Sleep 10 }
+          $masa = [Environment]::GetFolderPath('Desktop')
+          New-Item -ItemType Directory -Force "$masa\klasor" | Out-Null
+          Set-Content "$masa\dosya.txt" x
+          $s = (New-Object -ComObject WScript.Shell).CreateShortcut("$masa\kisayol.lnk"); $s.TargetPath = "$env:SystemRoot\notepad.exe"; $s.Save()
+          Start-Sleep 4
+          $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--icons-test', "$PWD\deneme\simgeler.txt" -PassThru
+          if (-not $p.WaitForExit(30000) -or $p.ExitCode) { throw "--icons-test çalışmadı" }
+          $bizim = @(Get-Content deneme\simgeler.txt | ForEach-Object { , [int[]]($_ -split ' ') })
+          Add-Type -Namespace W -Name U -MemberDefinition @'
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr p, IntPtr a, string c, string t);
+            [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+          '@
+          $yok = [IntPtr]::Zero
+          $liste = $yok
+          foreach ($sinif in 'Progman', 'WorkerW') {
+            $ust = $yok
+            while ($liste -eq $yok -and ($ust = [W.U]::FindWindowExW($yok, $ust, $sinif, [NullString]::Value)) -ne $yok) {
+              $gor = [W.U]::FindWindowExW($ust, $yok, 'SHELLDLL_DefView', [NullString]::Value)
+              if ($gor -ne $yok) { $liste = [W.U]::FindWindowExW($gor, $yok, 'SysListView32', [NullString]::Value) }
+            }
+          }
+          if ($liste -eq $yok) { Write-Host "::warning::Bu makinede masaüstü görünümü yok, simgeler denenemedi"; exit 0 }
+          $sayi = [int][W.U]::SendMessageW($liste, 0x1004, $yok, $yok)            # LVM_GETITEMCOUNT
+          $aralik = [int64][W.U]::SendMessageW($liste, 0x1033, $yok, $yok)        # LVM_GETITEMSPACING
+          $en = $aralik -band 0xffff
+          "Gardi: $($bizim.Count) simge, Windows: $sayi, ızgara: $en x $($aralik -shr 16)"
+          $bizim | ForEach-Object { "  $($_ -join ' ')" }
+          if ($sayi -lt 3 -or $bizim.Count -ne $sayi) { throw "Simge sayısı tutmuyor" }
+          foreach ($s in $bizim) { # her simge kendi hücresinin ortasında olmalı
+            if ([math]::Abs(($s[0] % $en) - ($en - $s[2]) / 2) -gt 2) { throw "Simge yeri tutmuyor: $($s -join ' ')" }
+          }
+
       - name: Kurulum dosyası ve zip
         env:
           SURUM: ${{ steps.surum.outputs.tam }}

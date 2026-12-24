@@ -17,6 +17,8 @@ Dosyalar imzalı olmadığı için Windows ilk açılışta "Windows bilgisayar�
 
 - **Tıkla:** düğmeleri açılır (Oyna, Uyu, Sessiz…). **Çift tıkla:** Claude'un penceresine götürür.
 - **Sağ tıkla:** ayarlar. **Karakter** menüsünden Gardi ya da Porsuk'u seç.
+- **Yılbaşı teması** (sağ tık menüsünde): kar, ağaç, ışıklar, kurabiye ev, geri sayım ve ara ara geçen Noel Baba. Her
+  birini ayrı ayrı kapatabilirsin.
 - **Sürükle bırak:** fırlat, pencerelerin üstüne koy ya da ekranın kenarına bırak, saklansın.
 
 ## Claude Code'a bağlama (isteğe bağlı)

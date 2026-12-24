@@ -47,6 +47,8 @@ add_executable(Gardi WIN32
     src/app/Pomodoro.h
     src/app/Tree.h src/app/Tree.cpp
     src/app/Snow.h src/app/Snow.cpp
+    src/app/DesktopIcons.h src/app/DesktopIcons.cpp
+    src/app/Festive.h src/app/Festive.cpp
     src/app/ClaudeBridge.h src/app/ClaudeBridge.cpp
     src/app/WinSys.h src/app/WinSys.cpp
     src/app/WindowShaker.h src/app/WindowShaker.cpp
@@ -56,7 +58,7 @@ if(WIN32)
     configure_file(src/app/gardi.rc.in gardi.rc @ONLY)
     target_sources(Gardi PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gardi.rc)
 endif()
-target_link_libraries(Gardi PRIVATE Qt6::Widgets Qt6::Network Qt6::Multimedia user32 shell32 dwmapi)
+target_link_libraries(Gardi PRIVATE Qt6::Widgets Qt6::Network Qt6::Multimedia user32 shell32 ole32 oleaut32 uuid dwmapi)
 
 # gardi-notify: Claude Code hook'larının çağırdığı, Qt'siz küçük istemci
 add_executable(gardi-notify src/notify/main.cpp src/notify/Payload.h)
