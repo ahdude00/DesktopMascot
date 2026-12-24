@@ -71,6 +71,7 @@ jobs:
           $paket = "$env:RUNNER_TEMP\Gardi"
           New-Item -ItemType Directory -Force $paket | Out-Null
           Copy-Item build\bin\Release\* $paket -Recurse -Exclude *.pdb, *.lib, *.exp
+          Remove-Item "$paket\dxcompiler.dll", "$paket\dxil.dll" -ErrorAction Ignore # yalnızca Direct3D 12 için, Gardi kullanmaz
           # Visual C++ çalışma zamanı exe'nin yanında gelir: ayrıca kurulsaydı yönetici izni isterdi
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
           $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
