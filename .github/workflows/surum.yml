@@ -150,14 +150,11 @@ jobs:
           if ($bizim | Where-Object { $_.Count -ne 28 }) { throw "Üst hattı bulunamayan simge var" }
           (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 3
           Add-Type -AssemblyName System.Drawing
+          $farklar = @()
           foreach ($s in $bizim) {
             $b = New-Object Drawing.Bitmap $s[2], ($s[3] + 6)
             [Drawing.Graphics]::FromImage($b).CopyFromScreen($s[0], $s[1] - 6, 0, 0, $b.Size)
             $zemin = $b.GetPixel(0, 0); $fark = @()
-            $k1 = New-Object Drawing.Bitmap 78, 99; [Drawing.Graphics]::FromImage($k1).CopyFromScreen($s[0] - 15, $s[1] - 12, 0, 0, $k1.Size)
-            $z = $k1.GetPixel(1, 1); $x1 = 99; $x2 = -1; $sat = @()
-            for ($yy = 0; $yy -lt 99; $yy++) { $n = 0; for ($xx = 0; $xx -lt 78; $xx++) { $c = $k1.GetPixel($xx, $yy); if ([math]::Abs($c.R - $z.R) + [math]::Abs($c.G - $z.G) + [math]::Abs($c.B - $z.B) -gt 24) { $n++; if ($yy -lt 60) { $x1 = [math]::Min($x1, $xx); $x2 = [math]::Max($x2, $xx) } } }; $sat += $n }
-            "  zemin $z x: $($x1 - 15)..$($x2 - 15) satirlar(-12'den): $($sat -join ',')"
             for ($k = 0; $k -lt 24; $k++) {
               $x = [int](($k + .5) * $s[2] / 24); $ilk = -1
               for ($y = 0; $y -lt $b.Height; $y++) {
@@ -166,8 +163,12 @@ jobs:
               }
               if ($ilk -ge 0 -and $s[4 + $k] -ge 0) { $fark += $ilk - $s[4 + $k] * $s[3] / 100 }
             }
-            "  üst hat farkı: {0:n1} piksel ({1} sütun) {2}" -f ($fark | Measure-Object -Average).Average, $fark.Count, (($s[4..27] | ForEach-Object { $_ }) -join ' ')
+            if ($fark.Count -lt 12) { "  bir simge ekranda okunamadı"; continue } # üstünde başka bir şey var
+            $ort = ($fark | Measure-Object -Average).Average; $farklar += [math]::Abs($ort)
+            "  üst hat farkı: {0:n1} piksel ({1} sütun)" -f $ort, $fark.Count
           }
+          # Zemine yakın renkli bir simge tek başına yanıltabilir: ortancaya bakılır
+          if ($farklar.Count -ge 3 -and ($farklar | Sort-Object)[[int][math]::Floor($farklar.Count / 2)] -gt 2) { throw "Kar simgelerin üstüne oturmuyor" }
 
       - name: Karın işlemci yükü
         run: |

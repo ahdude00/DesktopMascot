@@ -122,7 +122,8 @@ QVector<DesktopIcons::Icon> DesktopIcons::read(Shapes* known)
     int size = 48, count = 0;
     if (FAILED(view->GetViewModeAndIconSize(&mode, &size)) || size < 16 || size > 512)
         size = 48;
-    size = MulDiv(size, int(GetDpiForWindow(list)), 96); // ayar %100 ölçek içindir
+    const int dpi = int(GetDpiForWindow(list)), drop = MulDiv(5, dpi, 96); // resim, bildirilen yerin biraz altına çizilir (ölçüldü)
+    size = MulDiv(size, dpi, 96); // ayar %100 ölçek içindir
     if (FAILED(view->ItemCount(SVGIO_ALLVIEW, &count)))
         return out;
     for (int i = 0; i < std::min(count, 400); ++i) {
@@ -136,7 +137,7 @@ QVector<DesktopIcons::Icon> DesktopIcons::read(Shapes* known)
             auto it = known->find(id);
             if (it == known->end())
                 it = known->insert(id, outline(item));
-            out.append({QRect(at.x, at.y, size, size), *it});
+            out.append({QRect(at.x, at.y + drop, size, size), *it});
         }
         CoTaskMemFree(item);
     }
