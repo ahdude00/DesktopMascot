@@ -669,6 +669,25 @@ int main(int argc, char* argv[])
         QObject::connect(a, &QAction::triggered, &brain, [&brain, m] { brain.setBaseMood(m); });
     }
 
+    QAction* breakA = menu.addAction(QStringLiteral("25/5 mola hatırlatıcısı"));
+    breakA->setCheckable(true);
+    breakA->setChecked(brain.pomodoro());
+    QObject::connect(breakA, &QAction::toggled, &brain, &Brain::setPomodoro);
+
+    QMenu* newYear = menu.addMenu(QStringLiteral("Yılbaşı teması"));
+    QAction* newYearA = newYear->addAction(QStringLiteral("Açık"));
+    newYearA->setCheckable(true);
+    newYearA->setChecked(brain.newYear());
+    newYear->addSeparator();
+    auto* sideGroup = new QActionGroup(&menu);
+    for (int side : {-1, 1}) {
+        QAction* a = newYear->addAction(side < 0 ? QStringLiteral("Ağaç solda") : QStringLiteral("Ağaç sağda"));
+        a->setCheckable(true);
+        a->setChecked(brain.treeSide() == side);
+        sideGroup->addAction(a);
+        QObject::connect(a, &QAction::triggered, &brain, [&brain, side] { brain.setTreeSide(side); });
+    }
+
     QAction* autoA = menu.addAction(QStringLiteral("Kendi haline bırak"));
     autoA->setCheckable(true);
     autoA->setChecked(brain.autoMode());
@@ -686,7 +705,9 @@ int main(int argc, char* argv[])
     dev->addAction(QStringLiteral("Claude izin istiyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Permission); });
     dev->addAction(QStringLiteral("İzin kartı"), &brain, &Brain::simulateAsk);
     dev->addAction(QStringLiteral("Claude soru soruyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Question); });
-    QAction* fastA = dev->addAction(QStringLiteral("Hızlı mod (seviyeler 4 sn)"));
+    dev->addAction(QStringLiteral("Mola başlat"), &brain, &Brain::takeBreak);
+    dev->addAction(QStringLiteral("Yeni yıl kutlaması"), &brain, &Brain::celebrate);
+    QAction* fastA = dev->addAction(QStringLiteral("Hızlı mod (uyarı 4 sn, mola 25 sn)"));
     fastA->setCheckable(true);
     fastA->setChecked(brain.fastMode());
     QObject::connect(fastA, &QAction::toggled, &brain, &Brain::setFastMode);
@@ -734,7 +755,11 @@ int main(int argc, char* argv[])
     QObject::connect(&menu, &QMenu::aboutToShow, &brain, refresh);
     QObject::connect(&trayMenu, &QMenu::aboutToShow, &brain, refresh);
 
-    QSystemTrayIcon tray(QIcon(Robot::renderIcon(64)));
+    QSystemTrayIcon tray(QIcon(Robot::renderIcon(64, brain.newYear())));
+    QObject::connect(newYearA, &QAction::toggled, &brain, [&](bool on) {
+        brain.setNewYear(on);
+        tray.setIcon(QIcon(Robot::renderIcon(64, on)));
+    });
     tray.setToolTip(QStringLiteral("Gardi"));
     tray.setContextMenu(&trayMenu);
     tray.show();

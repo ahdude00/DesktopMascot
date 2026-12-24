@@ -1,0 +1,43 @@
+#pragma once
+
+#include <QPixmap>
+#include <QPointF>
+#include <QWidget>
+#include <vector>
+
+// Yılbaşı ağacı: ekranın alt köşesinde hep durur. Fareye tamamen geçirgendir, altındaki pencereyi kullanmanı
+// engellemez. Durağan kısmı bir kez çizilir; yalnızca ışıklar, yıldız ve birkaç kar tanesi tazelenir.
+class Tree : public QWidget {
+public:
+    Tree();
+
+    void setCorner(int side); // -1 sol, 1 sağ
+    int side() const { return m_side; }
+    QRect area() const { return m_area; } // durduğu ekranın kullanılabilir alanı
+    double feetX() const;                 // ağacın ortası, ekran koordinatında
+    void place(double S);                 // ekran düzeni değiştiyse yerini yeniler
+    void tick(double dt);
+    void sparkle(double sec) { m_sparkT = sec; } // ışıklar hızla döner
+    void fireworks(double sec) { m_fireT = sec; }
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+
+private:
+    struct Flake {
+        double x, y, v, r, ph;
+    };
+    struct Spark {
+        QPointF p, v;
+        double life, max;
+        QColor c;
+    };
+    void renderStill();
+
+    QRect m_area;
+    QPixmap m_still;
+    int m_side = -1;
+    double m_S = 0, m_t = 0, m_frame = 0, m_checkT = 0, m_sparkT = 0, m_fireT = 0, m_nextBurst = 0;
+    std::vector<Flake> m_flakes;
+    std::vector<Spark> m_sparks;
+};

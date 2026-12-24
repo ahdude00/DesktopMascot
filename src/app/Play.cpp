@@ -218,7 +218,7 @@ public:
         if (pet->mode() != PetWindow::Mode::Ground || pet->puppet() || pet->bedState() != PetWindow::Bed::None)
             return false;
         const QRect a = pet->screenArea();
-        m_side = fx() > a.center().x() ? 1 : -1;
+        m_side = pet->freeCorner(fx() > a.center().x() ? 1 : -1);
         m_G = a.bottom() + 1;
         m_W = m_side > 0 ? a.right() + 1 : a.left();
         m_top = std::max(double(a.top()), m_G - 640 * S); // sahanın tavanı: top buradan geri seker
@@ -968,7 +968,7 @@ public:
         if (pet->mode() != PetWindow::Mode::Ground || pet->puppet() || pet->bedState() != PetWindow::Bed::None)
             return false;
         const QRect a = pet->screenArea();
-        m_side = fx() > a.center().x() ? 1 : -1;
+        m_side = pet->freeCorner(fx() > a.center().x() ? 1 : -1);
         m_G = a.bottom() + 1;
         m_W = m_side > 0 ? a.right() + 1 : a.left();
         m_total = rnd(70, 120);

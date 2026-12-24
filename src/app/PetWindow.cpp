@@ -833,7 +833,7 @@ void PetWindow::goToBed()
     popOut(false, false);
     // Bulunduğu ekranın görev çubuğu üstünde, en yakın köşe; yastık duvar tarafında.
     const QRect a = screenArea();
-    const int head = m_fx > a.center().x() ? 1 : -1;
+    const int head = freeCorner(m_fx > a.center().x() ? 1 : -1);
     const double half = 180 * m_S, margin = 10;
     const double cx = head > 0 ? a.right() + 1 - margin - half : a.left() + margin + half;
     m_bedWin->open(QPointF(cx, a.bottom() + 1), head, m_S);
@@ -951,9 +951,18 @@ void PetWindow::paintEvent(QPaintEvent*)
         const double gy = f.y() + (g - m_fy);
         if (gy < height()) {
             const double k = clampd(1 - (g - m_fy) / (360 * m_S), .25, 1);
+            const double rx = 60 * m_S * (.5 + .5 * k), ry = 10 * m_S * (.5 + .5 * k);
+            p.save();
+            p.translate(f.x(), gy);
+            p.scale(1, ry / rx);
+            QRadialGradient sh(QPointF(0, 0), rx);
+            sh.setColorAt(0, QColor(15, 25, 35, int(105 * k)));
+            sh.setColorAt(.6, QColor(15, 25, 35, int(50 * k)));
+            sh.setColorAt(1, QColor(15, 25, 35, 0));
             p.setPen(Qt::NoPen);
-            p.setBrush(QColor(15, 25, 35, int(56 * k)));
-            p.drawEllipse(QPointF(f.x(), gy), 46 * m_S * (.5 + .5 * k), 7 * m_S * (.5 + .5 * k));
+            p.setBrush(sh);
+            p.drawEllipse(QPointF(0, 0), rx, rx);
+            p.restore();
         }
     }
     m_robot.paint(p, f, m_S);

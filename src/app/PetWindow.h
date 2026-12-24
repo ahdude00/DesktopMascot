@@ -71,6 +71,9 @@ public:
     // Sürüklenip ekranın dış kenarına bırakılınca oraya saklanır; imleç yaklaşınca ya da peek açıkken uzanır.
     void setPeek(bool on) { m_peek = on; }
     void leaveEdge(); // içeri zıplar
+    // Köşesi dolu ekran (yılbaşı ağacı): yatak, kale ve şezlong o ekranda öbür köşeye kurulur.
+    void reserveCorner(const QRect& area, int side) { m_reserved = area; m_reservedSide = side; }
+    int freeCorner(int want) const { return m_reserved.isValid() && screenArea() == m_reserved ? -m_reservedSide : want; }
     void recall(); // imlecin olduğu ekranın üstünden aşağı bırakır
     // İmleci sec saniye kovalar; yakalarsa bir süre tutup sağa sola çekiştirir.
     // Herhangi bir fare tuşu ya da Esc imleci hemen kurtarır.
@@ -155,6 +158,8 @@ private:
     int m_edgeSide = 0;                 // hangi kenarda
     double m_edgeX = 0, m_edgeOut = 0;  // kenarın x'i; 0 saklı .. 1 uzanmış
     bool m_peek = false;
+    QRect m_reserved;
+    int m_reservedSide = 0;
     std::optional<QPointF> m_glanceDir;
     double m_glanceT = 0;
 

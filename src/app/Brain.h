@@ -4,9 +4,11 @@
 #include "ClaudeBridge.h"
 #include "Mind.h"
 #include "Play.h"
+#include "Pomodoro.h"
 #include "Ring.h"
 #include "Robot.h"
 #include "Sound.h"
+#include "Tree.h"
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -46,6 +48,14 @@ public:
     bool quiet() const { return m_clock.elapsed() < m_quietUntil; }
     void setQuiet(bool on); // bir saat: ses ve balon yok, uyarı yalnızca ışıkla
     void closeRing() { m_ring.dismiss(); }
+    bool newYear() const { return m_newYear; } // yılbaşı teması: köşede ağaç, Gardi'de şapka
+    void setNewYear(bool on);
+    int treeSide() const { return m_tree.side(); }
+    void setTreeSide(int side);
+    void celebrate(); // yeni yıl kutlaması
+    bool pomodoro() const { return m_pomodoro; } // 25/5 mola hatırlatıcısı
+    void setPomodoro(bool on);
+    void takeBreak();
     void goToTerminal(); // Claude'un en son çalıştığı pencere
 
 public slots:
@@ -76,6 +86,9 @@ private:
     void tellJoke();
     void trackWork(const ClaudeEvent& e);
     void updateWork(double dt);
+    void updateBreak(double dt);
+    void updateCoffee(double dt);
+    void updateNewYear(double dt);
     void onToolFail();
     Mind::Context context() const;
 
@@ -127,6 +140,13 @@ private:
     Playground m_play;
     Ring m_ring;
     AskCard m_card;
+    Tree m_tree;
+    bool m_newYear = true, m_treeVisit = false;
+    int m_greetedYear = 0; // yeni yılı en son hangi yıl kutladı
+
+    Pomodoro m_pomo;
+    bool m_pomodoro = true;
+    double m_sipT = 0;
     QTimer m_timer, m_bubbleTimer;
     QElapsedTimer m_frame, m_clock;
 

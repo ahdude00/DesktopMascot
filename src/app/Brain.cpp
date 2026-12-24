@@ -8,6 +8,7 @@
 
 #include <QClipboard>
 #include <QCursor>
+#include <QDate>
 #include <QGuiApplication>
 #include <QSettings>
 #include <QStringList>
@@ -141,6 +142,16 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     connect(&m_bubbleTimer, &QTimer::timeout, this, &Brain::restoreBubble);
 
     m_mind.setSpeed(m_fast ? 10 : 1);
+    m_pomodoro = s.value(QStringLiteral("pomodoro"), true).toBool();
+    m_pomo.setSpeed(m_fast ? 60 : 1);
+    m_greetedYear = s.value(QStringLiteral("newyear/greeted"), 0).toInt();
+    m_tree.setCorner(s.value(QStringLiteral("newyear/side"), -1).toInt());
+    m_newYear = s.value(QStringLiteral("newyear/on"), true).toBool();
+    if (m_newYear) {
+        m_tree.place(m_pet->scale());
+        m_tree.show();
+        m_pet->robot().santa = 1;
+    }
     m_clock.start();
     m_frame.start();
     m_timer.setTimerType(Qt::PreciseTimer);
@@ -188,6 +199,7 @@ void Brain::setFastMode(bool on)
 {
     m_fast = on;
     m_mind.setSpeed(on ? 10 : 1);
+    m_pomo.setSpeed(on ? 60 : 1);
     saveSettings();
 }
 
@@ -297,7 +309,8 @@ void Brain::wordle(int length)
 
 void Brain::tick()
 {
-    const double dt = clampd(m_frame.nsecsElapsed() / 1e9, 0, .05);
+    const double real = clampd(m_frame.nsecsElapsed() / 1e9, 0, 5); // mola sayacı kare atlansa da şaşmasın
+    const double dt = std::min(real, .05);
     m_frame.restart();
     const qint64 now = m_clock.elapsed();
 
@@ -313,17 +326,21 @@ void Brain::tick()
             m_play.setShown(!busy);
             if (busy) {
                 m_pet->hide();
+                m_tree.hide();
                 m_ring.dismiss();
                 m_ring.hide();
                 releaseAsks({}); // görünmeyen kart Claude'u bekletmesin
                 m_bubble->hide();
             } else {
+                if (m_newYear)
+                    m_tree.show(); // önce ağaç, sonra Gardi: önünde dursun
                 m_pet->show();
                 restoreBubble();
             }
         }
     }
     if (m_busy) {
+        updateBreak(real); // tam ekranda çalışırken de süre işler, hatırlatma çıkınca gelir
         if (m_purr > 0)
             Sound::setPurr(m_purr = 0);
         return;
@@ -384,6 +401,10 @@ void Brain::tick()
     }
     if (m_play.active() && m_selfPlay && (m_mind.user() == Mind::User::Focused || quiet()))
         m_play.stop(); // işe döndün: kendi başlattığı oyunu sessizce toplar
+
+    updateBreak(real);
+    updateCoffee(dt);
+    updateNewYear(dt);
 
     if (m_edgePeek && m_pet->isIdle()) {
         // Pencerenin kenarına vardı: aşağı bakar.
@@ -501,7 +522,12 @@ void Brain::autoAct()
         break;
     }
     case Mind::Act::Stroll:
-        m_pet->walkRandom();
+        if (m_newYear && rnd01() < .3 && !m_pet->onWindow() && m_pet->screenArea() == m_tree.area()) {
+            m_treeVisit = true; // ağacın yanına gider, ışıklarıyla oynar
+            m_pet->walkTo(m_tree.feetX() - m_tree.side() * 135 * m_pet->scale());
+        } else {
+            m_pet->walkRandom();
+        }
         break;
     case Mind::Act::Hop:
         if (const std::optional<QPointF> t = m_pet->pickJumpTarget(false))
@@ -543,6 +569,135 @@ void Brain::autoAct()
             m_selfPlay = true;
         break;
     }
+    }
+}
+
+// ---------------------------------------------------------------- mola
+
+void Brain::setPomodoro(bool on)
+{
+    m_pomodoro = on;
+    m_pomo.restart();
+    QSettings().setValue(QStringLiteral("pomodoro"), on);
+}
+
+void Brain::takeBreak()
+{
+    m_pomo.startBreak();
+    say(QStringLiteral("Beş dakika mola, hak ettin! ☕"), 3000, true);
+}
+
+void Brain::updateBreak(double dt)
+{
+    if (!m_pomodoro)
+        return;
+    // Şu an söylenemiyorsa (tam ekran, sessizlik, izin kartı, açık düğmeler, başka bir söz) biraz bekler
+    const bool hold = m_busy || quiet() || m_card.isVisible() || m_ring.isOpen() || (m_bubble->isVisible() && m_alerts.isEmpty())
+                   || m_pet->mode() == PetWindow::Mode::Drag;
+    switch (m_pomo.tick(dt, m_idle, hold)) {
+    case Pomodoro::Event::BreakDue:
+        sfx(Sound::Fx::Twinkle);
+        setTemp(Mood::Happy, 3);
+        m_pet->robot().wave(2.2);
+        say(pick({QStringLiteral("25 dakika doldu! Şimdi 5 dakika mola ☕"), QStringLiteral("Mola zamanı! Kalk, bir su iç, uzaklara bak 👀"),
+                  QStringLiteral("25 dakikadır çalışıyorsun. 5 dakika ara verelim mi? ☕")}),
+            9000);
+        break;
+    case Pomodoro::Event::BreakOver:
+        sfx(Sound::Fx::Hi);
+        setTemp(Mood::Happy, 2);
+        say(pick({QStringLiteral("Mola bitti, hadi devam! 💪"), QStringLiteral("5 dakika doldu. Yeni 25 dakika başlıyor 🚀")}), 6000);
+        break;
+    case Pomodoro::Event::None:
+        break;
+    }
+}
+
+// Mola boyunca elinde kahvesi vardır, ara sıra yudumlar.
+void Brain::updateCoffee(double dt)
+{
+    Robot& r = m_pet->robot();
+    const bool sip = m_pomodoro && m_pomo.onBreak() && m_alerts.isEmpty() && !m_sleeping && !wantsSleep() && !m_play.active()
+                  && m_pet->mode() == PetWindow::Mode::Ground && m_pet->bedState() == PetWindow::Bed::None && !m_pet->holding()
+                  && !m_pet->chasing() && !m_pet->puppet();
+    if (!sip) {
+        if (r.held == Held::Coffee) {
+            r.held = Held::None;
+            r.armPose = 0;
+        }
+        return;
+    }
+    if (r.held == Held::None)
+        m_sipT = 0;
+    r.held = Held::Coffee;
+    r.armPose = std::min(1.0, r.armPose + dt * 4);
+    m_sipT = std::fmod(m_sipT + dt, 9);
+    const double up = m_sipT < 6 ? 0 : std::sin((m_sipT - 6) / 3 * 3.14159265); // dokuz saniyede bir yudum
+    r.armAngle = 62 + 78 * up;
+}
+
+// ---------------------------------------------------------------- yılbaşı
+
+void Brain::setNewYear(bool on)
+{
+    m_newYear = on;
+    QSettings().setValue(QStringLiteral("newyear/on"), on);
+    m_tree.setVisible(on && !m_busy);
+    if (on) {
+        m_tree.place(m_pet->scale());
+        m_tree.sparkle(3);
+        m_pet->raise();
+    }
+}
+
+void Brain::setTreeSide(int side)
+{
+    m_tree.setCorner(side);
+    m_tree.place(m_pet->scale());
+    m_tree.sparkle(2);
+    QSettings().setValue(QStringLiteral("newyear/side"), m_tree.side());
+}
+
+void Brain::celebrate()
+{
+    m_tree.fireworks(12);
+    m_tree.sparkle(12);
+    setTemp(Mood::Laugh, 5);
+    sfx(Sound::Fx::Tada);
+    if (m_pet->isIdle())
+        m_pet->jump(.8);
+    const QDate today = QDate::currentDate();
+    say(QStringLiteral("Mutlu yıllar! 🎉 %1 sana bol bol yeşil test getirsin!").arg(today.month() == 1 ? today.year() : today.year() + 1), 9000);
+}
+
+void Brain::updateNewYear(double dt)
+{
+    Robot& r = m_pet->robot();
+    r.santa = m_newYear ? std::min(1.0, r.santa + dt / .4) : std::max(0.0, r.santa - dt / .3);
+    m_pet->reserveCorner(m_newYear ? m_tree.area() : QRect(), m_tree.side());
+    if (!m_newYear) {
+        m_treeVisit = false;
+        return;
+    }
+    m_tree.tick(dt);
+    if (m_treeVisit && m_pet->isIdle()) {
+        m_treeVisit = false;
+        if (std::abs(m_pet->feet().x() - m_tree.feetX()) < 160 * m_pet->scale()) {
+            m_tree.sparkle(5);
+            m_pet->glance(QPointF(m_tree.side(), -.5), 3);
+            if (m_mind.user() == Mind::User::Free)
+                say(pick({QStringLiteral("Işıkları ben taktım 🎄"), QStringLiteral("Bu hediyelerden biri benim mi? 🎁"),
+                          QStringLiteral("Ne güzel parlıyor ✨")}),
+                    2400);
+        }
+    }
+    // Yeni yılın ilk günü, seni ilk gördüğünde (gece yarısı çalışıyorsan tam o an) bir kez kutlar
+    const QDate today = QDate::currentDate();
+    if (today.month() == 1 && today.day() == 1 && today.year() != m_greetedYear && !m_away && !m_sleeping && !quiet()
+        && m_alerts.isEmpty() && !m_card.isVisible() && !m_bubble->isVisible() && m_clock.elapsed() > 3000) {
+        m_greetedYear = today.year();
+        QSettings().setValue(QStringLiteral("newyear/greeted"), m_greetedYear);
+        celebrate();
     }
 }
 
@@ -729,7 +884,7 @@ void Brain::updateWork(double dt)
 
     // Masa, Gardi yerinde ve uyanıkken durur; kalkması gerekince hemen toplanır.
     Robot& r = m_pet->robot();
-    const bool atDesk = m_working && m_alerts.isEmpty() && !m_sleeping && !m_play.active() && !wantsSleep()
+    const bool atDesk = m_working && !m_pomo.onBreak() && m_alerts.isEmpty() && !m_sleeping && !m_play.active() && !wantsSleep()
                      && m_pet->mode() == PetWindow::Mode::Ground && m_pet->bedState() == PetWindow::Bed::None && !m_pet->walking()
                      && !m_pet->chasing() && !m_pet->holding() && !m_pet->puppet();
     if (atDesk && now < m_dozeUntil) { // iş çıktı, uyanır
@@ -1231,6 +1386,15 @@ void Brain::openRing()
     }
     items.append({quiet() ? QStringLiteral("🔔") : QStringLiteral("🤫"), quiet() ? QStringLiteral("Konuş") : QStringLiteral("Sessiz"),
                   [this] { setQuiet(!quiet()); }});
+    if (m_pomodoro) {
+        if (m_pomo.onBreak())
+            items.append({QStringLiteral("💪"), QStringLiteral("Devam"), [this] {
+                              m_pomo.restart();
+                              say(QStringLiteral("Hadi bakalım, 25 dakika! 💪"), 2400, true);
+                          }});
+        else // düğmenin altında molaya kalan süre yazar
+            items.append({QStringLiteral("☕"), QStringLiteral("%1 dk").arg(int(std::ceil(m_pomo.left() / 60))), [this] { takeBreak(); }});
+    }
     if (!m_sessionWindows.isEmpty())
         items.append({QStringLiteral("💻"), QStringLiteral("Terminal"), [this] { goToTerminal(); }});
     if (m_pet->atEdge())

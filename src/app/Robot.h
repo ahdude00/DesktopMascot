@@ -39,7 +39,7 @@ void approach(FaceParams& p, const FaceParams& target, double k);
 enum class Mood { Calm, Happy, Love, Laugh, Wink, Curious, Surprised, Alert, Angry, Sad, Bored, Sleepy, Asleep, Dizzy, Count };
 enum class EyeShape { Rect, Heart, Spiral, Squeeze };
 enum class Emit { None, Z, Heart, Tear };
-enum class Held { None, Cocktail, Flowers }; // sağ elinde tuttuğu şey
+enum class Held { None, Cocktail, Flowers, Coffee }; // sağ elinde tuttuğu şey
 
 struct MoodDef {
     Mood mood = Mood::Calm;
@@ -71,7 +71,7 @@ public:
     void squashImpulse(double v) { m_sqV += v; }
     void antennaKick(double v) { m_antV += v; }
 
-    static QPixmap renderIcon(int size);
+    static QPixmap renderIcon(int size, bool santaHat = false);
 
     // Tutan elin ucu, ayak ortasına göre ve ölçeksiz (grabSide tarafındaki el)
     QPointF handLocal() const;
@@ -92,6 +92,7 @@ public:
     double earCup = 0;           // 0..1: kolları uzayıp iki elini kulaklarına götürür (Icardi sevinci)
     double desk = 0;             // 0..1: önünde küçük bir masa ve dizüstü bilgisayar, yazı yazar
     double deskGaze = 0;         // 0..1: gözleri ekranda (başını kaldırınca 0)
+    double santa = 0;            // 0..1: yılbaşı şapkası; ponponu bildirim ışığını taşır
     double hat = 0;              // 0..1: cadı şapkası (süpürgeyle uçarken) zıplayarak belirir
     RGB led{95, 243, 231};
     double ledTarget = 0;
@@ -116,6 +117,7 @@ private:
     void paintHeld(QPainter& p, QPointF hand) const;
     void paintHat(QPainter& p) const;
     void paintDesk(QPainter& p) const;
+    void paintSanta(QPainter& p) const;
 
     Mood m_mood = Mood::Calm;
     FaceParams m_p, m_target;
