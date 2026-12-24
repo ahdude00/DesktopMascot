@@ -21,6 +21,7 @@ add_executable(Gardi WIN32
     src/app/Moods.cpp
     src/app/PetWindow.h src/app/PetWindow.cpp
     src/app/Bubble.h src/app/Bubble.cpp
+    src/app/Ring.h src/app/Ring.cpp
     src/app/BedWindow.h src/app/BedWindow.cpp
     src/app/Dreams.h src/app/Dreams.cpp
     src/app/Sound.h src/app/Sound.cpp

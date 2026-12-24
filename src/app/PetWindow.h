@@ -18,7 +18,7 @@ class BedWindow;
 class PetWindow : public QWidget {
     Q_OBJECT
 public:
-    enum class Mode { Ground, Charge, Air, Drag, Hide };
+    enum class Mode { Ground, Charge, Air, Drag, Hide, Edge }; // Edge: ekranın yanından başını uzatıyor
     enum class Bed { None, Going, Hopping, Lying, Rising }; // yatağa yürüyor / atlıyor / yatıyor / kalkıyor
     enum class ChaseEnd { GaveUp, Released, Escaped }; // yakalayamadı / kendisi bıraktı / sen kurtuldun
 
@@ -39,6 +39,8 @@ public:
     bool holding() const { return m_holdT > 0; }
     bool onWindow() const { return m_mode == Mode::Ground && m_support.hwnd != 0; }
     bool hiding() const { return m_mode == Mode::Hide; }
+    bool atEdge() const { return m_mode == Mode::Edge; }
+    bool dragged() const { return m_mode == Mode::Drag && m_moved >= 6; } // tıklama değil, sürükleme
     QPointF feet() const { return {m_fx, m_fy}; }
     double scale() const { return m_S; }
     QRect screenArea() const;
@@ -66,6 +68,9 @@ public:
     void glance(QPointF dir, double sec);
     bool hideBehind();
     void popOut(bool found, bool announce = true);
+    // Sürüklenip ekranın dış kenarına bırakılınca oraya saklanır; imleç yaklaşınca ya da peek açıkken uzanır.
+    void setPeek(bool on) { m_peek = on; }
+    void leaveEdge(); // içeri zıplar
     void recall(); // imlecin olduğu ekranın üstünden aşağı bırakır
     // İmleci sec saniye kovalar; yakalarsa bir süre tutup sağa sola çekiştirir.
     // Herhangi bir fare tuşu ya da Esc imleci hemen kurtarır.
@@ -83,6 +88,7 @@ signals:
     void released(bool shaken);
     void landed(double impact, bool fellOff);
     void hideEnded(bool found);
+    void tucked(); // kenara saklandı
     void riding();
     void caught();
     void bedPoked();
@@ -116,6 +122,8 @@ private:
     void refreshWorld();
     void followSupport(double dt);
     void land(double impact);
+    int outerEdge(QPointF global) const; // -1 sol, 1 sağ, 0 kenarda değil
+    void updateEdge(double dt);
     void fall(double vx);
     void syncWindow();
     void updateChase(double dt);
@@ -144,6 +152,9 @@ private:
     qint64 m_lastRideSignal = -100000;
 
     double m_hideDepth = 0, m_hideT = 0, m_hideDriftT = 0, m_hideX = 0;
+    int m_edgeSide = 0;                 // hangi kenarda
+    double m_edgeX = 0, m_edgeOut = 0;  // kenarın x'i; 0 saklı .. 1 uzanmış
+    bool m_peek = false;
     std::optional<QPointF> m_glanceDir;
     double m_glanceT = 0;
 

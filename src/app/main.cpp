@@ -634,54 +634,13 @@ int main(int argc, char* argv[])
         qWarning("Claude köprüsü açılamadı: %s", qPrintable(ClaudeBridge::serverName()));
     QObject::connect(&bridge, &ClaudeBridge::eventReceived, &brain, &Brain::onClaudeEvent);
 
+    // Sağ tık menüsünde yalnızca ayarlar var; komutlar Gardi'nin üstünde (Brain::openRing).
     QMenu menu;
-    QMenu* moods = menu.addMenu(QStringLiteral("Duygu"));
-    auto* moodGroup = new QActionGroup(&menu);
-    for (int i = 0; i < int(Mood::Count); ++i) {
-        const Mood m = Mood(i);
-        QAction* a = moods->addAction(moodDef(m).label);
-        a->setCheckable(true);
-        a->setChecked(m == brain.baseMood());
-        moodGroup->addAction(a);
-        QObject::connect(a, &QAction::triggered, &brain, [&brain, m] { brain.setBaseMood(m); });
-    }
-    menu.addAction(QStringLiteral("Zıpla"), &brain, &Brain::jump);
-    menu.addAction(QStringLiteral("El salla"), &brain, &Brain::wave);
-    menu.addAction(QStringLiteral("Yürü"), &brain, &Brain::walk);
-    menu.addAction(QStringLiteral("Şaka yap"), &brain, &Brain::joke);
-    menu.addAction(QStringLiteral("İmleci kovala"), &brain, &Brain::chase);
-    QMenu* play = menu.addMenu(QStringLiteral("Oyna"));
-    for (Playground::Kind k : {Playground::Kind::Football, Playground::Kind::Flowers, Playground::Kind::Beach, Playground::Kind::Broom})
-        play->addAction(Playground::label(k), &brain, [&brain, k] { brain.play(k); });
-    QMenu* wordle = menu.addMenu(QStringLiteral("Wordle ilk kelime"));
-    for (int n = 5; n <= 8; ++n)
-        wordle->addAction(QStringLiteral("%1 harfli").arg(n), &brain, [&brain, n] { brain.wordle(n); });
-    menu.addAction(QStringLiteral("Gardi'yi buraya çağır"), &pet, &PetWindow::recall);
-    menu.addSeparator();
-
-    QMenu* test = menu.addMenu(QStringLiteral("Test bildirimi"));
-    test->addAction(QStringLiteral("Çalışıyor (20 sn)"), &brain, &Brain::simulateWork);
-    test->addAction(QStringLiteral("Hata aldı"), &brain, [&brain] { brain.simulate(ClaudeEvent::Error); });
-    test->addAction(QStringLiteral("Görev bitti"), &brain, [&brain] { brain.simulate(ClaudeEvent::Stop); });
-    test->addAction(QStringLiteral("İzin istiyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Permission); });
-    test->addAction(QStringLiteral("Soru soruyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Question); });
-    menu.addAction(QStringLiteral("Bildirimleri kapat"), &brain, &Brain::dismissAlerts);
-    menu.addSeparator();
-
-    QAction* autoA = menu.addAction(QStringLiteral("Kendi haline bırak"));
-    autoA->setCheckable(true);
-    autoA->setChecked(brain.autoMode());
-    QObject::connect(autoA, &QAction::toggled, &brain, [&brain](bool on) { brain.setAutoMode(on); });
-
-    QAction* fastA = menu.addAction(QStringLiteral("Hızlı test modu (seviyeler 4 sn)"));
-    fastA->setCheckable(true);
-    fastA->setChecked(brain.fastMode());
-    QObject::connect(fastA, &QAction::toggled, &brain, &Brain::setFastMode);
+    QAction* dismissA = menu.addAction(QStringLiteral("Bildirimi kapat"), &brain, &Brain::dismissAlerts);
 
     QMenu* sound = menu.addMenu(QStringLiteral("Ses"));
     QAction* soundOn = sound->addAction(QStringLiteral("Sesler açık"));
     soundOn->setCheckable(true);
-    soundOn->setChecked(Sound::enabled());
     QObject::connect(soundOn, &QAction::toggled, [](bool on) { Sound::setEnabled(on); });
     sound->addSeparator();
     auto* volGroup = new QActionGroup(&menu);
@@ -696,9 +655,40 @@ int main(int argc, char* argv[])
             Sound::play(Sound::Fx::Chirp, 1, 1);
         });
     }
-    sound->addSeparator();
+
+    QMenu* moods = menu.addMenu(QStringLiteral("Ruh hâli"));
+    auto* moodGroup = new QActionGroup(&menu);
+    for (int i = 0; i < int(Mood::Count); ++i) {
+        const Mood m = Mood(i);
+        QAction* a = moods->addAction(moodDef(m).label);
+        a->setCheckable(true);
+        moodGroup->addAction(a);
+        QObject::connect(a, &QAction::triggered, &brain, [&brain, m] { brain.setBaseMood(m); });
+    }
+
+    QAction* autoA = menu.addAction(QStringLiteral("Kendi haline bırak"));
+    autoA->setCheckable(true);
+    autoA->setChecked(brain.autoMode());
+    QObject::connect(autoA, &QAction::toggled, &brain, [&brain](bool on) { brain.setAutoMode(on); });
+
+    QAction* startA = menu.addAction(QStringLiteral("Windows ile başlat"));
+    startA->setCheckable(true);
+    startA->setChecked(WinSys::startupEnabled());
+    QObject::connect(startA, &QAction::toggled, [](bool on) { WinSys::setStartupEnabled(on); });
+
+    QMenu* dev = menu.addMenu(QStringLiteral("Deneme"));
+    dev->addAction(QStringLiteral("Claude çalışıyor (20 sn)"), &brain, &Brain::simulateWork);
+    dev->addAction(QStringLiteral("Claude hata aldı"), &brain, [&brain] { brain.simulate(ClaudeEvent::Error); });
+    dev->addAction(QStringLiteral("Claude işini bitirdi"), &brain, [&brain] { brain.simulate(ClaudeEvent::Stop); });
+    dev->addAction(QStringLiteral("Claude izin istiyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Permission); });
+    dev->addAction(QStringLiteral("Claude soru soruyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Question); });
+    QAction* fastA = dev->addAction(QStringLiteral("Hızlı mod (seviyeler 4 sn)"));
+    fastA->setCheckable(true);
+    fastA->setChecked(brain.fastMode());
+    QObject::connect(fastA, &QAction::toggled, &brain, &Brain::setFastMode);
+    dev->addSeparator();
     // Bütün sesleri sırayla çalar; sonunda iki saniye mırlar.
-    sound->addAction(QStringLiteral("Bütün sesleri dinle"), &app, [soundOn] {
+    dev->addAction(QStringLiteral("Bütün sesleri dinle"), &app, [soundOn] {
         soundOn->setChecked(true); // kapalıysa açar; menüdeki işaret de güncellenir
         int at = 0;
         for (int i = 0; i < int(Sound::Fx::Count); ++i) {
@@ -708,7 +698,7 @@ int main(int argc, char* argv[])
         QTimer::singleShot(at, [] { Sound::setPurr(1); });
         QTimer::singleShot(at + 2500, [] { Sound::setPurr(0); });
     });
-    QMenu* one = sound->addMenu(QStringLiteral("Tek tek dinle"));
+    QMenu* one = dev->addMenu(QStringLiteral("Tek tek dinle"));
     for (int i = 0; i < int(Sound::Fx::Count); ++i)
         one->addAction(Sound::name(Sound::Fx(i)), &app, [i] { Sound::play(Sound::Fx(i)); });
     one->addAction(QStringLiteral("Mırlama"), &app, [] {
@@ -716,17 +706,33 @@ int main(int argc, char* argv[])
         QTimer::singleShot(2500, [] { Sound::setPurr(0); });
     });
 
-    QAction* startA = menu.addAction(QStringLiteral("Windows ile başlat"));
-    startA->setCheckable(true);
-    startA->setChecked(WinSys::startupEnabled());
-    QObject::connect(startA, &QAction::toggled, [](bool on) { WinSys::setStartupEnabled(on); });
-
     menu.addSeparator();
     menu.addAction(QStringLiteral("Çıkış"), &app, &QCoreApplication::quit);
 
+    // Tepsi menüsü: Gardi'ye ulaşamadığında gerekenler, sonra aynı ayarlar
+    QMenu trayMenu;
+    trayMenu.addAction(QStringLiteral("Gardi'yi buraya çağır"), &pet, &PetWindow::recall);
+    QAction* quietA = trayMenu.addAction(QStringLiteral("Bir saat sessiz kal"));
+    quietA->setCheckable(true);
+    QObject::connect(quietA, &QAction::triggered, &brain, [&brain](bool on) { brain.setQuiet(on); });
+    trayMenu.addSeparator();
+    trayMenu.addActions(menu.actions());
+
+    // Durum düğmelerden de değişebilir; işaretler açılırken tazelenir
+    auto refresh = [&] {
+        brain.closeRing();
+        dismissA->setVisible(brain.hasAlerts());
+        soundOn->setChecked(Sound::enabled());
+        moodGroup->actions().at(int(brain.baseMood()))->setChecked(true);
+        quietA->setChecked(brain.quiet());
+    };
+    refresh();
+    QObject::connect(&menu, &QMenu::aboutToShow, &brain, refresh);
+    QObject::connect(&trayMenu, &QMenu::aboutToShow, &brain, refresh);
+
     QSystemTrayIcon tray(QIcon(Robot::renderIcon(64)));
     tray.setToolTip(QStringLiteral("Gardi"));
-    tray.setContextMenu(&menu);
+    tray.setContextMenu(&trayMenu);
     tray.show();
     QObject::connect(&tray, &QSystemTrayIcon::activated, &pet, [&pet](QSystemTrayIcon::ActivationReason r) {
         if (r == QSystemTrayIcon::DoubleClick)

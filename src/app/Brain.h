@@ -3,6 +3,7 @@
 #include "ClaudeBridge.h"
 #include "Mind.h"
 #include "Play.h"
+#include "Ring.h"
 #include "Robot.h"
 #include "Sound.h"
 
@@ -31,10 +32,6 @@ public:
     bool fastMode() const { return m_fast; }
     void setFastMode(bool on);
 
-    void jump();
-    void wave();
-    void walk();
-    void joke();
     void wordle(int length);
     void chase();
     void play(Playground::Kind k); // menüden: futbol, çiçek, deniz
@@ -43,6 +40,11 @@ public:
     void simulateWork(); // 20 saniyelik sahte bir Claude çalışması
     bool claudeWorking() const { return m_working; }
     void dismissAlerts();
+    bool hasAlerts() const { return !m_alerts.isEmpty(); }
+    bool quiet() const { return m_clock.elapsed() < m_quietUntil; }
+    void setQuiet(bool on); // bir saat: ses ve balon yok, uyarı yalnızca ışıkla
+    void closeRing() { m_ring.dismiss(); }
+    void goToTerminal(); // Claude'un en son çalıştığı pencere
 
 public slots:
     void onClaudeEvent(const ClaudeEvent& e);
@@ -60,7 +62,7 @@ private:
     void tick();
     Mood resolveMood();
     void setTemp(Mood m, double sec);
-    void say(const QString& text, int ms = 0);
+    void say(const QString& text, int ms = 0, bool always = false); // always: sessizken de (sen istedin)
     void restoreBubble();
     void pauseAuto(double sec);
     void autoAct();
@@ -79,6 +81,15 @@ private:
     QString alertText() const;
 
     void onPoked();
+    void onTucked();
+    int countClick();   // art arda kaçıncı tıklama (çift tıklama 2)
+    void clicked(int n);
+    void openRing();
+    void openPlayRing();
+    void openWordleRing();
+    void bedtime();     // sen uyandırana kadar uyur
+    void wake();
+    bool wantsSleep() const { return m_base == Mood::Asleep || m_bedtime; }
     void onPetted();
     void onReleased(bool shaken);
     void onLanded(double impact, bool fellOff);
@@ -102,6 +113,7 @@ private:
     PetWindow* m_pet;
     Bubble* m_bubble;
     Playground m_play;
+    Ring m_ring;
     QTimer m_timer, m_bubbleTimer;
     QElapsedTimer m_frame, m_clock;
 
@@ -130,6 +142,13 @@ private:
     int m_level = 0;
     double m_actT = 0;
     QList<qint64> m_clicks;
+    qint64 m_sulkUntil = 0;         // çok tıklandı, kızgın: bir süre tıklamaya bakmaz
+    int m_streak = 0;               // çift tıklama hızında art arda tıklama
+    QString m_lastSession;          // en son mesaj yazdığın oturum
+    qint64 m_quietUntil = -1;
+    bool m_bedtime = false;         // "Uyu" dedin
+    std::optional<Playground::Kind> m_wantPlay; // yere inince başlayacak oyun
+    qint64 m_wantPlayUntil = 0;
     bool m_edgePeek = false; // kenara yürüyor, varınca aşağı bakacak
     qint64 m_inviteUntil = 0; // kovalamaca daveti geçerli: tıklarsan başlar
     qint64 m_dozeUntil = 0;

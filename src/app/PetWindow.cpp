@@ -256,7 +256,9 @@ std::optional<double> PetWindow::columnBottom(double x) const
 
 QRect PetWindow::screenArea() const
 {
-    QScreen* s = QGuiApplication::screenAt(QPoint(int(m_fx), int(m_fy) - 10));
+    // Kenardayken ayakları ekranın dışında olabilir
+    const double x = m_mode == Mode::Edge ? m_edgeX - m_edgeSide * 10 : m_fx;
+    QScreen* s = QGuiApplication::screenAt(QPoint(int(x), int(m_fy) - 10));
     if (!s)
         s = QGuiApplication::primaryScreen();
     return s->availableGeometry();
@@ -320,7 +322,7 @@ std::optional<QPointF> PetWindow::pickJumpTarget(bool windowsOnly) const
 
 void PetWindow::walkTo(double x)
 {
-    if (locked())
+    if (locked() || m_mode == Mode::Edge)
         return;
     const QRectF b = desktopBounds();
     m_walkTo = clampd(x, b.left() + 40 * m_S, b.right() - 40 * m_S);
@@ -424,6 +426,45 @@ void PetWindow::popOut(bool found, bool announce)
     m_robot.squashImpulse(-6);
     if (announce)
         emit hideEnded(found);
+}
+
+// Yalnızca yanında başka ekran olmayan kenarlar; yoksa saklanan yarısı komşu ekranda görünürdü.
+int PetWindow::outerEdge(QPointF g) const
+{
+    QScreen* s = QGuiApplication::screenAt(g.toPoint());
+    if (!s)
+        return 0;
+    const QRect a = s->availableGeometry(), full = s->geometry();
+    const int y = int(g.y());
+    if (g.x() <= a.left() + 14 && !QGuiApplication::screenAt(QPoint(full.left() - 5, y)))
+        return -1;
+    if (g.x() >= a.right() - 14 && !QGuiApplication::screenAt(QPoint(full.right() + 5, y)))
+        return 1;
+    return 0;
+}
+
+void PetWindow::updateEdge(double dt)
+{
+    const QRect a = screenArea();
+    const double line = m_edgeSide < 0 ? a.left() : a.right() + 1;
+    if (std::abs(line - m_edgeX) > 2) {
+        leaveEdge(); // ekran düzeni değişti
+        return;
+    }
+    const QPointF c = QCursor::pos();
+    const bool cursorNear = std::abs(c.x() - m_edgeX) < (m_edgeOut > .5 ? 135 : 60) * m_S && c.y() > m_fy - 245 * m_S && c.y() < m_fy + 10;
+    const double want = cursorNear || m_peek || petting() ? 1 : 0;
+    m_edgeOut += (want - m_edgeOut) * (1 - std::exp(-dt * 9));
+    // Saklıyken yüzünün yarısı görünür, uzanınca tamamı
+    m_fx = m_edgeX - m_edgeSide * (-20 + 72 * m_edgeOut) * m_S;
+    m_fy = clampd(m_fy, a.top() + 240 * m_S, a.bottom() + 1);
+}
+
+void PetWindow::leaveEdge()
+{
+    if (m_mode != Mode::Edge)
+        return;
+    place(QPointF(m_edgeX - m_edgeSide * 62 * m_S, m_fy), QPointF(-m_edgeSide * 260, -420));
 }
 
 void PetWindow::recall()
@@ -623,6 +664,9 @@ void PetWindow::step(double dt)
             popOut(false);
     }
 
+    if (m_mode == Mode::Edge)
+        updateEdge(dt);
+
     Robot& r = m_robot;
     r.walking = m_walkDir != 0 ? std::min(1.0, r.walking + dt * 5) : std::max(0.0, r.walking - dt * 5);
     const double airT = (m_mode == Mode::Air || m_mode == Mode::Drag) ? 1 : 0;
@@ -632,6 +676,7 @@ void PetWindow::step(double dt)
     m_lastFx = m_fx;
     m_lastVx = vxNow;
     const double leanT = m_mode == Mode::Drag ? clampd(-m_dvx * .012, -22, 22)
+                       : m_mode == Mode::Edge ? -m_edgeSide * 9.0
                                                : m_walkDir * (holding() ? 11 : chasing() || m_speedK > 1.2 ? 7 : 4) + m_extraLean;
     r.lean += (leanT - r.lean) * (1 - std::exp(-dt * 10));
     if (m_mode == Mode::Drag) {
@@ -675,7 +720,7 @@ void PetWindow::step(double dt)
 
 bool PetWindow::chase(double sec)
 {
-    if (m_mode == Mode::Drag || m_mode == Mode::Hide || holding() || m_bed != Bed::None)
+    if (m_mode == Mode::Drag || m_mode == Mode::Hide || m_mode == Mode::Edge || holding() || m_bed != Bed::None)
         return false;
     m_chaseT = sec;
     m_chaseJumpCd = .6;
@@ -782,7 +827,7 @@ void PetWindow::endChase(ChaseEnd how, bool announce)
 
 void PetWindow::goToBed()
 {
-    if (m_bed != Bed::None || m_mode == Mode::Drag)
+    if (m_bed != Bed::None || m_mode == Mode::Drag || m_mode == Mode::Edge) // kenardaysa olduğu yerde uyur
         return;
     endChase(ChaseEnd::Escaped, false);
     popOut(false, false);
@@ -901,7 +946,7 @@ void PetWindow::paintEvent(QPaintEvent*)
     if (locked())
         return; // Gardi yatakta, onu yatak penceresi çiziyor
     const QPointF f = feetLocal();
-    if (m_mode != Mode::Drag && m_mode != Mode::Hide) {
+    if (m_mode != Mode::Drag && m_mode != Mode::Hide && m_mode != Mode::Edge) {
         const double g = groundAt(m_fx, m_fy);
         const double gy = f.y() + (g - m_fy);
         if (gy < height()) {
@@ -989,7 +1034,7 @@ void PetWindow::mouseMoveEvent(QMouseEvent* e)
 
     setCursor(hit(e->position()) ? Qt::OpenHandCursor : Qt::ArrowCursor);
     // Okşama: fare tuşsuzken kafanın üstünde gezinir; yürüyorsa durup okşanmayı bekler
-    if (e->buttons() == Qt::NoButton && m_mode == Mode::Ground && !holding() && !locked() && headHit(e->position())) {
+    if (e->buttons() == Qt::NoButton && (m_mode == Mode::Ground || m_mode == Mode::Edge) && !holding() && !locked() && headHit(e->position())) {
         const bool react = m_petSense.move(gp, m_S);
         if (m_petSense.petting())
             stopWalking();
@@ -1016,10 +1061,22 @@ void PetWindow::mouseReleaseEvent(QMouseEvent* e)
                 if (const std::optional<QRect> r = WinSys::windowRect(m_support.hwnd))
                     m_supportRect = nativeToLogical(*r);
             }
+        } else if (m_prevMode == Mode::Edge) {
+            m_mode = Mode::Edge;
         } else {
             m_mode = Mode::Air; // zıplarken tıklandı: tıklama sayılır, sonra yere düşer
         }
         emit poked();
+        return;
+    }
+    if (const int side = outerEdge(e->globalPosition())) {
+        const QRect a = QGuiApplication::screenAt(e->globalPosition().toPoint())->availableGeometry();
+        m_edgeSide = side;
+        m_edgeX = side < 0 ? a.left() : a.right() + 1;
+        m_edgeOut = 1;
+        m_vx = m_vy = 0;
+        m_mode = Mode::Edge;
+        emit tucked();
         return;
     }
     m_mode = Mode::Air;
