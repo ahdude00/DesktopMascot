@@ -117,6 +117,8 @@ jobs:
           New-Item -ItemType Directory -Force "$masa\klasor" | Out-Null
           Set-Content "$masa\dosya.txt" x
           $s = (New-Object -ComObject WScript.Shell).CreateShortcut("$masa\kisayol.lnk"); $s.TargetPath = "$env:SystemRoot\notepad.exe"; $s.Save()
+          Add-Type -AssemblyName System.Drawing
+          $r = New-Object Drawing.Bitmap 480, 240; [Drawing.Graphics]::FromImage($r).Clear([Drawing.Color]::Red); $r.Save("$masa\yatik.png")
           Start-Sleep 4
           $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--icons-test', "$PWD\deneme\simgeler.txt" -PassThru
           if (-not $p.WaitForExit(30000) -or $p.ExitCode) { throw "--icons-test çalışmadı" }
@@ -143,6 +145,40 @@ jobs:
           if ($sayi -lt 3 -or $bizim.Count -ne $sayi) { throw "Simge sayısı tutmuyor" }
           foreach ($s in $bizim) { # her simge kendi hücresinin ortasında olmalı
             if ([math]::Abs(($s[0] % $en) - ($en - $s[2]) / 2) -gt 2) { throw "Simge yeri tutmuyor: $($s -join ' ')" }
+          }
+          # Kar simgenin gerçek üst hattına oturur: bulunan hat, masaüstünün görüntüsüyle karşılaştırılır
+          if ($bizim | Where-Object { $_.Count -ne 28 }) { throw "Üst hattı bulunamayan simge var" }
+          (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 3
+          Add-Type -AssemblyName System.Drawing
+          $farklar = @()
+          foreach ($s in $bizim) {
+            $b = New-Object Drawing.Bitmap $s[2], ($s[3] + 6)
+            [Drawing.Graphics]::FromImage($b).CopyFromScreen($s[0], $s[1] - 6, 0, 0, $b.Size)
+            $zemin = $b.GetPixel(0, 0); $fark = @()
+            for ($k = 0; $k -lt 24; $k++) {
+              $x = [int](($k + .5) * $s[2] / 24); $ilk = -1
+              for ($y = 0; $y -lt $b.Height; $y++) {
+                $c = $b.GetPixel($x, $y)
+                if ([math]::Abs($c.R - $zemin.R) + [math]::Abs($c.G - $zemin.G) + [math]::Abs($c.B - $zemin.B) -gt 90) { $ilk = $y - 6; break }
+              }
+              if ($ilk -ge 0 -and $s[4 + $k] -ge 0) { $fark += $ilk - $s[4 + $k] * $s[3] / 100 }
+            }
+            if ($fark.Count -lt 12) { "  bir simge ekranda okunamadı"; continue } # üstünde başka bir şey var
+            $ort = ($fark | Measure-Object -Average).Average; $farklar += [math]::Abs($ort)
+            "  üst hat farkı: {0:n1} piksel ({1} sütun)" -f $ort, $fark.Count
+          }
+          # Zemine yakın renkli bir simge tek başına yanıltabilir: ortancaya bakılır
+          if ($farklar.Count -ge 3 -and ($farklar | Sort-Object)[[int][math]::Floor($farklar.Count / 2)] -gt 2) { throw "Kar simgelerin üstüne oturmuyor" }
+
+      - name: Karın işlemci yükü
+        run: |
+          $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--snow-bench', "$PWD\deneme\kar.txt" -PassThru
+          if (-not $p.WaitForExit(60000) -or $p.ExitCode) { throw "--snow-bench çalışmadı" }
+          $satir = Get-Content deneme\kar.txt
+          $satir | ForEach-Object { "$_" }
+          foreach ($s in $satir | Select-Object -Skip 1) { # bir çekirdeğin yüzdesi
+            $ad, $yuzde = $s -split ' '
+            if ([double]::Parse($yuzde, [cultureinfo]::InvariantCulture) -gt 60) { throw "Kar çok pahalı: $s" }
           }
 
       - name: Kurulum dosyası ve zip

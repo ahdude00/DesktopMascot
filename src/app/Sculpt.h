@@ -11,8 +11,11 @@ class QPainter;
 // her karede yalnızca basılır. Harici kütüphane ve ekran kartı gerekmez.
 namespace Sculpt {
 
-enum class Part { Head, Glass, Body, Boot, Arm, Mitt, Ball, Santa, Pompom, Desk, Laptop, Mug, Snowball, Tree,
-                  House, Sign, Sleigh, Deer, DeerLeg, Present };
+enum class Part { Head, Glass, Body, Boot, Arm, Mitt, Ball, Santa, Pompom, Desk, Laptop, Mug, Snowball, Tree, Pine,
+                  House, Sign, Sleigh, SantaArm, Deer, DeerFore, DeerHind, DeerShin, Present };
+
+// Yılbaşı şapkasının ponponunun yeri; şapkanın tabanı (0,0)
+inline constexpr double kHatTip[2] = {53, -12};
 
 QRectF bounds(Part part);            // parçanın birim koordinatlarındaki çerçevesi (y aşağı)
 QImage render(Part part, double res, bool background = false); // background: işlemcinin yarısını boş bırakır; res: birim başına piksel. İş parçacıklarına bölünür; ekrandan bağımsız.

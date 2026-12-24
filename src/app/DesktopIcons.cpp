@@ -14,6 +14,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -60,11 +61,59 @@ bool desktopView(Com<IFolderView2>& view, HWND* list)
     return *list != nullptr;
 }
 
+// Simgenin ekrandaki resminin üst hattı. Önizlemesi (ör. fotoğraf) hazırsa o, değilse dosya türünün simgesi;
+// hiçbir dosya açılmaz ya da indirilmez.
+QVector<float> outline(PCUITEMID_CHILD item)
+{
+    constexpr int kColumns = 24, kSide = 48;
+    QVector<float> top;
+    Com<IShellFolder> desktop;
+    Com<IShellItem> shell;
+    Com<IShellItemImageFactory> images;
+    if (FAILED(SHGetDesktopFolder(&desktop.p)) || FAILED(SHCreateItemWithParent(nullptr, desktop.p, item, IID_PPV_ARGS(&shell.p)))
+        || FAILED(shell->QueryInterface(IID_PPV_ARGS(&images.p))))
+        return top;
+    HBITMAP bmp = nullptr;
+    const SIZE want{kSide, kSide};
+    if (FAILED(images->GetImage(want, SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY, &bmp)) && FAILED(images->GetImage(want, SIIGBF_ICONONLY, &bmp)))
+        return top;
+    BITMAP info{};
+    GetObjectW(bmp, sizeof info, &info);
+    const int w = info.bmWidth, h = std::abs(info.bmHeight);
+    if (w > 0 && h > 0 && w <= 256 && h <= 256) {
+        BITMAPINFO bi{};
+        bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+        bi.bmiHeader.biWidth = w;
+        bi.bmiHeader.biHeight = -h; // yukarıdan aşağı
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        std::vector<unsigned> px(size_t(w) * size_t(h));
+        HDC dc = GetDC(nullptr);
+        const bool ok = GetDIBits(dc, bmp, 0, UINT(h), px.data(), &bi, DIB_RGB_COLORS) == h;
+        ReleaseDC(nullptr, dc);
+        if (ok) {
+            const bool alpha = std::any_of(px.begin(), px.end(), [](unsigned c) { return (c >> 24) != 0; }); // saydamlığı olmayan resim doludur
+            const int side = std::max({w, h, kSide}), dx = (side - w) / 2, dy = (side - h) / 2; // küçük resim karesinin ortasında durur
+            top.fill(-1.f, kColumns);
+            for (int c = 0; c < kColumns; ++c)
+                for (int x = c * side / kColumns; x < (c + 1) * side / kColumns; ++x)
+                    for (int y = 0; y < h && x >= dx && x < dx + w; ++y)
+                        if (!alpha || (px[size_t(y) * size_t(w) + size_t(x - dx)] >> 24) > 110) {
+                            const float v = float(dy + y) / float(side);
+                            top[c] = top[c] < 0 ? v : std::min(top[c], v);
+                            break;
+                        }
+        }
+    }
+    DeleteObject(bmp);
+    return top;
+}
+
 } // namespace
 
-QVector<QRect> DesktopIcons::read()
+QVector<DesktopIcons::Icon> DesktopIcons::read(Shapes* known)
 {
-    QVector<QRect> out;
+    QVector<Icon> out;
     Com<IFolderView2> view;
     HWND list = nullptr;
     if (!desktopView(view, &list) || !IsWindowVisible(list)) // "Masaüstü simgelerini göster" kapalı olabilir
@@ -73,7 +122,8 @@ QVector<QRect> DesktopIcons::read()
     int size = 48, count = 0;
     if (FAILED(view->GetViewModeAndIconSize(&mode, &size)) || size < 16 || size > 512)
         size = 48;
-    size = MulDiv(size, int(GetDpiForWindow(list)), 96); // ayar %100 ölçek içindir
+    const int dpi = int(GetDpiForWindow(list)), drop = MulDiv(5, dpi, 96); // resim, bildirilen yerin biraz altına çizilir (ölçüldü)
+    size = MulDiv(size, dpi, 96); // ayar %100 ölçek içindir
     if (FAILED(view->ItemCount(SVGIO_ALLVIEW, &count)))
         return out;
     for (int i = 0; i < std::min(count, 400); ++i) {
@@ -82,10 +132,17 @@ QVector<QRect> DesktopIcons::read()
         if (FAILED(view->Item(i, &item)))
             continue;
         const bool ok = SUCCEEDED(view->GetItemPosition(item, &at)) && ClientToScreen(list, &at);
+        if (ok) {
+            const QByteArray id(reinterpret_cast<const char*>(item), int(ILGetSize(item)));
+            auto it = known->find(id);
+            if (it == known->end())
+                it = known->insert(id, outline(item));
+            out.append({QRect(at.x, at.y + drop, size, size), *it});
+        }
         CoTaskMemFree(item);
-        if (ok)
-            out.append(QRect(at.x, at.y, size, size));
     }
+    if (known->size() > 1200) // silinip yenilenen dosyalar birikmesin
+        known->clear();
     return out;
 }
 
@@ -94,7 +151,7 @@ struct DesktopIcons::State {
     std::condition_variable wake;
     bool wanted = false, alive = true;
     int version = 0;
-    QVector<QRect> icons;
+    QVector<Icon> icons;
 };
 
 DesktopIcons::DesktopIcons()
@@ -103,15 +160,19 @@ DesktopIcons::DesktopIcons()
     // Program kapanırken Explorer cevap vermiyorsa beklenmez: iş parçacığı yalnızca paylaşılan kutuya dokunur
     std::thread([s = m_state] {
         std::unique_lock<std::mutex> hold(s->lock);
+        Shapes known;
+        int round = 0;
         while (s->alive) {
             if (!s->wanted) {
                 s->wake.wait(hold);
                 continue;
             }
             hold.unlock();
-            QVector<QRect> now;
+            QVector<Icon> now;
             if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {
-                now = read();
+                if (++round % 40 == 0) // simgesi ya da önizlemesi değişen dosyalar için arada baştan bakılır
+                    known.clear();
+                now = read(&known);
                 CoUninitialize();
             }
             hold.lock();
@@ -141,7 +202,7 @@ void DesktopIcons::watch(bool on)
     m_state->wake.notify_all();
 }
 
-bool DesktopIcons::changed(QVector<QRect>* out)
+bool DesktopIcons::changed(QVector<Icon>* out)
 {
     const std::lock_guard<std::mutex> hold(m_state->lock);
     if (m_state->version == m_seen)

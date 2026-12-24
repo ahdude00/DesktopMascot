@@ -52,11 +52,35 @@ struct Animal::Pose {
     QPointF foot[4];                     // ayakların kayması
     double footTurn[4] = {0, 0, 0, 0};
     const AnimalShape* s = nullptr;
+    double bend = 0, stand = 0, fluff = 0, wave = 0, t = 0;
+    double curled = 0;                   // uykuda kıvrılmış
+    // Gövdeyi bir çember boyunca kıvırır; ayaklar içeri toplanır
+    QPointF curl(QPointF p, double* turn = nullptr) const
+    {
+        if (std::abs(bend) < .004) { if (turn) *turn = 0; return p; }
+        const double k = bend / 41.0, y0 = -72, tuck = std::min(1.0, std::abs(bend) * 1.1);
+        double y = p.y();
+        if (y > y0 && bend > 0) y = mixd(y, y0 + (y - y0) * .46, tuck);
+        const double th = clampd((p.x() - 4) * k, -3.05, 3.05), R = 1 / k + (y0 - y);
+        if (turn) *turn = th * 180 / kPi;
+        return {4 + R * std::sin(th), y0 + 1 / k - R * std::cos(th)};
+    }
 
+    QPointF at0(QPointF p) const
+    {
+        p = turnAbout(p, s->tail, tail + wag * .6);
+        return p + rear;
+    }
     // Gövdedeki bir noktanın yeni yeri
     QPointF at(QPointF p) const
     {
         const double x0 = p.x(), y0 = p.y();
+        if (fluff > .01 && x0 > s->tail.x()) { // kuyruk fırça gibi kabarır
+            const QPointF u(.56, -.83), v = p - s->tail - QPointF(0, 4);
+            const double along = v.x() * u.x() + v.y() * u.y(), side = v.x() * -u.y() + v.y() * u.x();
+            const double w = 1 + fluff * 1.1 * soft(along / 34) * soft((92 - along) / 40);
+            p = s->tail + QPointF(0, 4) + u * along + QPointF(-u.y(), u.x()) * side * w;
+        }
         // Kuyruk dibinden sallanır
         if (const double w = soft((x0 - s->tail.x() + 6) / 42); w > 0)
             p = turnAbout(p, s->tail, (tail + wag * soft((x0 - s->tail.x()) / 60)) * w);
@@ -67,20 +91,21 @@ struct Animal::Pose {
         const QPointF d = s->up.at - s->neck, n = QPointF(x0, y0) - s->neck;
         const double l = std::hypot(d.x(), d.y());
         p += headMove * soft((n.x() * d.x() + n.y() * d.y()) / l / 58);
-        return {p.x(), std::min(p.y(), -1.0)}; // yerin altına geçmez
+        p.rx() += wave * 5 * std::sin(t * 46 + p.y() * .05);
+        return {p.x(), stand > .01 ? p.y() : std::min(p.y(), -1.0)}; // yerin altına geçmez
     }
     Points map(const Points& a) const
     {
         Points o(a.size());
         for (size_t i = 0; i < a.size(); ++i)
-            o[i] = at(a[i]);
+            o[i] = curl(at(a[i]));
         return o;
     }
     Points map(const Points& a, const Points& b, double k) const
     {
         Points o(a.size());
         for (size_t i = 0; i < a.size(); ++i)
-            o[i] = at(mixp(a[i], b[i], k));
+            o[i] = curl(at(mixp(a[i], b[i], k)));
         return o;
     }
     // Bacağın üstü gövdeyi, altı ayağı izler; arası bükülür
@@ -91,7 +116,14 @@ struct Animal::Pose {
         const double w = std::pow(soft((p.y() - hip.y() + 8) / (ankle.y() - 6 - hip.y())), 1.25);
         const QPointF top = p + shift + at(hip + shift) - hip - shift;
         const QPointF low = turnAbout(p, ankle, footTurn[i]) + shift + foot[i];
-        return mixp(top, low, w);
+        QPointF q = mixp(top, low, w);
+        if (i < 2 && stand > .01) { // ayakta ön patiler göğsünün önünde sarkar
+            const QPointF h = at(hip + shift), v = p - hip;
+            const double fold = std::max(0.0, v.y() - 26);
+            const QPointF hang = h + turnAbout(QPointF(v.x() * .9 - fold * .35, v.y() * .80), {0, 0}, pitch * .28 + (i ? 10 : -4) + 8 * std::sin(t * 3 + i * 2));
+            q = mixp(q, hang, stand);
+        }
+        return curl(q);
     }
     Points leg(int i, const Points& a) const
     {
@@ -115,8 +147,15 @@ struct Animal::Pose {
         }
         side = looksBack() ? std::max(.12, back * 2 - 1) : -std::max(.12, 1 - back * 2);
         pos = at(pos); // boynun ucunda
+        double turn = 0;
+        pos = curl(pos, &turn);
+        if (curled > 0) { // çenesi yerde, patisinin üstünde
+            pos = mixp(pos, {-55, -37}, curled);
+            tilt = mixd(tilt + nod - pitch * .55, 9, curled) - nod + pitch * .55;
+        }
         QTransform t;
         t.translate(pos.x(), pos.y());
+        t.rotate(turn);
         t.scale(side * size, size);
         t.rotate(tilt + nod - pitch * .55);
         return t;
@@ -128,20 +167,22 @@ struct Animal::Pose {
 bool Animal::plays(Playground::Kind k) const
 {
     using K = Playground::Kind;
-    return k == K::Burrow || k == K::Sled || k == K::Angel;
+    return k == K::Burrow || k == K::Roll || k == K::Dance || k == K::Sled || k == K::Angel || k == K::Slide || k == K::BigBall;
 }
 
 QList<Playground::Kind> Animal::games(bool snowing) const
 {
     using K = Playground::Kind;
-    return snowing ? QList<K>{K::Burrow, K::Burrow, K::Sled, K::Angel} : QList<K>{K::Burrow};
+    return snowing ? QList<K>{K::Burrow, K::Roll, K::Roll, K::Dance, K::Slide, K::Slide, K::BigBall, K::BigBall, K::Sled, K::Angel}
+                   : QList<K>{K::Burrow, K::Roll, K::Dance};
 }
 
 void Animal::live(Robot& r, double dt) const
 {
     Beast& b = r.beast;
     const Look v = r.look();
-    const bool still = r.heading == 0 && r.walking < .05 && r.air < .15 && !r.climbing && !r.digging && r.grab < .1;
+    const bool romping = b.bend > .01 || b.flat > .01 || b.dance > .01;
+    const bool still = !romping && r.heading == 0 && r.walking < .05 && r.air < .15 && !r.climbing && !r.digging && r.grab < .1;
     b.idleT = still ? b.idleT + dt : 0;
 
     // Yürüdüğü yöne döner. Arkasındaki bir şeye önce başını çevirip bakar, sürerse bütün gövdesiyle döner.
@@ -153,9 +194,9 @@ void Animal::live(Robot& r, double dt) const
         b.behindT = 0;
     } else if (still && !r.lying && v.gaze.x() * b.turnTo < -.35) {
         b.behindT += dt;
-        const bool canPeek = b.sit < .1 && b.rest < .1;
+        const bool canPeek = b.sit < .1 && b.rest < .1 && b.stand < .05; // ayaktayken bütün gövdesiyle döner
         back = canPeek && b.behindT > .3 ? 1 : 0;
-        if (b.behindT > (canPeek ? 3.2 : 1.2)) {
+        if (b.behindT > (canPeek ? 3.2 : b.stand > .05 ? .35 : 1.2)) {
             b.turnTo = -b.turnTo;
             b.behindT = 0;
             back = 0;
@@ -172,12 +213,20 @@ void Animal::live(Robot& r, double dt) const
     const double rest = r.lying || (still && m == Mood::Asleep) ? 1 : 0;
     // Boş durdukça oturur, arada kalkıp gerinir
     const bool longIdle = b.idleT > 5 && std::fmod(b.idleT - 5, 24) < 18 && b.back < .02 && back == 0;
-    const double sit = r.sitting || (still && rest == 0 && (longIdle || r.desk > .3 || r.held != Held::None || m == Mood::Sleepy)) ? 1 : 0;
+    const double sit = r.sitting || (still && !r.lying && rest == 0 && b.standT <= 0 && (longIdle || r.desk > .3 || r.held != Held::None || m == Mood::Sleepy)) ? 1 : 0;
+    ease(b.curl, r.lying && b.rest > .7 ? 1 : 0, 1 - std::exp(-dt * 3.2)); // yatağında önce uzanır, sonra kıvrılır
     ease(b.rest, rest, 1 - std::exp(-dt * 6));
     ease(b.sit, sit * (1 - rest), 1 - std::exp(-dt * 7));
     ease(b.low, r.heading != 0 || down || r.digging ? 1 : 0, 1 - std::exp(-dt * 6));
     ease(b.gallop, r.heading != 0 && r.run > 1.7 ? 1 : 0, 1 - std::exp(-dt * 6));
     ease(b.dig, r.digging ? 1 : 0, 1 - std::exp(-dt * 9));
+    b.kickBack = b.dig * .9; // kazdığını arkasına savurur
+    // Silkelenir; ayağa dikilip etrafı kollar. Yürümeye başlayınca hemen dört ayağının üstüne iner.
+    b.shakeT = std::max(0.0, b.shakeT - dt);
+    b.standT = still ? std::max(0.0, b.standT - dt) : 0;
+    ease(b.wave, b.shakeT > 0 ? 1 : 0, 1 - std::exp(-dt * 10));
+    ease(b.stand, b.standT > 0 ? 1 : 0, 1 - std::exp(-dt * (still ? 7 : 16)));
+    b.fluff = std::max(b.dance, .5 * b.wave);
     ease(b.climb, r.climbing ? 1 : 0, 1 - std::exp(-dt * 11));
     const double joy = m == Mood::Happy || m == Mood::Love || m == Mood::Laugh || r.pet > .3 ? 1 : 0;
     ease(b.wag, joy, 1 - std::exp(-dt * 4));
@@ -192,6 +241,12 @@ Animal::Pose Animal::pose(const Robot& r, const Look& v) const
     q.s = &shape();
     q.low = b.low;
     q.back = b.back;
+    q.t = v.t;
+    q.bend = b.bend;
+    q.curled = soft(b.curl);
+    q.stand = b.stand;
+    q.fluff = b.fluff;
+    q.wave = b.wave;
     const double breath = std::sin(v.t * f.breath) * f.bob;
     q.front = {0, -breath * .9};
     q.headMove = {0, -breath * .5};
@@ -280,6 +335,42 @@ Animal::Pose Animal::pose(const Robot& r, const Look& v) const
         q.nod += std::sin(v.t * 21) * 9 * r.grab;
         q.headMove += QPointF(std::sin(v.t * 21) * 3, 0) * r.grab;
     }
+    if (b.stand > .01) { // arka ayaklarının üstünde
+        q.pitch += 58 * b.stand;
+        q.rear += QPointF(-26, 4) * b.stand;
+        q.front += QPointF(-26, 4) * b.stand;
+        q.foot[2] += QPointF(-34, 0) * b.stand;
+        q.foot[3] += QPointF(-26, 0) * b.stand;
+        q.tail += 46 * b.stand;
+        q.nod += 26 * b.stand;
+    }
+    if (b.flat > .01) { // karnının üstünde, dört ayak iki yana uzanmış kayar
+        q.rear += QPointF(0, 40) * b.flat;
+        q.front += QPointF(0, 38) * b.flat;
+        q.foot[0] += QPointF(-56, -6) * b.flat;
+        q.foot[1] += QPointF(-74, -2) * b.flat;
+        q.foot[2] += QPointF(46, -4) * b.flat;
+        q.foot[3] += QPointF(62, -1) * b.flat;
+        for (int i = 0; i < 4; ++i)
+            q.footTurn[i] += (i < 2 ? 6 : -58) * b.flat;
+        q.headMove += QPointF(-4, 22) * b.flat;
+        q.tail += (34 + 10 * std::sin(v.t * 9)) * b.flat;
+        q.nod += -8 * b.flat;
+    }
+    if (b.kickBack > .01) { // kazdığını arka ayaklarıyla geriye savurur
+        const double s = std::sin(v.t * 17);
+        q.foot[2] += QPointF(24 * std::max(0.0, s), -15 * std::max(0.0, s)) * b.kickBack;
+        q.foot[3] += QPointF(24 * std::max(0.0, -s), -15 * std::max(0.0, -s)) * b.kickBack;
+        q.rear += QPointF(0, -5) * b.kickBack;
+    }
+    if (b.dance > .01) { // sansar dansı: kambur, dört ayak birden
+        q.front += QPointF(12, 0) * b.dance;
+        q.rear += QPointF(-12, 0) * b.dance;
+        for (int i = 0; i < 4; ++i)
+            q.foot[i] += QPointF(i < 2 ? 16 : -16, 0) * b.dance;
+        q.tail -= 52 * b.dance;
+        q.nod += 12 * b.dance;
+    }
     q.nod += std::sin(v.t * 4.2) * 14 * f.wobble + std::sin(v.t * 3.1) * 7 * r.pet;
     return q;
 }
@@ -296,8 +387,72 @@ static QTransform placed(const Robot& r)
     t.rotate(r.lean * (b.climb > .5 ? .8 : r.air > .5 ? .6 : .15));
     const double k = std::abs(b.turn) < .16 ? (b.turn < 0 ? -.16 : .16) : b.turn;
     t.scale(-k, 1);
+    if (b.spin != 0) { // yuvarlanırken merkezi çevresinde döner
+        QTransform s;
+        s.translate(4, -31);
+        s.rotate(-b.spin);
+        s.translate(-4, 31);
+        return s * t;
+    }
     return t;
 }
+
+// Kıvrılıp uyuyan hayvanın yandan görünüşü: kubbe gibi bir sırt. Gövdenin her noktası, kubbenin aynı yöndeki
+// kenarına kayar; böylece yatan duruştan buna akarak geçer.
+namespace {
+const QPointF kNest(8, -26);
+const QPolygonF& nestDome()
+{
+    static const QPolygonF poly = [] {
+        QPainterPath d;
+        d.moveTo(-58, 0);
+        d.cubicTo(-74, -6, -78, -34, -60, -54);
+        d.cubicTo(-40, -78, -8, -90, 24, -87);
+        d.cubicTo(64, -83, 94, -54, 95, -26);
+        d.cubicTo(96, -10, 90, 0, 78, 0);
+        d.closeSubpath();
+        return d.toFillPolygon(QTransform::fromScale(4, 4)) * QTransform::fromScale(.25, .25);
+    }();
+    return poly;
+}
+QPointF ontoNest(QPointF p)
+{
+    const QPointF v = p - kNest;
+    const QPolygonF& d = nestDome();
+    double best = 1e9;
+    for (qsizetype i = 0; i + 1 < d.size(); ++i) { // kNest'ten v yönüne çıkan ışının kubbeyi kestiği yer
+        const QPointF a = d[i] - kNest, e = d[i + 1] - d[i];
+        const double det = v.x() * e.y() - v.y() * e.x();
+        if (std::abs(det) < 1e-9)
+            continue;
+        const double t = (a.x() * e.y() - a.y() * e.x()) / det, u = (a.x() * v.y() - a.y() * v.x()) / det;
+        if (t > 0 && u >= 0 && u <= 1)
+            best = std::min(best, t);
+    }
+    return best < 1e9 ? kNest + v * best : p;
+}
+QPainterPath nestTail(double grow, double inset) // sağrısından öne dolanır
+{
+    const QPointF a(86, -22), b(56, -7), c(4, -13), d(-34, -17);
+    QPolygonF up, down;
+    for (int i = 0; i <= 24; ++i) {
+        const double u = i / 24.0 * grow, v = 1 - u;
+        const QPointF at = a * (v * v * v) + b * (3 * v * v * u) + c * (3 * v * u * u) + d * (u * u * u);
+        const QPointF t = (b - a) * (v * v) + (c - b) * (2 * v * u) + (d - c) * (u * u);
+        const double l = std::max(1e-6, std::hypot(t.x(), t.y()));
+        const double w = std::max(0.0, (6 + 8.5 * soft(u * 3.4)) * std::pow(1 - i / 24.0, .55) - inset);
+        const QPointF n = QPointF(-t.y(), t.x()) / l * w;
+        up << at + n;
+        down << at - n;
+    }
+    QPainterPath p;
+    p.addPolygon(up);
+    for (qsizetype i = down.size(); i-- > 0;)
+        p.lineTo(down[i]);
+    p.closeSubpath();
+    return p;
+}
+} // namespace
 
 QPointF Animal::headPoint(const Robot& r) const
 {
@@ -323,7 +478,7 @@ QRectF Animal::hitBox(const Robot& r) const
 {
     if (r.beast.climb > .5)
         return {-80, -300, 160, 340};
-    const double top = mixd(mixd(-186, -170, r.beast.low), -100, r.beast.rest);
+    const double top = mixd(mixd(mixd(-186, -170, r.beast.low), -100, r.beast.rest), -262, r.beast.stand);
     return {-168, top, 336, 4 - top};
 }
 
@@ -455,8 +610,8 @@ void Animal::paintHeadAt(QPainter& p, const Robot& r, const Look& v, const Pose&
     if (v.santa > .01 && r.hat < .01) {
         p.translate(s.crown);
         p.rotate(12);
-        p.scale(-.44, .44);
-        p.translate(0, 106);
+        p.scale(-.52, .52);
+        p.translate(3, 113);
         paintSanta(p, v);
     }
     p.restore();
@@ -473,8 +628,8 @@ void Animal::paintFigure(QPainter& p, const Robot& r, const Look& v) const
     const QTransform dev = p.deviceTransform();
     const double res = clampd(std::hypot(dev.m11(), dev.m12()), .1, 8);
     QRectF area(-188, v.santa > .01 ? -262 : -216, 376, 0);
-    area.setBottom(12);
-    if (r.beast.climb > .001 || r.air > .01)
+    area.setBottom(70);
+    if (r.beast.climb > .001 || r.air > .01 || r.beast.spin != 0 || r.beast.stand > .01 || r.beast.bend > .01)
         area = box().adjusted(-6, -10, 6, 10);
     const QRect px = dev.mapRect(area).toAlignedRect();
     const QSize size = px.size().expandedTo({1, 1});
@@ -485,10 +640,29 @@ void Animal::paintFigure(QPainter& p, const Robot& r, const Look& v) const
         g.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
         g.setTransform(where * dev * QTransform::fromTranslate(-px.x(), -px.y()));
         const QBrush fur = vgrad(-170, 0, s.dark, s.darkLo);
+        const double nest = q.curled;
         for (int i : {0, 2, 3, 1}) {
+            if (nest > .5 && i != 1) // altına toplanır; yalnızca çenesinin altındaki pati görünür
+                continue;
+            g.save();
+            if (nest > 0 && i == 1) {
+                g.translate(QPointF(28, 0) * nest);
+            } else if (nest > 0) {
+                g.translate(kNest * nest * 2);
+                g.scale(1 - nest * 2, 1 - nest * 2);
+            }
             g.fillPath(closed(q.leg(i, s.legs[i].outline)), fur);
             for (const Points& c : s.legs[i].claws)
                 g.fillPath(closed(q.leg(i, c)), s.claw);
+            g.restore();
+        }
+        if (q.bend > .4) { // top olunca karnı ve patileri ortada toplanır
+            const double rad = 41 / q.bend;
+            g.setPen(Qt::NoPen);
+            g.setBrush(s.darkLo);
+            g.setOpacity(soft((q.bend - .4) / .4));
+            g.drawEllipse(QPointF(4, -72 + rad), rad * .98, rad * .98);
+            g.setOpacity(1);
         }
         const QBrush coat = vgrad(-180, -85, s.light, s.lightLo);
         const auto shade = [&] { // başın gövdeye düşen gölgesi
@@ -500,7 +674,52 @@ void Animal::paintFigure(QPainter& p, const Robot& r, const Look& v) const
                 g.strokePath(head, roundPen(QColor(8, 14, 34, 17), w));
             g.restore();
         };
-        if (q.looksBack()) {
+        if (nest > .001) {
+            Points body = q.map(s.bodyUp, s.bodyLow, q.low), mantle = q.map(s.mantleUp, s.mantleLow, q.low);
+            const double rise = 1 + .022 * std::sin(v.t * 1.5) * nest; // soluğu
+            const auto fold = [&](QPointF c, QPointF to) {
+                c = mixp(c, to, nest);
+                return QPointF(c.x(), c.y() * rise);
+            };
+            for (QPointF& c : mantle)
+                c = fold(c, ontoNest(c));
+            for (QPointF& c : body)
+                c = fold(c, ontoNest(c));
+            const QPainterPath back = closed(body);
+            g.fillPath(back, fur);
+            g.setOpacity(1 - soft((nest - .35) / .4));
+            g.fillPath(closed(mantle), coat);
+            g.setOpacity(soft((nest - .25) / .4));
+            QPainterPath top; // sırtını örten beyaz: alt kenarı ensesinden kuyruğuna uzanan bir yay
+            top.moveTo(-90, -120);
+            top.lineTo(-90, -40);
+            top.cubicTo(-56, -36, -34, -44, -8, -50);
+            top.cubicTo(30, -58, 66, -46, 84, -16);
+            top.lineTo(130, -10);
+            top.lineTo(130, -120);
+            top.closeSubpath();
+            g.fillPath(back.intersected(top), coat);
+            g.setOpacity(1);
+            shade();
+            const double grow = soft((nest - .3) / .7);
+            if (grow > .02) {
+                g.save();
+                g.setCompositionMode(QPainter::CompositionMode_SourceAtop); // kuyruğun gövdeye gölgesi
+                g.setClipRect(QRectF(-90, -60, 146, 70));
+                g.translate(-1, -4);
+                for (double w : {12.0, 8.0, 4.0})
+                    g.strokePath(nestTail(grow, 0), roundPen(QColor(8, 14, 34, 26), w));
+                g.restore();
+                g.fillPath(nestTail(grow, 0), fur);
+                g.save();
+                g.translate(1, -4);
+                g.fillPath(nestTail(grow * .97, 6.2), coat);
+                g.restore();
+            }
+            g.setPen(QPen(coat, 19 * (1 - nest) + 15 * nest, Qt::SolidLine, Qt::RoundCap));
+            g.drawLine(q.head().map(QPointF(-6, -19)), mixp(q.curl(q.at(mixp(s.up.at, s.low.at, q.low) + QPointF(14, -20))), {-46, -56}, nest));
+            g.setPen(Qt::NoPen);
+        } else if (q.looksBack()) {
             g.fillPath(closed(q.map(s.backBody)), fur);
             g.fillPath(closed(q.map(s.backBand)), coat);
             g.fillPath(closed(q.map(s.backMantle)), coat);
@@ -510,7 +729,7 @@ void Animal::paintFigure(QPainter& p, const Robot& r, const Look& v) const
             shade();
             g.fillPath(closed(q.map(s.mantleUp, s.mantleLow, q.low)), coat);
             // Baş eğilince ensesinde boşluk kalmasın
-            const QPointF nape = q.at(mixp(s.up.at, s.low.at, q.low) + QPointF(14, -20));
+            const QPointF nape = q.curl(q.at(mixp(s.up.at, s.low.at, q.low) + QPointF(14, -20)));
             g.setPen(QPen(coat, 19, Qt::SolidLine, Qt::RoundCap));
             g.drawLine(q.head().map(QPointF(-6, -19)), nape);
         }

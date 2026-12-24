@@ -1610,6 +1610,10 @@ bool Playground::start(Kind k)
     case Kind::Beach: m_act = std::make_unique<Beach>(this); break;
     case Kind::Broom: m_act = std::make_unique<Broom>(this); break;
     case Kind::Burrow: m_act = makeBurrow(this); break;
+    case Kind::Roll:
+    case Kind::Dance:
+    case Kind::Slide:
+    case Kind::BigBall: m_act = makeRomp(this, k); break;
     default: m_act = makeSnowActivity(this, k); break;
     }
     if (!m_act || !m_act->begin()) {
@@ -1663,6 +1667,10 @@ QString Playground::label(Kind k)
     case Kind::Beach: return QStringLiteral("Deniz keyfi 🏖️");
     case Kind::Broom: return QStringLiteral("Süpürgeyle uç 🧹");
     case Kind::Burrow: return QStringLiteral("Tünel kaz 🕳️");
+    case Kind::Roll: return QStringLiteral("Top olup yuvarlan 🌀");
+    case Kind::Dance: return QStringLiteral("Dans et 💃");
+    case Kind::Slide: return QStringLiteral("Karnının üstünde kay ⛸️");
+    case Kind::BigBall: return QStringLiteral("Kartopu yuvarla ⚪");
     case Kind::Sweep: return QStringLiteral("Kar süpür 🧹");
     case Kind::Snowball: return QStringLiteral("Kar topu ❄️");
     case Kind::Snowman: return QStringLiteral("Kardan adam ⛄");

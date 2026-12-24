@@ -15,8 +15,13 @@ class BedWindow : public QWidget {
 public:
     explicit BedWindow(const Robot* robot);
 
-    // floor: yatağın zemindeki orta noktası; head: +1 yastık sağda (sağ köşe), -1 solda
-    void open(QPointF floor, int head, double S);
+    // Karyola; hayvanların yatağı ise bir ağacın dibi: ekrandaki yılbaşı ağacının ya da kendi çamının
+    enum class Place { Bed, UnderTree, OwnPine };
+    // floor: yatağın zemindeki orta noktası; head: +1 yastık sağda (sağ köşe), -1 solda. Açıkken yeniden
+    // çağrılırsa uykuyu bölmeden taşınır.
+    void open(QPointF floor, int head, double S, Place place = Place::Bed);
+    bool den() const { return m_place != Place::Bed; }
+    double floorX() const { return m_floor.x(); }
     void fold();                    // katlanıp kaybolur
     void setLying(bool on);         // yatar ve yorganı çeker / yorganı atıp kalkar
     void setRobotInside(bool on) { m_robotIn = on; }
@@ -49,6 +54,9 @@ private:
     QPointF toWidget(QPointF bed) const; // yatak birimi -> pencere pikseli
     QPointF toBed(QPointF widget) const; // pencere pikseli -> yatak birimi
     double originX() const;              // yatağın zemin ortasının pencere içindeki x'i, birim
+    void paintDen(QPainter& p, double k) const;
+    void paintBed(QPainter& p, double k) const;
+    QPointF aloft() const; // rüya bulutu ve z'ler alçakta yatanın başına yakın durur
     void startDream();
     void paintDream(QPainter& p);
 
@@ -56,6 +64,7 @@ private:
     QPointF m_floor;
     int m_head = 1;
     double m_S = .62;
+    Place m_place = Place::Bed;
     bool m_open = false, m_lyingT = false, m_robotIn = false;
     double m_bedK = 0, m_lie = 0, m_blanket = 0, m_zT = 0, m_time = 0;
     std::vector<Z> m_zs;

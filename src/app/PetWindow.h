@@ -10,6 +10,7 @@
 #include <QVector>
 #include <QWidget>
 #include <memory>
+#include <functional>
 #include <optional>
 
 class BedWindow;
@@ -93,6 +94,9 @@ public:
     void stopChase() { endChase(ChaseEnd::Escaped, false); }
     // Ekranın en yakın alt köşesinde yatak açar, oraya yürüyüp yatar. wakeUp yorganı atıp kalkar.
     void goToBed();
+    // Hayvanlar bir ağacın dibinde uyur. find: o ekrandaki ağacın x'i; yoksa kendi çamının altında yatar.
+    void setDen(std::function<std::optional<double>(const QRect& area)> find) { m_den = std::move(find); }
+    void moveBed(); // karakter ya da ağaç değişti: uykusunu bölmeden doğru yere geçer
     void wakeUp();
     void place(QPointF feet, QPointF velocity); // verilen noktadan havaya bırakır
     QString describeWorld() const;              // test/hata ayıklama için platform listesi
@@ -150,6 +154,7 @@ private:
     void endChase(ChaseEnd how, bool announce = true);
     QPointF handPoint() const;
     void updateBed();
+    void openBed();
     void cancelBed();
     bool bedLocked() const { return m_bed == Bed::Lying || m_bed == Bed::Rising; }
     bool locked() const { return bedLocked() || m_puppet; }
@@ -201,6 +206,7 @@ private:
     std::unique_ptr<BedWindow> m_bedWin;
     Bed m_bed = Bed::None;
     bool m_bedAirborne = false;
+    std::function<std::optional<double>(const QRect&)> m_den;
 
     PetSense m_petSense;
     bool m_puppet = false, m_calmFrame = false;

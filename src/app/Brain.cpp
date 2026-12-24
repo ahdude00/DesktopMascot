@@ -141,6 +141,11 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     m_newYear = s.value(QStringLiteral("newyear/on"), true).toBool();
     m_snowWanted = s.value(QStringLiteral("newyear/snow"), true).toBool();
     m_play.setSnow(&m_snow);
+    m_weather = std::clamp(s.value(QStringLiteral("newyear/weather"), -1).toInt(), -1, 3);
+    if (m_weather >= 0)
+        m_snow.setWeather(Snow::Weather(m_weather));
+    m_snow.onWeather = [this](Snow::Weather w) { onWeather(w); };
+    m_pet->setDen([this](const QRect& area) { return m_newYear && area == m_tree.area() ? std::optional<double>(m_tree.feetX()) : std::nullopt; });
     m_decor = s.value(QStringLiteral("newyear/decor"), true).toBool();
     m_santaFlies = s.value(QStringLiteral("newyear/santa"), true).toBool();
     m_festive.onOpenedByUser = [this](const QString& line) {
@@ -416,12 +421,13 @@ void Brain::tick()
     updateBreak(real);
     updateCoffee(dt);
     updateNewYear(dt);
-    if (QVector<QRect> icons; m_icons.changed(&icons)) {
-        QVector<QRectF> at;
-        for (const QRect& r : std::as_const(icons))
-            at.append(PetWindow::nativeToLogical(r));
+    if (QVector<DesktopIcons::Icon> icons; m_icons.changed(&icons)) {
+        QVector<Snow::Icon> at;
+        for (const DesktopIcons::Icon& i : std::as_const(icons))
+            at.append({PetWindow::nativeToLogical(i.at), i.top});
         m_snow.setIcons(at);
     }
+    leaveTracks();
     m_snow.tick(real, m_pet->windows());
 
     if (m_edgePeek && m_pet->isIdle()) {
@@ -523,10 +529,17 @@ void Brain::autoAct()
     case Mind::Act::Look:
         if (m_working)
             m_lookUpT = rnd(1.5, 3); // işten başını kaldırıp sana bakar
-        else
+        else if (character().animal() && rnd01() < .55) { // dikilip etrafı kolaçan eder
+            m_pet->robot().beast.standT = rnd(2.6, 4.6);
+            m_pet->glance(QPointF(rnd01() < .5 ? -1 : 1, 0), rnd(1.2, 2));
+        } else
             m_pet->glance(QPointF(rnd(-1, 1), rnd(-.6, .3)), rnd(1.5, 3));
         break;
     case Mind::Act::Stretch:
+        if (character().animal() && rnd01() < .6) {
+            shakeOff();
+            break;
+        }
         m_pet->robot().antennaKick(rnd01() < .5 ? -2.5 : 2.5);
         m_pet->robot().squashImpulse(-2);
         break;
@@ -601,6 +614,57 @@ void Brain::autoAct()
         m_selfStart = false;
         break;
     }
+}
+
+// ---------------------------------------------------------------- karda
+
+void Brain::shakeOff()
+{
+    m_pet->robot().beast.shakeT = .8;
+    if (m_snow.on())
+        for (int i = 0; i < 4; ++i)
+            m_snow.burst(m_pet->feet() + QPointF(rnd(-80, 80), rnd(-120, -70)) * m_pet->scale(), 0, 5, {rnd(-110, 110), -100}, 120);
+}
+
+// Yürüdüğü karda ayak izi bırakır; izler zamanla dolar
+void Brain::leaveTracks()
+{
+    if (!m_snow.on() || !m_pet->walking() || m_pet->puppet() || m_pet->mode() != PetWindow::Mode::Ground || !m_pet->isVisible())
+        return;
+    const bool animal = character().animal();
+    const double S = m_pet->scale(), x = m_pet->feet().x();
+    if (std::abs(x - m_stepX) < m_stepGap)
+        return;
+    const int dir = x > m_stepX ? 1 : -1;
+    m_stepX = x;
+    m_stepGap = (animal ? rnd(30, 44) : rnd(32, 42)) * S;
+    m_snow.tread(x - dir * (animal ? 52 : 16) * S, m_pet->feet().y(), (animal ? 9 : 13) * S);
+}
+
+void Brain::onWeather(Snow::Weather w)
+{
+    if (!settled() || quiet() || m_sleeping || m_working || m_play.active() || !m_alerts.isEmpty() || m_mind.user() == Mind::User::Focused)
+        return;
+    const bool animal = character().animal();
+    if (animal && w == Snow::Weather::Storm)
+        m_pet->robot().beast.standT = 3.5; // dikilip bakar
+    switch (w) {
+    case Snow::Weather::Clear: say(pick({QStringLiteral("Hava açtı 🌤️"), QStringLiteral("Kar durdu, manzaraya bak 🌤️")}), 2200); break;
+    case Snow::Weather::Soft: say(pick({QStringLiteral("Kar başladı ❄️"), QStringLiteral("Lapa lapa yağıyor ❄️")}), 2200); break;
+    case Snow::Weather::Fairy: say(pick({QStringLiteral("Şu kristallere bak ✨"), QStringLiteral("Her tanesi ayrı güzel ✨")}), 2200); break;
+    case Snow::Weather::Storm:
+        say(animal ? pick({QStringLiteral("Tipi mi? Kürküm kalın, gelsin 😤"), QStringLiteral("Rüzgâr çıktı! 🌬️")})
+                   : pick({QStringLiteral("Tipi geliyor, tutun! 🌬️"), QStringLiteral("Brrr, rüzgâra bak! 🥶")}),
+            2400);
+        break;
+    }
+}
+
+void Brain::setWeather(int w)
+{
+    m_weather = w;
+    QSettings().setValue(QStringLiteral("newyear/weather"), w);
+    m_snow.setWeather(w < 0 ? std::nullopt : std::optional<Snow::Weather>(Snow::Weather(w)));
 }
 
 // ---------------------------------------------------------------- pencere sallama
@@ -753,8 +817,10 @@ void Brain::setCharacter(const Character& c)
     m_pet->setCharacter(c);
     QSettings().setValue(QStringLiteral("character"), c.id());
     touched();
-    if (m_pet->bedState() != PetWindow::Bed::None)
-        return; // uykusu bölünmesin, yatakta sessizce değişir
+    if (m_pet->bedState() != PetWindow::Bed::None) {
+        m_pet->moveBed(); // uykusu bölünmesin, kendi yatağında sessizce değişir
+        return;
+    }
     m_pet->robot().squashImpulse(6);
     sfx(Sound::Fx::Pop);
     if (m_alerts.isEmpty()) {
@@ -778,6 +844,7 @@ void Brain::setNewYear(bool on)
         m_tree.sparkle(3);
         m_pet->raise();
     }
+    m_pet->moveBed();
 }
 
 void Brain::setTreeSide(int side)
@@ -785,6 +852,7 @@ void Brain::setTreeSide(int side)
     m_tree.setCorner(side);
     m_tree.place(m_pet->scale());
     m_tree.sparkle(2);
+    m_pet->moveBed();
     QSettings().setValue(QStringLiteral("newyear/side"), m_tree.side());
 }
 
@@ -1667,8 +1735,11 @@ void Brain::openPlayRing()
                       });
                   }},
                  {QStringLiteral("🔤"), QStringLiteral("Wordle"), [this] { openWordleRing(); }, true}};
-    if (character().plays(Playground::Kind::Burrow))
+    if (character().plays(Playground::Kind::Burrow)) {
+        items.prepend(game(QStringLiteral("💃"), QStringLiteral("Dans"), Playground::Kind::Dance));
+        items.prepend(game(QStringLiteral("🌀"), QStringLiteral("Top ol"), Playground::Kind::Roll));
         items.prepend(game(QStringLiteral("🕳️"), QStringLiteral("Tünel"), Playground::Kind::Burrow));
+    }
     if (m_snow.on())
         items.prepend({QStringLiteral("❄️"), QStringLiteral("Kar"), [this] { openSnowRing(); }, true});
     m_ring.open(items);
@@ -1687,10 +1758,12 @@ void Brain::openSnowRing()
     offer(QStringLiteral("🧹"), QStringLiteral("Süpür"), Playground::Kind::Sweep);
     offer(QStringLiteral("⚪"), QStringLiteral("Kar topu"), Playground::Kind::Snowball);
     offer(QStringLiteral("⛄"), QStringLiteral("Kardan adam"), Playground::Kind::Snowman);
-    offer(QStringLiteral("🕳️"), QStringLiteral("Tünel"), Playground::Kind::Burrow);
+    offer(QStringLiteral("⛸️"), QStringLiteral("Kay"), Playground::Kind::Slide);
+    offer(QStringLiteral("⚪"), QStringLiteral("Dev top"), Playground::Kind::BigBall);
+    offer(QStringLiteral("🌀"), QStringLiteral("Top ol"), Playground::Kind::Roll);
     offer(QStringLiteral("🛷"), QStringLiteral("Kızak"), Playground::Kind::Sled);
     if (character().animal())
-        offer(QStringLiteral("❄️"), QStringLiteral("Yuvarlan"), Playground::Kind::Angel);
+        offer(QStringLiteral("❄️"), QStringLiteral("Sırtüstü"), Playground::Kind::Angel);
     else
         offer(QStringLiteral("👼"), QStringLiteral("Kar meleği"), Playground::Kind::Angel);
     m_ring.open(items);
