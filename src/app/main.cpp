@@ -629,9 +629,8 @@ int main(int argc, char* argv[])
     }
     sound->addSeparator();
     // Bütün sesleri sırayla çalar; sonunda iki saniye mırlar.
-    sound->addAction(QStringLiteral("Bütün sesleri dinle"), &app, [] {
-        if (!Sound::enabled())
-            Sound::setEnabled(true);
+    sound->addAction(QStringLiteral("Bütün sesleri dinle"), &app, [soundOn] {
+        soundOn->setChecked(true); // kapalıysa açar; menüdeki işaret de güncellenir
         int at = 0;
         for (int i = 0; i < int(Sound::Fx::Count); ++i) {
             QTimer::singleShot(at, [i] { Sound::play(Sound::Fx(i)); });

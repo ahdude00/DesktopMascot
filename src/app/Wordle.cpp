@@ -48,7 +48,7 @@ QString rawList(int length)
             "sendika seramik derslik emlakçı madenci meraklı sertlik tarihçe maskeli kitapçı bilardo trilyon "
             "karides domates mineral kristal nakliye realist melodik kalpsiz palmiye kalibre realizm manikür "
             "kartopu pelikan nilüfer begonya yasemin ıhlamur senaryo daktilo telgraf klarnet kemancı fasulye "
-            "istakoz kasiyer");
+            "ıstakoz kasiyer");
     case 8:
         return QStringLiteral(
             "endüstri kamyonet milyoner kalsiyum sendikal sinemacı reklamcı mezarlık kimyager terminal tarihsel "

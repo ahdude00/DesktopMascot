@@ -33,7 +33,7 @@ add_executable(Gardi WIN32
 target_link_libraries(Gardi PRIVATE Qt6::Widgets Qt6::Network Qt6::Multimedia user32 shell32 dwmapi)
 
 # gardi-notify: Claude Code hook'larının çağırdığı, Qt'siz küçük istemci
-add_executable(gardi-notify src/notify/main.cpp)
+add_executable(gardi-notify src/notify/main.cpp src/notify/Payload.h)
 
 # Qt DLL'lerini exe'nin yanına kopyala
 find_program(WINDEPLOYQT windeployqt HINTS "${Qt6_DIR}/../../../bin")

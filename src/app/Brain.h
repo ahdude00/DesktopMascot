@@ -61,6 +61,7 @@ private:
     void restoreBubble();
     void pauseAuto(double sec);
     void autoAct();
+    void tellJoke();
 
     void addAlert(const ClaudeEvent& e, bool allowSoft);
     void removeAlerts(const QString& sessionId, bool onlyWaiting);
@@ -112,6 +113,7 @@ private:
     QList<qint64> m_clicks;
     bool m_edgePeek = false; // kenara yürüyor, varınca aşağı bakacak
     qint64 m_lastAutoChase = -10000000;
+    qint64 m_welcomeUntil = 0;   // "sen yokken…" balonu okunana kadar uyarılar kendiliğinden kapanmaz
     qint64 m_bedLingerUntil = 0; // uyandıktan sonra yatakta biraz daha gerinir
 
     bool m_talkPending = false;  // balon açıldı; başka bir ses çalmazsa bip bop der
@@ -124,6 +126,7 @@ private:
     qint64 m_lastInteract = 0;    // en son ne zaman Gardi'yle ilgilendin
     qint64 m_playReadyAt = 0;     // iki oyun arasında biraz ara
     Playground::Kind m_lastPlay = Playground::Kind::None, m_pendingPlay = Playground::Kind::None;
+    bool m_pendingChase = false;  // oyun toplanınca imleci kovalayacak
     double m_snoreT = 3;
     int m_sleepSounds = 0; // bu uykuda kalan horlama/rüya sesi hakkı; bütün gün horlamasın
 };

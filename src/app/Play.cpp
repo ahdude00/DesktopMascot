@@ -317,11 +317,14 @@ private:
             if (m_bv.y() > 160) {
                 m_bv.ry() = -m_bv.y() * .55;
                 m_bv.rx() *= .92;
-                m_landed = true;
+                m_landed = m_landed || !onBar; // yalnızca çime düşme; üst direkten sekme sayılmaz
             } else {
                 m_bv.ry() = 0;
             }
             m_bv.rx() *= std::exp(-dt * 1.1);
+            // Üst direğin üstünde duracak gibiyse sahaya doğru yuvarlanır: Gardi oraya yetişemez
+            if (onBar && m_bv.y() == 0 && std::abs(m_bv.x()) < 60)
+                m_bv.rx() = -m_side * rnd(200, 260);
         }
         // Ağlar: kaleye giren top yavaşlar, gol sayılır
         if (inGoalX && m_ball.y() > bar()) {
@@ -481,7 +484,8 @@ private:
                 m_header = rnd01() < .25;
                 if (m_juggles % 5 == 0)
                     say(QStringLiteral("%1!").arg(m_juggles), 900);
-            } else if (m_landed && m_ball.y() >= m_G - m_R - 1) {
+            } else if (m_landed || (m_bv.y() == 0 && m_ball.y() >= m_G - m_R - 1)) {
+                // Konuma bakmak yetmez: ilk yarım adımda yere değen top ikincide yeniden havalanmış olur
                 m_st = St::Play;
                 if (m_juggles >= 10) {
                     feel(Mood::Laugh, 2);

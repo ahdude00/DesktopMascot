@@ -20,6 +20,9 @@ namespace {
 const double kLevelsNormal[4] = {0, 120, 300, 600};
 const double kLevelsFast[4] = {0, 4, 8, 12};
 
+// Bu kadar saniyedir girdi yoksa terminal önde olsa bile ona bakmıyorsun sayılır.
+constexpr double kWatchingIdle = 15;
+
 QString kindText(ClaudeEvent::Kind k)
 {
     switch (k) {
@@ -116,6 +119,13 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
         m_playReadyAt = m_clock.elapsed() + (m_fast ? 10000 : 60000);
         pauseAuto(5);
         const Playground::Kind next = std::exchange(m_pendingPlay, Playground::Kind::None);
+        if (std::exchange(m_pendingChase, false)) {
+            QTimer::singleShot(400, this, [this] {
+                if (!m_play.active() && m_alerts.isEmpty() && !m_sleeping && !m_busy && m_base != Mood::Asleep)
+                    chase();
+            });
+            return;
+        }
         if (next != Playground::Kind::None)
             QTimer::singleShot(400, this, [this, next] { startPlay(next); });
     });
@@ -174,6 +184,8 @@ void Brain::setTemp(Mood m, double sec)
 
 void Brain::say(const QString& text, int ms)
 {
+    if (m_busy)
+        return; // tam ekran uygulama ya da sunum: balon da görünmez
     m_bubble->say(text);
     m_talkPending = true;
     if (ms > 0)
@@ -184,7 +196,7 @@ void Brain::say(const QString& text, int ms)
 
 void Brain::restoreBubble()
 {
-    if (!m_alerts.isEmpty() && m_level > 0)
+    if (!m_busy && !m_alerts.isEmpty() && m_level > 0)
         m_bubble->say(alertText());
     else
         m_bubble->hideBubble();
@@ -202,6 +214,11 @@ void Brain::walk() { touched(); m_play.stop(); if (grumbleInBed()) return; pause
 void Brain::joke()
 {
     touched();
+    tellJoke();
+}
+
+void Brain::tellJoke()
+{
     setTemp(Mood::Wink, 3);
     say(pick(kJokes), 3200);
     m_pet->jump(.4);
@@ -443,7 +460,7 @@ void Brain::autoAct()
         m_pet->robot().wave(1.4);
         sfx(Sound::Fx::Hi);
     } else if (r < .87) {
-        joke();
+        tellJoke(); // kendi şakası, onunla ilgilendiğin anlamına gelmez
     } else if (r < .95) {
         setTemp(Mood::Curious, 2.4);
     } else {
@@ -477,12 +494,9 @@ void Brain::chase()
     if (grumbleInBed())
         return;
     if (m_play.active()) {
-        m_play.stop(); // oyunu toplayıp sonra kovalar
         m_pendingPlay = Playground::Kind::None;
-        QTimer::singleShot(1500, this, [this] {
-            if (!m_play.active() && m_alerts.isEmpty())
-                chase();
-        });
+        m_pendingChase = true; // oyunu toplayıp sonra kovalar
+        m_play.stop();
         return;
     }
     m_sleeping = false;
@@ -609,6 +623,7 @@ void Brain::addAlert(const ClaudeEvent& e, bool allowSoft)
     m_pet->stopChase(); // bildirim oyundan önemli
     m_play.stop();
     m_pendingPlay = Playground::Kind::None;
+    m_pendingChase = false;
     for (Alert& a : m_alerts) {
         if (a.sessionId != e.sessionId)
             continue;
@@ -626,7 +641,7 @@ void Brain::addAlert(const ClaudeEvent& e, bool allowSoft)
     }
 
     const quintptr hwnd = m_sessionWindows.value(e.sessionId, 0);
-    if (allowSoft && hwnd && WinSys::foregroundWindow() == hwnd && m_idle < 15) {
+    if (allowSoft && hwnd && WinSys::foregroundWindow() == hwnd && m_idle < kWatchingIdle) {
         softNotice(e.kind); // zaten terminale bakıyorsun
         return;
     }
@@ -674,7 +689,8 @@ void Brain::updateAlerts(double dt)
         return;
     }
 
-    // Claude'un terminaline geçtiysen uyarı kendiliğinden kapanır.
+    // Claude'un terminaline geçtiysen uyarı kendiliğinden kapanır; terminal önde ama sen yoksan bekler.
+    const bool watching = m_idle < kWatchingIdle && m_clock.elapsed() >= m_welcomeUntil;
     const quintptr fg = WinSys::foregroundWindow();
     const int prev = m_level;
     for (int i = m_alerts.size() - 1; i >= 0; --i) {
@@ -682,7 +698,7 @@ void Brain::updateAlerts(double dt)
         a.shownFor += dt;
         if (!m_away)
             a.age += dt;
-        if (a.hwnd && a.hwnd == fg && a.shownFor > .4)
+        if (watching && a.hwnd && a.hwnd == fg && a.shownFor > .4)
             m_alerts.removeAt(i);
     }
     if (m_alerts.isEmpty()) {
@@ -964,6 +980,7 @@ void Brain::play(Playground::Kind k)
         if (m_play.kind() == k)
             return;
         m_pendingPlay = k; // önce şimdikini toplar
+        m_pendingChase = false;
         m_play.stop();
         return;
     }
@@ -989,6 +1006,7 @@ void Brain::onPlayPoked()
 {
     touched();
     m_pendingPlay = Playground::Kind::None;
+    m_pendingChase = false;
     m_play.stop();
     setTemp(Mood::Happy, 1.6);
     say(pick({QStringLiteral("Geldim geldim! 😊"), QStringLiteral("Hı? Beni mi çağırdın?"), QStringLiteral("Tamam, oyun bitti 😄")}), 1800);
@@ -998,5 +1016,6 @@ void Brain::onUserBack()
 {
     if (m_alerts.isEmpty())
         return;
+    m_welcomeUntil = m_clock.elapsed() + 3400;
     say(QStringLiteral("Sen yokken Claude seni bekledi (%1)").arg(m_alerts.size()), 3500);
 }

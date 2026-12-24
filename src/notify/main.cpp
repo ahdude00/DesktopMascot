@@ -2,15 +2,20 @@
 //
 //   gardi-notify.exe <stop|notify|question|prompt|resume>
 //
-// Hook'un stdin'den verdiği JSON'u okur ve \\.\pipe\gardi-<kullanıcı> borusuna tek satır olarak yazar.
+// Hook'un stdin'den verdiği JSON'u okur, gereken alanlarını \\.\pipe\gardi-<kullanıcı> borusuna tek satır olarak yazar.
 // Gardi çalışmıyorsa sessizce çıkar. Claude'u asla bekletmez ve hiçbir şey yazdırmaz,
 // çünkü bazı hook'larda stdout Claude'un bağlamına eklenir.
+
+#include "Payload.h"
 
 #include <windows.h>
 
 #include <string>
 
 namespace {
+
+constexpr size_t kMaxInput = 64u << 20;
+constexpr DWORD kWriteTimeoutMs = 500;
 
 std::string readStdin()
 {
@@ -22,19 +27,10 @@ std::string readStdin()
     DWORD n = 0;
     while (ReadFile(in, buf, sizeof buf, &n, nullptr) && n > 0) {
         data.append(buf, n);
-        if (data.size() > (1u << 20))
+        if (data.size() > kMaxInput)
             break;
     }
     return data;
-}
-
-std::string trim(const std::string& s)
-{
-    const auto b = s.find_first_not_of(" \t\r\n");
-    if (b == std::string::npos)
-        return {};
-    const auto e = s.find_last_not_of(" \t\r\n");
-    return s.substr(b, e - b + 1);
 }
 
 std::string eventName(int argc, wchar_t** argv)
@@ -49,6 +45,22 @@ std::string eventName(int argc, wchar_t** argv)
     return ev.empty() ? "notify" : ev;
 }
 
+// Gardi boruyu okumuyorsa (ör. donduysa) kısa bir süre sonra vazgeçer.
+void writeWithTimeout(HANDLE h, const std::string& line)
+{
+    OVERLAPPED ov{};
+    ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!ov.hEvent)
+        return;
+    if (!WriteFile(h, line.data(), DWORD(line.size()), nullptr, &ov) && GetLastError() == ERROR_IO_PENDING
+        && WaitForSingleObject(ov.hEvent, kWriteTimeoutMs) != WAIT_OBJECT_0) {
+        CancelIo(h);
+        DWORD n = 0;
+        GetOverlappedResult(h, &ov, &n, TRUE); // iptal tamamlanana kadar line ve ov yaşamalı
+    }
+    CloseHandle(ov.hEvent);
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv)
@@ -57,14 +69,7 @@ int wmain(int argc, wchar_t** argv)
     std::string payload = readStdin();
     if (payload.compare(0, 3, "\xEF\xBB\xBF") == 0) // UTF-8 BOM (ör. PowerShell'den gelen girdi)
         payload.erase(0, 3);
-    payload = trim(payload);
-    // Tek satır olmalı: JSON içindeki satır sonları zaten kaçışlıdır, ham olanlar boşluk olur.
-    for (char& c : payload) {
-        if (c == '\n' || c == '\r')
-            c = ' ';
-    }
-    if (payload.empty() || (payload.front() != '{'))
-        payload = "null";
+    payload = Payload::compact(payload);
 
     wchar_t user[256] = L"";
     GetEnvironmentVariableW(L"USERNAME", user, 256);
@@ -72,12 +77,11 @@ int wmain(int argc, wchar_t** argv)
 
     if (!WaitNamedPipeW(pipe.c_str(), 300))
         return 0; // Gardi çalışmıyor
-    HANDLE h = CreateFileW(pipe.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    HANDLE h = CreateFileW(pipe.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
     if (h == INVALID_HANDLE_VALUE)
         return 0;
     const std::string line = "{\"event\":\"" + ev + "\",\"payload\":" + payload + "}\n";
-    DWORD written = 0;
-    WriteFile(h, line.data(), DWORD(line.size()), &written, nullptr);
+    writeWithTimeout(h, line);
     CloseHandle(h);
     return 0;
 }

@@ -634,8 +634,11 @@ void PetWindow::step(double dt)
     const double leanT = m_mode == Mode::Drag ? clampd(-m_dvx * .012, -22, 22)
                                                : m_walkDir * (holding() ? 11 : chasing() || m_speedK > 1.2 ? 7 : 4) + m_extraLean;
     r.lean += (leanT - r.lean) * (1 - std::exp(-dt * 10));
-    if (m_mode == Mode::Drag)
+    if (m_mode == Mode::Drag) {
+        // İmleç durunca fırlatma hızı söner; bekletip bırakınca olduğu yerden düşer.
         m_dvx *= std::exp(-dt * 6);
+        m_dvy *= std::exp(-dt * 6);
+    }
 
     const QPoint cursor = QCursor::pos();
     if (cursor != m_lastCursor) {
@@ -1013,10 +1016,10 @@ void PetWindow::mouseReleaseEvent(QMouseEvent* e)
                 if (const std::optional<QRect> r = WinSys::windowRect(m_support.hwnd))
                     m_supportRect = nativeToLogical(*r);
             }
-            emit poked();
         } else {
-            m_mode = Mode::Air;
+            m_mode = Mode::Air; // zıplarken tıklandı: tıklama sayılır, sonra yere düşer
         }
+        emit poked();
         return;
     }
     m_mode = Mode::Air;
