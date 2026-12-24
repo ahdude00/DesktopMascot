@@ -5,13 +5,14 @@
 #include "Sound.h"
 
 #include <QList>
+#include <QRectF>
 #include <QString>
 #include <QStringList>
 #include <optional>
 #include <vector>
 
-// Bütün karakterlerin ortak iskeleti, ayak ortası (0,0) olan robot birimlerinde. Oyunlar, yatak, tırmanma
-// ve elde tutulan eşyalar bu ölçülere göre çalışır; karakterler yaklaşık 235 birim boyundadır.
+// İki ayaklı karakterlerin ortak iskeleti, ayak ortası (0,0) olan robot birimlerinde; yaklaşık 235 birim
+// boyundadırlar. Dört ayaklıların iskeleti Animal.h'dedir.
 namespace Body {
 inline constexpr double kShoulderX = 38, kShoulderY = -66; // kolun döndüğü yer
 inline constexpr double kArm = 30;                         // omuzdan ele
@@ -41,6 +42,24 @@ public:
     virtual std::optional<Sound::Fx> moodSound(Mood m) const; // duyguya girerken
     virtual double voice(Sound::Fx) const { return 1; } // sesin perde çarpanı; kalın ses için < 1
     virtual QList<Playground::Kind> games(bool snowing) const;
+
+    virtual bool plays(Playground::Kind k) const { return k != Playground::Kind::Burrow; } // bu oyuna bedeni uygun mu
+
+    // ---- beden ölçüleri, ayak ortası (0,0)
+    virtual bool animal() const { return false; } // dört ayaklı: bütün bedenini paintFigure ile kendisi çizer
+    virtual QRectF box() const { return {-105.8, -284, 230, 300}; } // penceresinin kapladığı alan
+    virtual QRectF hitBox(const Robot&) const { return {-82, -236, 164, 240}; }  // tıklanan yer
+    virtual QRectF headBox(const Robot&) const { return {-82, -236, 164, 152}; } // okşanan yer
+    virtual QPointF headPoint(const Robot&) const { return {0, -143}; }          // balon ve düğmeler buna göre durur
+    virtual QPointF hand(const Robot&) const { return {}; }                      // elindeki şeyin yeri, baktığı yön +x
+    virtual QPointF grip(const Robot&) const { return {}; }                      // imleci tuttuğu yer
+    virtual double hideDepth() const { return 128; } // pencerenin arkasına saklanınca ne kadar batar
+    virtual double edgeShift(double out) const { return -20 + 72 * out; } // ekranın kenarından ne kadar içeride
+    virtual double shadow() const { return 60; }
+    virtual QRectF iconBox(bool) const { return {-82.5, -238.6, 165, 165}; } // simgede görünen yeri
+
+    virtual void live(Robot&, double) const {} // her karede: kendi iskeletinin hareketleri
+    virtual void paintFigure(QPainter&, const Robot&, const Look&) const {}
 
     // ---- görünüm; her biri kendi parçasının koordinatlarında çizer
     virtual void paintFoot(QPainter& p, const Look& v, int side) const;             // ayağın ortası (0,0)

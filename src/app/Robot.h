@@ -61,6 +61,16 @@ struct Particle { // z, kalp ya da gözyaşı
     int side;
 };
 
+// Dört ayaklıların kendi hareketleri; hepsi yumuşakça değişir (Animal::live)
+struct Beast {
+    double turn = -1, turnTo = -1; // -1 sola, 1 sağa bakıyor; dönerken aradan geçer
+    double sit = 0, rest = 0;      // oturuyor, yatıyor
+    double low = 0;                // başı önde (yürürken)
+    double back = 0;               // başını çevirip arkasına bakıyor
+    double gallop = 0, dig = 0, climb = 0, wag = 0, wagPh = 0;
+    double idleT = 0, behindT = 0;
+};
+
 // Karakterin bir kareyi çizerken baktığı anlık durum
 struct Look {
     const FaceParams& f;
@@ -120,14 +130,20 @@ public:
     double deskGaze = 0;         // 0..1: gözleri ekranda (başını kaldırınca 0)
     double santa = 0;            // 0..1: yılbaşı şapkası; ponponu bildirim ışığını taşır
     double hat = 0;              // 0..1: cadı şapkası (süpürgeyle uçarken) zıplayarak belirir
+    int heading = 0;             // yürüdüğü yön; 0 duruyor
+    double run = 1;              // hızı, yürüyüşün katı
+    bool climbing = false, lying = false; // pencereye tutunuyor, yatakta yatıyor
+    bool sitting = false, digging = false; // oyun istedi
+    Beast beast;
     RGB led{95, 243, 231};
     double ledTarget = 0;
+
+    Look look() const;
 
 private:
     double blinkAmount() const;
     void armAngles(double& aL, double& aR) const;
     void spawn(Emit type);
-    Look look() const;
     void paintFeet(QPainter& p, const Look& v, double liftL, double liftR) const;
     void paintArm(QPainter& p, const Look& v, int side, double angle, double len) const;
     void paintFx(QPainter& p) const;

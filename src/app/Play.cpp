@@ -1602,13 +1602,14 @@ Playground::Kind Playground::kind() const
 
 bool Playground::start(Kind k)
 {
-    if (m_act)
+    if (m_act || !m_pet->robot().character().plays(k))
         return false;
     switch (k) {
     case Kind::Football: m_act = std::make_unique<Football>(this); break;
     case Kind::Flowers: m_act = std::make_unique<Flowers>(this); break;
     case Kind::Beach: m_act = std::make_unique<Beach>(this); break;
     case Kind::Broom: m_act = std::make_unique<Broom>(this); break;
+    case Kind::Burrow: m_act = makeBurrow(this); break;
     default: m_act = makeSnowActivity(this, k); break;
     }
     if (!m_act || !m_act->begin()) {
@@ -1661,6 +1662,7 @@ QString Playground::label(Kind k)
     case Kind::Flowers: return QStringLiteral("Çiçek topla 🌼");
     case Kind::Beach: return QStringLiteral("Deniz keyfi 🏖️");
     case Kind::Broom: return QStringLiteral("Süpürgeyle uç 🧹");
+    case Kind::Burrow: return QStringLiteral("Tünel kaz 🕳️");
     case Kind::Sweep: return QStringLiteral("Kar süpür 🧹");
     case Kind::Snowball: return QStringLiteral("Kar topu ❄️");
     case Kind::Snowman: return QStringLiteral("Kardan adam ⛄");

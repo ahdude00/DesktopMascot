@@ -1,5 +1,6 @@
 #include "PetWindow.h"
 #include "BedWindow.h"
+#include "Character.h"
 #include "Util.h"
 #include "WinSys.h"
 
@@ -43,7 +44,7 @@ PetWindow::PetWindow(QWidget* parent)
     setAttribute(Qt::WA_NoSystemBackground);
     setMouseTracking(true);
     setWindowTitle(QStringLiteral("Gardi"));
-    setFixedSize(int(std::ceil(230 * m_S)), int(std::ceil(300 * m_S)));
+    setCharacter(m_robot.character());
 
     m_clock.start();
     const QRect a = QGuiApplication::primaryScreen()->availableGeometry();
@@ -63,9 +64,24 @@ PetWindow::PetWindow(QWidget* parent)
 
 PetWindow::~PetWindow() = default;
 
+void PetWindow::setCharacter(const Character& c)
+{
+    m_robot.setCharacter(c);
+    const QRectF b = c.box();
+    setFixedSize(int(std::ceil(b.width() * m_S)), int(std::ceil(b.height() * m_S)));
+    syncWindow();
+    update();
+}
+
 QPointF PetWindow::feetLocal() const
 {
-    return {width() * .46, height() - 16 * m_S};
+    const QRectF b = m_robot.character().box();
+    return {width() * (-b.left() / b.width()), height() - b.bottom() * m_S};
+}
+
+QPointF PetWindow::speaker() const
+{
+    return QPointF(m_fx, m_fy) + (m_robot.character().headPoint(m_robot) - QPointF(0, -143)) * m_S;
 }
 
 QPointF PetWindow::toRobot(QPointF w) const
@@ -78,14 +94,12 @@ bool PetWindow::hit(QPointF w) const
 {
     if (locked())
         return false; // yataktayken Gardi'yi yatak penceresi çiziyor
-    const QPointF l = toRobot(w);
-    return l.x() > -82 && l.x() < 82 && l.y() > -236 && l.y() < 4;
+    return m_robot.character().hitBox(m_robot).contains(toRobot(w));
 }
 
 bool PetWindow::headHit(QPointF w) const
 {
-    const QPointF l = toRobot(w);
-    return l.x() > -82 && l.x() < 82 && l.y() > -236 && l.y() < -84; // kafa ve anten
+    return m_robot.character().headBox(m_robot).contains(toRobot(w)); // kafa ve anten
 }
 
 bool PetWindow::petting() const
@@ -556,7 +570,7 @@ void PetWindow::updateEdge(double dt)
     const double want = cursorNear || m_peek || petting() ? 1 : 0;
     m_edgeOut += (want - m_edgeOut) * (1 - std::exp(-dt * 9));
     // Saklıyken yüzünün yarısı görünür, uzanınca tamamı
-    m_fx = m_edgeX - m_edgeSide * (-20 + 72 * m_edgeOut) * m_S;
+    m_fx = m_edgeX - m_edgeSide * m_robot.character().edgeShift(m_edgeOut) * m_S;
     m_fy = clampd(m_fy, a.top() + 240 * m_S, a.bottom() + 1);
 }
 
@@ -741,7 +755,7 @@ void PetWindow::step(double dt)
     }
 
     if (m_mode == Mode::Hide && !m_puppet) {
-        const double target = 128 * m_S;
+        const double target = m_robot.character().hideDepth() * m_S;
         m_hideDepth += (target - m_hideDepth) * (1 - std::exp(-dt * 3));
         m_hideT -= dt;
         m_hideDriftT -= dt;
@@ -799,11 +813,17 @@ void PetWindow::step(double dt)
     } else if (m_walkDir != 0 && m_mode != Mode::Hide) {
         r.lookDir(m_walkDir * .9, .1);
     } else {
-        r.aim(cursor, QPointF(m_fx, m_fy - 143 * m_S), m_clock.elapsed() - m_cursorMovedAt < 2500, dt);
+        r.aim(cursor, QPointF(m_fx, m_fy) + m_robot.character().headPoint(m_robot) * m_S, m_clock.elapsed() - m_cursorMovedAt < 2500, dt);
     }
     r.grab += ((holding() || m_mode == Mode::Grip ? 1.0 : 0.0) - r.grab) * (1 - std::exp(-dt * 12));
     r.pet += ((petting() ? 1.0 : 0.0) - r.pet) * (1 - std::exp(-dt * 8));
     r.fx = !locked();
+    if (!m_puppet) {
+        r.heading = m_mode == Mode::Edge ? -m_edgeSide : m_mode == Mode::Hide ? 0 : bedLocked() ? m_bedWin->head() : int(m_walkDir);
+        r.run = (chasing() || holding() ? 2.3 : 1) * m_speedK;
+    }
+    r.climbing = m_mode == Mode::Grip;
+    r.lying = m_bed == Bed::Lying;
     r.update(dt);
     m_bedWin->tick(dt);
     if (holding()) {
@@ -816,7 +836,10 @@ void PetWindow::step(double dt)
 
     m_petSense.tick(dt);
     syncWindow();
-    update();
+    // Tüylü beden daha pahalı çizilir: yerinde sakince dururken iki karede bir yeter
+    m_calmFrame = r.character().animal() && m_mode == Mode::Ground && m_walkDir == 0 && !holding() && !petting() && !m_calmFrame;
+    if (!m_calmFrame)
+        update();
 }
 
 // ---------------------------------------------------------------- kovalamaca
@@ -1054,7 +1077,7 @@ void PetWindow::paintEvent(QPaintEvent*)
         const double gy = f.y() + (g - m_fy);
         if (gy < height()) {
             const double k = clampd(1 - (g - m_fy) / (360 * m_S), .25, 1);
-            const double rx = 60 * m_S * (.5 + .5 * k), ry = 10 * m_S * (.5 + .5 * k);
+            const double rx = m_robot.character().shadow() * m_S * (.5 + .5 * k), ry = 10 * m_S * (.5 + .5 * k);
             p.save();
             p.translate(f.x(), gy);
             p.scale(1, ry / rx);

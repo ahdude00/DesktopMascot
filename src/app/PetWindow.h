@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Character.h"
 #include "Robot.h"
 #include "Snow.h"
 #include "Util.h"
@@ -27,6 +28,9 @@ public:
     ~PetWindow() override;
 
     Robot& robot() { return m_robot; }
+    void setCharacter(const Character& c); // penceresi de onun boyuna göre ayarlanır
+    bool facesLeft() const { return m_robot.character().animal() && m_robot.beast.turnTo < 0; } // sözleri sırtını kapatmasın
+    QPointF speaker() const; // balon, düğmeler ve kart için: başı Gardi'ninki kadar yukarıda olan bir ayak noktası
     Mode mode() const { return m_mode; }
     bool shaking() const { return m_shaking; }
     bool isIdle() const
@@ -198,7 +202,7 @@ private:
     bool m_bedAirborne = false;
 
     PetSense m_petSense;
-    bool m_puppet = false;
+    bool m_puppet = false, m_calmFrame = false;
     double m_speedK = 1, m_extraLean = 0;
 
     QElapsedTimer m_clock;

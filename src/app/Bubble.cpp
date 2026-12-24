@@ -52,18 +52,15 @@ void Bubble::hideBubble()
     hide();
 }
 
-void Bubble::follow(QPointF feet, double S, const QRect& screen)
+void Bubble::follow(QPointF feet, double S, const QRect& screen, bool left)
 {
     if (!isVisible())
         return;
     // Balonun kuyruğu kafanın sağ üstünü gösterir; ekrana sığmazsa sola geçer.
-    double x = feet.x() + 64 * S;
+    const double right = feet.x() + 64 * S, leftX = feet.x() - 64 * S - width();
     double y = feet.y() - 188 * S - height();
-    bool flip = false;
-    if (x + width() > screen.right() - 6) {
-        x = feet.x() - 64 * S - width();
-        flip = true;
-    }
+    const bool flip = left ? leftX >= screen.left() + 6 : right + width() > screen.right() - 6;
+    double x = flip ? leftX : right;
     x = clampd(x, screen.left() + 6, screen.right() - 6 - width());
     y = clampd(y, screen.top() + 6, screen.bottom() - 6 - height());
     if (flip != m_flip) {

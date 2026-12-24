@@ -27,7 +27,7 @@ public:
 
     void present(const QString& project, const AskDetail& d, int waiting); // waiting: arkada bekleyen istek sayısı
     void setWaiting(int n);
-    void place(QPointF feet, double S, const QRect& screen, bool steady);
+    void place(QPointF feet, double S, const QRect& screen, bool left, bool steady);
     void tick(double dt);
     bool canAllow() const { return m_armT <= 0 && (!m_detail.readAll || m_seenEnd); }
     QRectF buttonRect(int i) const;

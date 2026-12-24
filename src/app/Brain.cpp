@@ -78,7 +78,7 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     m_fast = s.value(QStringLiteral("fast"), false).toBool();
     m_base = moodFromKey(s.value(QStringLiteral("mood"), QStringLiteral("sakin")).toString()).value_or(Mood::Calm);
 
-    m_pet->robot().setCharacter(Character::byId(s.value(QStringLiteral("character")).toString()));
+    m_pet->setCharacter(Character::byId(s.value(QStringLiteral("character")).toString()));
 
     connect(m_pet, &PetWindow::poked, this, &Brain::onPoked);
     connect(m_pet, &PetWindow::petted, this, &Brain::onPetted);
@@ -442,12 +442,12 @@ void Brain::tick()
     m_pet->step(dt);
     if (m_pet->dragged() || (m_ring.isOpen() && WinSys::escapeDown()))
         m_ring.dismiss();
-    m_ring.follow(m_pet->feet() + QPointF(0, -143 * m_pet->scale()), m_pet->screenArea());
+    m_ring.follow(m_pet->speaker() + QPointF(0, -143 * m_pet->scale()), m_pet->screenArea());
     m_ring.tick(dt);
-    m_card.place(m_pet->feet(), m_pet->scale(), m_pet->screenArea(),
+    m_card.place(m_pet->speaker(), m_pet->scale(), m_pet->screenArea(), m_pet->facesLeft(),
                  m_pet->mode() == PetWindow::Mode::Ground || m_pet->atEdge());
     m_card.tick(dt);
-    m_bubble->follow(m_pet->feet(), m_pet->scale(), m_pet->screenArea());
+    m_bubble->follow(m_pet->speaker(), m_pet->scale(), m_pet->screenArea(), m_pet->facesLeft());
     m_bubble->tick(dt);
 }
 
@@ -564,18 +564,23 @@ void Brain::autoAct()
     case Mind::Act::Game: {
         // Karakterin sevdiği oyunlardan biri; son ikisinin aynısı olmasın
         QList<Playground::Kind> kinds = m_pet->robot().character().games(m_snow.on());
-        kinds.removeAll(m_lastPlay);
-        kinds.removeAll(m_playBefore);
-        if (kinds.isEmpty())
-            break;
+        for (const Playground::Kind k : {m_lastPlay, m_playBefore}) {
+            QList<Playground::Kind> rest = kinds;
+            rest.removeAll(k);
+            if (!rest.isEmpty())
+                kinds = rest;
+        }
         m_selfStart = true;
         m_selfPlay = startPlay(kinds.at(int(rnd01() * kinds.size()) % kinds.size()));
+        if (!m_selfPlay && character().plays(Playground::Kind::Burrow)) // pencerenin üstünde oynanmıyorsa iner, kazar
+            m_selfPlay = startPlay(Playground::Kind::Burrow);
         m_selfStart = false;
         break;
     }
     case Mind::Act::Sweep:
         m_selfStart = true;
-        m_selfPlay = startPlay(Playground::Kind::Sweep);
+        // Süpürge tutamayan, karı altından geçerek dağıtır
+        m_selfPlay = startPlay(character().plays(Playground::Kind::Sweep) ? Playground::Kind::Sweep : Playground::Kind::Burrow);
         m_selfStart = false;
         break;
     }
@@ -725,7 +730,9 @@ void Brain::setCharacter(const Character& c)
 {
     if (&c == &character())
         return;
-    m_pet->robot().setCharacter(c);
+    if (m_play.active() && !c.plays(m_play.kind()))
+        m_play.stop();
+    m_pet->setCharacter(c);
     QSettings().setValue(QStringLiteral("character"), c.id());
     touched();
     if (m_pet->bedState() != PetWindow::Bed::None)
@@ -1549,10 +1556,16 @@ void Brain::openPlayRing()
     auto game = [this](const QString& icon, const QString& label, Playground::Kind k) {
         return Ring::Item{icon, label, [this, k] { play(k); }};
     };
-    QList<Ring::Item> items{game(QStringLiteral("⚽"), QStringLiteral("Futbol"), Playground::Kind::Football),
-                 game(QStringLiteral("🌼"), QStringLiteral("Çiçek"), Playground::Kind::Flowers),
-                 game(QStringLiteral("🏖️"), QStringLiteral("Deniz"), Playground::Kind::Beach),
-                 game(QStringLiteral("🧹"), QStringLiteral("Süpürge"), Playground::Kind::Broom),
+    QList<Ring::Item> items;
+    const auto offer = [&](const QString& icon, const QString& label, Playground::Kind k) {
+        if (character().plays(k)) // yalnızca bedenine uyan oyunlar
+            items << game(icon, label, k);
+    };
+    offer(QStringLiteral("⚽"), QStringLiteral("Futbol"), Playground::Kind::Football);
+    offer(QStringLiteral("🌼"), QStringLiteral("Çiçek"), Playground::Kind::Flowers);
+    offer(QStringLiteral("🏖️"), QStringLiteral("Deniz"), Playground::Kind::Beach);
+    offer(QStringLiteral("🧹"), QStringLiteral("Süpürge"), Playground::Kind::Broom);
+    items << QList<Ring::Item>{
                  {QStringLiteral("🐭"), QStringLiteral("Kovala"), [this] {
                       touched();
                       say(QStringLiteral("Kaç bakalım! 3… 2… 1…"), 1400);
@@ -1562,6 +1575,8 @@ void Brain::openPlayRing()
                       });
                   }},
                  {QStringLiteral("🔤"), QStringLiteral("Wordle"), [this] { openWordleRing(); }, true}};
+    if (character().plays(Playground::Kind::Burrow))
+        items.prepend(game(QStringLiteral("🕳️"), QStringLiteral("Tünel"), Playground::Kind::Burrow));
     if (m_snow.on())
         items.prepend({QStringLiteral("❄️"), QStringLiteral("Kar"), [this] { openSnowRing(); }, true});
     m_ring.open(items);
@@ -1572,11 +1587,21 @@ void Brain::openSnowRing()
     auto game = [this](const QString& icon, const QString& label, Playground::Kind k) {
         return Ring::Item{icon, label, [this, k] { play(k); }};
     };
-    m_ring.open({game(QStringLiteral("🧹"), QStringLiteral("Süpür"), Playground::Kind::Sweep),
-                 game(QStringLiteral("⚪"), QStringLiteral("Kar topu"), Playground::Kind::Snowball),
-                 game(QStringLiteral("⛄"), QStringLiteral("Kardan adam"), Playground::Kind::Snowman),
-                 game(QStringLiteral("🛷"), QStringLiteral("Kızak"), Playground::Kind::Sled),
-                 game(QStringLiteral("👼"), QStringLiteral("Kar meleği"), Playground::Kind::Angel)});
+    QList<Ring::Item> items;
+    const auto offer = [&](const QString& icon, const QString& label, Playground::Kind k) {
+        if (character().plays(k))
+            items << game(icon, label, k);
+    };
+    offer(QStringLiteral("🧹"), QStringLiteral("Süpür"), Playground::Kind::Sweep);
+    offer(QStringLiteral("⚪"), QStringLiteral("Kar topu"), Playground::Kind::Snowball);
+    offer(QStringLiteral("⛄"), QStringLiteral("Kardan adam"), Playground::Kind::Snowman);
+    offer(QStringLiteral("🕳️"), QStringLiteral("Tünel"), Playground::Kind::Burrow);
+    offer(QStringLiteral("🛷"), QStringLiteral("Kızak"), Playground::Kind::Sled);
+    if (character().animal())
+        offer(QStringLiteral("❄️"), QStringLiteral("Yuvarlan"), Playground::Kind::Angel);
+    else
+        offer(QStringLiteral("👼"), QStringLiteral("Kar meleği"), Playground::Kind::Angel);
+    m_ring.open(items);
 }
 
 void Brain::openWordleRing()

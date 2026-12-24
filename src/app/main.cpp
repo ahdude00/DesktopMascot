@@ -25,10 +25,10 @@
 
 namespace {
 
-// Geliştirici aracı: tüm duyguları tek bir PNG'ye çizer.  Gardi.exe --sheet duygular.png
-int renderSheet(const QString& path)
+// Geliştirici aracı: tüm duyguları tek bir PNG'ye çizer.  Gardi.exe --sheet duygular.png [porsuk]
+int renderSheet(const QString& path, const Character& who)
 {
-    const int cellW = 260, cellH = 300, cols = 7;
+    const int cellW = who.animal() ? 400 : 260, cellH = 300, cols = 7;
     const int rows = (int(Mood::Count) + cols - 1) / cols;
     QImage img(cellW * cols, cellH * rows, QImage::Format_ARGB32_Premultiplied);
     img.fill(QColor(0xBF, 0xDC, 0xE6));
@@ -36,6 +36,7 @@ int renderSheet(const QString& path)
     p.setRenderHint(QPainter::Antialiasing);
     for (int i = 0; i < int(Mood::Count); ++i) {
         Robot r{Mood(i)};
+        r.setCharacter(who);
         for (int f = 0; f < 30; ++f)
             r.update(1.0 / 60); // parçacıklar belirsin
         const QPointF feet((i % cols) * cellW + cellW / 2.0, (i / cols) * cellH + cellH - 20);
@@ -597,7 +598,7 @@ int main(int argc, char* argv[])
 
     const QStringList args = app.arguments();
     if (const qsizetype i = args.indexOf(QStringLiteral("--sheet")); i >= 0 && i + 1 < args.size())
-        return renderSheet(args.at(i + 1));
+        return renderSheet(args.at(i + 1), Character::byId(args.value(i + 2)));
     if (const qsizetype i = args.indexOf(QStringLiteral("--physics-test")); i >= 0 && i + 1 < args.size())
         return physicsTest(args.at(i + 1));
     if (const qsizetype i = args.indexOf(QStringLiteral("--play-test")); i >= 0 && i + 1 < args.size())

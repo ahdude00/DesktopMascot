@@ -1,4 +1,5 @@
 #include "BedWindow.h"
+#include "Character.h"
 #include "Dreams.h"
 #include "Util.h"
 
@@ -232,7 +233,14 @@ void BedWindow::paintEvent(QPaintEvent*)
     }
 
     // Gardi: ayakta (şiltenin üstünde) duruştan sırt üstü yatışa döner
-    if (m_robotIn) {
+    const bool animal = m_robot->character().animal();
+    if (m_robotIn && animal) { // kıvrılıp yatar; dönüşünü iskeleti yapar
+        p.save();
+        p.translate(-34 * smooth(m_lie), -78);
+        p.scale(m_head * .8, .8);
+        m_robot->paint(p, QPointF(0, 0), 1.0);
+        p.restore();
+    } else if (m_robotIn) {
         const double e = smooth(m_lie);
         const QPointF feet = QPointF(0, -78) * (1 - e) + QPointF(-140, -142) * e;
         p.save();
@@ -245,7 +253,7 @@ void BedWindow::paintEvent(QPaintEvent*)
     // Yorgan: ayak ucunda rulo hâlinden boynuna kadar açılır
     {
         const double e = smooth(m_blanket);
-        const double x0 = -150 + (-160 + 150) * e, y0 = -104 + (-198 + 104) * e;
+        const double x0 = -150 + (-160 + 150) * e, y0 = -104 + ((animal ? -164 : -198) + 104) * e;
         const double x1 = -92 + (-28 + 92) * e, y1 = -76 + (-40 + 76) * e;
         const QPainterPath blanket = roundRect(x0, y0, x1 - x0, y1 - y0, 12 + 22 * e);
         p.fillPath(blanket, vgrad(y0, y1, kBlanket, kBlanketLo));

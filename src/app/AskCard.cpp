@@ -153,13 +153,12 @@ void AskCard::setWaiting(int n)
 
 // Kart, sen okurken ya da düğmeye uzanırken kaçmaz: Gardi belirgin biçimde uzaklaştıysa ve imleç kartta
 // değilse yer değiştirir.
-void AskCard::place(QPointF feet, double S, const QRect& screen, bool steady)
+void AskCard::place(QPointF feet, double S, const QRect& screen, bool left, bool steady)
 {
     if (!isVisible())
         return;
-    double x = feet.x() + 70 * S;
-    if (x + width() > screen.right() - 6)
-        x = feet.x() - 70 * S - width();
+    const double right = feet.x() + 70 * S, leftX = feet.x() - 70 * S - width();
+    const double x = (left ? leftX >= screen.left() + 6 : right + width() > screen.right() - 6) ? leftX : right;
     const QPoint want(int(clampd(x, screen.left() + 6, screen.right() - 6 - width())),
                       int(clampd(feet.y() - 150 * S - height(), screen.top() + 6, screen.bottom() - 6 - height())));
     if (m_placed && (!steady || geometry().adjusted(-30, -30, 30, 30).contains(QCursor::pos()) || (want - pos()).manhattanLength() < 90))

@@ -205,6 +205,7 @@ void Robot::update(double dt)
     }
     m_parts.erase(std::remove_if(m_parts.begin(), m_parts.end(), [](const Particle& q) { return q.life >= q.max; }),
                   m_parts.end());
+    m_char->live(*this, dt);
 }
 
 double Robot::blinkAmount() const
@@ -234,6 +235,22 @@ void Robot::paint(QPainter& p, QPointF feet, double S) const
     p.translate(feet);
     p.scale(S, S);
     p.translate(jx, jy);
+    if (m_char->animal()) {
+        p.scale(sx, sy);
+        m_char->paintFigure(p, *this, v);
+        if (held != Held::None) {
+            p.save();
+            p.scale(beast.turn < 0 ? -1 : 1, 1);
+            paintHeld(p, m_char->hand(*this));
+            p.restore();
+        }
+        if (fx) {
+            p.translate(m_char->headPoint(*this) - QPointF(0, -143));
+            paintFx(p);
+        }
+        p.restore();
+        return;
+    }
     p.rotate(lean);
     p.scale(sx, sy);
 
@@ -497,6 +514,8 @@ void Robot::armAngles(double& aL, double& aR) const
 
 QPointF Robot::handLocal() const
 {
+    if (m_char->animal())
+        return m_char->grip(*this);
     // paint() içindeki dönüşümlerin aynısı: kol omuzdan aşağı Body::kArm birim, -side*açı kadar döner.
     double aL, aR;
     armAngles(aL, aR);
@@ -578,7 +597,8 @@ QPixmap Robot::renderIcon(int size, const Character& c, bool santaHat)
     Robot r(Mood::Calm);
     r.setCharacter(c);
     r.santa = santaHat ? 1 : 0;
-    const double S = size / 165.0;
-    r.paint(p, QPointF(size / 2.0, size * .04 + 232 * S), S);
+    const QRectF box = c.iconBox(santaHat);
+    const double S = size / box.width();
+    r.paint(p, -box.topLeft() * S, S);
     return pm;
 }

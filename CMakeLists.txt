@@ -21,6 +21,8 @@ add_executable(Gardi WIN32
     src/app/Moods.cpp
     src/app/PaintKit.h
     src/app/Character.h src/app/Character.cpp
+    src/app/Animal.h src/app/Animal.cpp
+    src/app/Badger.h src/app/Badger.cpp
     src/app/Sculpt.h src/app/Sculpt.cpp
     src/app/PetWindow.h src/app/PetWindow.cpp
     src/app/Bubble.h src/app/Bubble.cpp
@@ -29,7 +31,7 @@ add_executable(Gardi WIN32
     src/app/BedWindow.h src/app/BedWindow.cpp
     src/app/Dreams.h src/app/Dreams.cpp
     src/app/Sound.h src/app/Sound.cpp
-    src/app/Play.h src/app/PlayCore.h src/app/Play.cpp src/app/SnowPlay.cpp
+    src/app/Play.h src/app/PlayCore.h src/app/Play.cpp src/app/SnowPlay.cpp src/app/AnimalPlay.cpp
     src/app/Brain.h src/app/Brain.cpp
     src/app/Mind.h src/app/Mind.cpp
     src/app/Pomodoro.h

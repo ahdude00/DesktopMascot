@@ -79,7 +79,7 @@ void Mind::interacted()
 
 void Mind::played(double sec)
 {
-    m_boredom = std::max(0.0, m_boredom - .4 - sec / 200); // yarıda kalan oyun da biraz oyalar
+    m_boredom = std::max(0.0, m_boredom - std::min(.5, .15 + sec / 45)); // kısa ya da yarıda kalan oyun az oyalar
     m_fatigue = std::min(1.0, m_fatigue + sec / 2400);
 }
 

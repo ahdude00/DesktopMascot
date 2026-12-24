@@ -159,6 +159,8 @@ public:
         r.heldSide = 1;
         r.bouquet.clear();
         r.armPose = r.kick = r.shades = r.earCup = r.hat = 0;
+        r.heading = 0;
+        r.sitting = r.digging = false;
         pet->setSpeed(1);
         pet->setLean(0);
         if (pet->puppet())
@@ -206,6 +208,9 @@ protected:
 private:
     std::vector<std::unique_ptr<PlayKit::PropWindow>> m_owned;
 };
+
+// AnimalPlay.cpp: tünel
+std::unique_ptr<Playground::Activity> makeBurrow(Playground* pg);
 
 // SnowPlay.cpp: süpürme, kar topu, kardan adam. Kar kapalıysa boş döner.
 std::unique_ptr<Playground::Activity> makeSnowActivity(Playground* pg, Playground::Kind k);

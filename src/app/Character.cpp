@@ -1,4 +1,5 @@
 #include "Character.h"
+#include "Badger.h"
 #include "PaintKit.h"
 #include "Sculpt.h"
 #include "Util.h"
@@ -19,7 +20,8 @@ const Character& Character::gardi()
 
 const std::vector<const Character*>& Character::all()
 {
-    static const std::vector<const Character*> list{&gardi()}; // yeni karakter buraya eklenir
+    static const Badger badger{};
+    static const std::vector<const Character*> list{&gardi(), &badger}; // yeni karakter buraya eklenir
     return list;
 }
 

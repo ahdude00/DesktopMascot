@@ -10,7 +10,7 @@ public:
 
     void say(const QString& text);
     void hideBubble();
-    void follow(QPointF feet, double S, const QRect& screen);
+    void follow(QPointF feet, double S, const QRect& screen, bool left = false); // left: sığarsa solunda dursun
     void tick(double dt);
 
 protected:

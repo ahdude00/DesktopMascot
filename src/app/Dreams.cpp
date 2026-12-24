@@ -78,6 +78,8 @@ void drawBot(QPainter& p, Robot& bot, QPointF feet, double s, double walking = 0
     bot.lean = lean;
     bot.air = air;
     bot.stretch = 0;
+    if (std::abs(lean) > 5.5)
+        bot.beast.turnTo = lean > 0 ? 1 : -1; // dört ayaklı, eğildiği yöne koşar
     bot.paint(p, feet, s);
 }
 
@@ -254,6 +256,7 @@ void paintBattery(QPainter& p, double t, Robot& bot)
     p.scale(pulse, pulse);
     text(p, {0, 0}, QStringLiteral("%∞"), 26, QColor(0x2E, 0x9E, 0x44));
     p.restore();
+    bot.beast.turnTo = 1;
     drawBot(p, bot, {-92, 36}, .42, 0, 0, std::sin(t * 3) * 5);
 }
 

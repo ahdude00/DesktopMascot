@@ -680,7 +680,13 @@ public:
         m_t += dt;
         m_stT += dt;
         Robot& r = robot();
-        const double lo = m_area.left() + 95 * S, hi = m_area.right() - 95 * S;
+        const bool animal = r.character().animal();
+        const double margin = (animal ? 160 : 95) * S, lo = m_area.left() + margin, hi = m_area.right() - margin;
+        r.sitting = animal;
+        if (pet->puppet())
+            r.heading = m_dir;
+        else if (m_st == St::Mount)
+            r.beast.turnTo = m_dir; // kızağın önüne bakarak biner
         switch (m_st) {
         case St::Mount:
             if (pet->mode() == PetWindow::Mode::Drag) {
@@ -779,7 +785,7 @@ private:
         m_win->want(false);
         m_st = St::Off;
     }
-    void placeWindow() { m_win->setArea(QRectF(m_x - 150 * S, m_area.bottom() + 1 - m_h - 320 * S, 300 * S, 328 * S)); }
+    void placeWindow() { m_win->setArea(QRectF(m_x - 210 * S, m_area.bottom() + 1 - m_h - 320 * S, 420 * S, 328 * S)); }
 
     void paint(QPainter& p) const
     {
@@ -790,13 +796,16 @@ private:
         p.rotate(tilt);
         if (pet->puppet()) { // geriye yaslanmış, kolları havada
             p.save();
-            p.translate(-m_dir * 6, -15);
-            p.rotate(clampd(-m_v * .016, -11, 11));
+            const bool animal = pet->robot().character().animal();
+            p.translate(-m_dir * 6, animal ? -30 : -15);
+            p.rotate(clampd(-m_v * .016, -11, 11) * (animal ? .5 : 1));
             pet->robot().paint(p, {0, 0}, 1.0);
             p.restore();
         }
         p.setOpacity(m_k);
         p.scale(m_dir, 1);
+        if (pet->robot().character().animal())
+            p.scale(1.75, 1.5); // dört ayağı da sığsın
         // Kızak: kıvrık demir kızaklar, üstünde tahtalar
         QPainterPath runner;
         runner.moveTo(-54, -3);
@@ -840,7 +849,9 @@ public:
         m_win->setArea(QRectF(m_x - 190 * S, m_area.bottom() + 1 - 260 * S, 380 * S, 268 * S));
         m_win->paintFn = [this](QPainter& p) { paint(p); };
         m_win->want(true);
-        say(pick({QStringLiteral("Kar meleği yapacağım 👼"), QStringLiteral("Kendimi karlara bırakıyorum ❄️")}), 1800);
+        say(robot().character().animal() ? pick({QStringLiteral("Karda bir yuvarlanayım ❄️"), QStringLiteral("Sırtım kaşınıyor, kar iyi gelir ❄️")})
+                                         : pick({QStringLiteral("Kar meleği yapacağım 👼"), QStringLiteral("Kendimi karlara bırakıyorum ❄️")}),
+            1800);
         return true;
     }
     void stop() override
@@ -878,6 +889,7 @@ public:
             }
             break;
         case St::Flap:
+            r.beast.low = 1;
             r.air = 1.1 + 1.1 * std::sin(m_t * 5.5); // iki kol birden
             r.walking = 1;
             r.walkPh = m_t * 5.5;
@@ -895,7 +907,9 @@ public:
                 pet->setPuppet(false);
                 pet->place({m_x, m_area.bottom() + 1.0}, {0, -380});
                 pg->snow()->take(m_area, m_x - 70 * S, m_x + 70 * S); // izi kalır
-                say(pick({QStringLiteral("Bak, melek oldum! 👼"), QStringLiteral("Brrr, buz gibi! 🥶"), QStringLiteral("En güzel iz benimki ❄️")}), 2000);
+                say(robot().character().animal() ? pick({QStringLiteral("Oh be! Tüylerim tertemiz ✨"), QStringLiteral("Brrr, buz gibi! 🥶")})
+                                                 : pick({QStringLiteral("Bak, melek oldum! 👼"), QStringLiteral("Brrr, buz gibi! 🥶"), QStringLiteral("En güzel iz benimki ❄️")}),
+                    2000);
                 finish();
                 return;
             }
@@ -923,6 +937,14 @@ private:
         p.save();
         p.translate(m_x, m_area.bottom() + 1);
         p.scale(S, S);
+        if (pet->robot().character().animal()) { // sırtüstü döner, patileri havada debelenir
+            p.translate(0, -78 - 14 * e);
+            p.rotate(m_dir * (180 * e + std::sin(m_t * 5) * 9 * (m_st == St::Flap ? 1 : 0)));
+            p.translate(0, 78);
+            pet->robot().paint(p, {0, 0}, 1.0);
+            p.restore();
+            return;
+        }
         // Ayakta durduğu yerden sırtüstüne: gövdenin ortası çevresinde döner
         p.translate(-m_dir * 105 * e, -58 * e);
         p.rotate(m_dir * 84 * e);
