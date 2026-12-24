@@ -39,7 +39,7 @@ void approach(FaceParams& p, const FaceParams& target, double k);
 enum class Mood { Calm, Happy, Love, Laugh, Wink, Curious, Surprised, Alert, Angry, Sad, Bored, Sleepy, Asleep, Dizzy, Count };
 enum class EyeShape { Rect, Heart, Spiral, Squeeze };
 enum class Emit { None, Z, Heart, Tear };
-enum class Held { None, Cocktail, Flowers, Coffee }; // sağ elinde tuttuğu şey
+enum class Held { None, Cocktail, Flowers, Coffee, Broom, Snowball }; // elinde tuttuğu şey
 
 struct MoodDef {
     Mood mood = Mood::Calm;
@@ -83,6 +83,7 @@ public:
     int grabSide = 1; // tutan kol: -1 sol, 1 sağ
     bool fx = true;   // parçacıklar (z, kalp) çizilsin mi; yataktayken onları yatak çizer
     Held held = Held::None;
+    int heldSide = 1;            // hangi eli: 1 sağ, -1 sol; armPose da o kolu oynatır
     std::vector<QColor> bouquet; // Held::Flowers iken buketteki çiçeklerin renkleri
     double armPose = 0;          // 0..1: sağ kol armAngle açısına gelir (0 aşağı, 90 yana, 180 yukarı)
     double armAngle = 60;

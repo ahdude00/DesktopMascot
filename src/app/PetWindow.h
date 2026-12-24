@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Robot.h"
+#include "Snow.h"
 #include "Util.h"
 
 #include <QElapsedTimer>
@@ -44,6 +45,7 @@ public:
     QPointF feet() const { return {m_fx, m_fy}; }
     double scale() const { return m_S; }
     QRect screenArea() const;
+    const QVector<Snow::Window>& windows() const { return m_windows; } // görünen pencereler, üstten alta
 
     void step(double dt);
     void jump(double power, double vx = 0);
@@ -149,6 +151,7 @@ private:
     double m_lastFx = 0, m_lastVx = 0;
 
     QVector<Platform> m_platforms;
+    QVector<Snow::Window> m_windows;
     double m_worldT = 0;
     Platform m_support;     // üzerinde durduğu (ya da arkasına saklandığı) kenar
     QRectF m_supportRect;   // destek pencerenin son bilinen dikdörtgeni

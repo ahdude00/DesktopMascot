@@ -116,7 +116,11 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     connect(m_pet, &PetWindow::bedPoked, this, &Brain::onBedPoked);
     connect(m_pet, &PetWindow::chaseEnded, this, &Brain::onChaseEnded);
 
-    connect(&m_play, &Playground::said, this, [this](const QString& text, int ms) { say(text, ms); });
+    connect(&m_play, &Playground::said, this, [this](const QString& text, int ms) {
+        if ((m_selfPlay || m_selfStart) && m_mind.user() != Mind::User::Free)
+            return; // kendiliğinden süpürürken seni konuşarak bölmez
+        say(text, ms);
+    });
     connect(&m_play, &Playground::sound, this, [this](Sound::Fx fx, double pitch, double gain) { sfx(fx, pitch, gain); });
     connect(&m_play, &Playground::moodFor, this, [this](Mood m, double sec) { setTemp(m, sec); });
     connect(&m_play, &Playground::poked, this, &Brain::onPlayPoked);
@@ -148,7 +152,10 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     m_greetedYear = s.value(QStringLiteral("newyear/greeted"), 0).toInt();
     m_tree.setCorner(s.value(QStringLiteral("newyear/side"), -1).toInt());
     m_newYear = s.value(QStringLiteral("newyear/on"), true).toBool();
+    m_snowWanted = s.value(QStringLiteral("newyear/snow"), true).toBool();
+    m_play.setSnow(&m_snow);
     if (m_newYear) {
+        m_snow.setOn(m_snowWanted);
         m_tree.place(m_pet->scale());
         m_tree.show();
         m_pet->robot().santa = 1;
@@ -327,14 +334,16 @@ void Brain::tick()
             m_play.setShown(!busy);
             if (busy) {
                 m_pet->hide();
+                m_snow.setShown(false);
                 m_tree.hide();
                 m_ring.dismiss();
                 m_ring.hide();
                 releaseAsks({}); // görünmeyen kart Claude'u bekletmesin
                 m_bubble->hide();
             } else {
+                m_snow.setShown(true); // önce kar ve ağaç, sonra Gardi: önlerinde dursun
                 if (m_newYear)
-                    m_tree.show(); // önce ağaç, sonra Gardi: önünde dursun
+                    m_tree.show();
                 m_pet->show();
                 restoreBubble();
             }
@@ -407,6 +416,7 @@ void Brain::tick()
     updateBreak(real);
     updateCoffee(dt);
     updateNewYear(dt);
+    m_snow.tick(real, m_pet->windows());
 
     if (m_edgePeek && m_pet->isIdle()) {
         // Pencerenin kenarına vardı: aşağı bakar.
@@ -494,6 +504,7 @@ Mind::Context Brain::context() const
     c.onWindow = m_pet->onWindow();
     c.canHop = m_pet->pickJumpTarget(false).has_value();
     c.hour = QTime::currentTime().hour();
+    c.snow = m_snow.on() ? std::min(1.0, m_snow.level(m_pet->screenArea()) / 8) : 0;
     return c;
 }
 
@@ -566,11 +577,20 @@ void Brain::autoAct()
         // Futbol, çiçek, deniz ya da süpürge; bir öncekinin aynısı olmasın
         QList<Playground::Kind> kinds{Playground::Kind::Football, Playground::Kind::Flowers, Playground::Kind::Beach,
                                       Playground::Kind::Broom};
+        if (m_snow.on() && m_snow.level(m_pet->screenArea()) > 1.5) // yerde kar varken en çok onunla oynar
+            for (int i = 0; i < 2; ++i)
+                kinds << Playground::Kind::Snowball << Playground::Kind::Snowman;
         kinds.removeAll(m_lastPlay);
-        if (startPlay(kinds.at(int(rnd01() * kinds.size()) % kinds.size())))
-            m_selfPlay = true;
+        m_selfStart = true;
+        m_selfPlay = startPlay(kinds.at(int(rnd01() * kinds.size()) % kinds.size()));
+        m_selfStart = false;
         break;
     }
+    case Mind::Act::Sweep:
+        m_selfStart = true;
+        m_selfPlay = startPlay(Playground::Kind::Sweep);
+        m_selfStart = false;
+        break;
     }
 }
 
@@ -589,6 +609,7 @@ bool Brain::startShake(quintptr hwnd)
     if (!m_shaker.start(hwnd))
         return false;
     // Pencere öne geldi; Gardi, balonu ve izin kartı onun da önünde kalsın
+    m_snow.raise();
     const std::initializer_list<QWidget*> ours{&m_tree, m_pet, m_bubble, &m_ring, &m_card};
     for (QWidget* w : ours)
         if (w->isVisible())
@@ -689,6 +710,8 @@ void Brain::setNewYear(bool on)
 {
     m_newYear = on;
     QSettings().setValue(QStringLiteral("newyear/on"), on);
+    m_snow.setShown(!m_busy);
+    m_snow.setOn(on && m_snowWanted);
     m_tree.setVisible(on && !m_busy);
     if (on) {
         m_tree.place(m_pet->scale());
@@ -703,6 +726,25 @@ void Brain::setTreeSide(int side)
     m_tree.place(m_pet->scale());
     m_tree.sparkle(2);
     QSettings().setValue(QStringLiteral("newyear/side"), m_tree.side());
+}
+
+void Brain::setSnowing(bool on)
+{
+    m_snowWanted = on;
+    QSettings().setValue(QStringLiteral("newyear/snow"), on);
+    m_snow.setShown(!m_busy);
+    m_snow.setOn(on && m_newYear);
+    if (on && m_newYear) { // kar katmanı yeni açıldı: Gardi ve ağaç önünde kalsın
+        m_tree.raise();
+        m_pet->raise();
+    } else if (m_play.kind() >= Playground::Kind::Sweep) {
+        m_play.stop();
+    }
+}
+
+void Brain::fillSnow()
+{
+    m_snow.fill(.9);
 }
 
 void Brain::celebrate()
@@ -1458,7 +1500,7 @@ void Brain::openPlayRing()
     auto game = [this](const QString& icon, const QString& label, Playground::Kind k) {
         return Ring::Item{icon, label, [this, k] { play(k); }};
     };
-    m_ring.open({game(QStringLiteral("⚽"), QStringLiteral("Futbol"), Playground::Kind::Football),
+    QList<Ring::Item> items{game(QStringLiteral("⚽"), QStringLiteral("Futbol"), Playground::Kind::Football),
                  game(QStringLiteral("🌼"), QStringLiteral("Çiçek"), Playground::Kind::Flowers),
                  game(QStringLiteral("🏖️"), QStringLiteral("Deniz"), Playground::Kind::Beach),
                  game(QStringLiteral("🧹"), QStringLiteral("Süpürge"), Playground::Kind::Broom),
@@ -1470,7 +1512,20 @@ void Brain::openPlayRing()
                               chase();
                       });
                   }},
-                 {QStringLiteral("🔤"), QStringLiteral("Wordle"), [this] { openWordleRing(); }, true}});
+                 {QStringLiteral("🔤"), QStringLiteral("Wordle"), [this] { openWordleRing(); }, true}};
+    if (m_snow.on())
+        items.prepend({QStringLiteral("❄️"), QStringLiteral("Kar"), [this] { openSnowRing(); }, true});
+    m_ring.open(items);
+}
+
+void Brain::openSnowRing()
+{
+    auto game = [this](const QString& icon, const QString& label, Playground::Kind k) {
+        return Ring::Item{icon, label, [this, k] { play(k); }};
+    };
+    m_ring.open({game(QStringLiteral("🧹"), QStringLiteral("Süpür"), Playground::Kind::Sweep),
+                 game(QStringLiteral("⚪"), QStringLiteral("Kar topu"), Playground::Kind::Snowball),
+                 game(QStringLiteral("⛄"), QStringLiteral("Kardan adam"), Playground::Kind::Snowman)});
 }
 
 void Brain::openWordleRing()

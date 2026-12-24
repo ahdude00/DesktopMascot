@@ -26,11 +26,12 @@ add_executable(Gardi WIN32
     src/app/BedWindow.h src/app/BedWindow.cpp
     src/app/Dreams.h src/app/Dreams.cpp
     src/app/Sound.h src/app/Sound.cpp
-    src/app/Play.h src/app/Play.cpp
+    src/app/Play.h src/app/PlayCore.h src/app/Play.cpp src/app/SnowPlay.cpp
     src/app/Brain.h src/app/Brain.cpp
     src/app/Mind.h src/app/Mind.cpp
     src/app/Pomodoro.h
     src/app/Tree.h src/app/Tree.cpp
+    src/app/Snow.h src/app/Snow.cpp
     src/app/ClaudeBridge.h src/app/ClaudeBridge.cpp
     src/app/WinSys.h src/app/WinSys.cpp
     src/app/WindowShaker.h src/app/WindowShaker.cpp

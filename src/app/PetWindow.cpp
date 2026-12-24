@@ -114,8 +114,10 @@ void PetWindow::refreshWorld()
     }
 
     QVector<QRectF> above;
+    m_windows.clear();
     for (const WinSys::NativeWindow& w : WinSys::visibleWindows()) {
         const QRectF r = nativeToLogical(w.rect);
+        m_windows.append({w.hwnd, r});
         QScreen* s = QGuiApplication::screenAt(QPoint(int(r.center().x()), int(r.top()) + 2));
         bool usable = s != nullptr;
         QRect a;

@@ -32,6 +32,7 @@ const ActInfo kActs[] = {
     {"gece uyarisi", 2400, 0, 0, -.10},
     {"davet", 900, 0, -.05, -.30},
     {"oyun", 420, 0, 0, 0}, // etkisi oynadığı süreye göre played() içinde
+    {"supur", 900, 0, 0, 0},
 };
 static_assert(std::size(kActs) == size_t(Mind::Act::Count));
 
@@ -118,6 +119,8 @@ double Mind::score(Act a, const Context& c) const
     case Act::Invite: return calmOnly || !free ? 0 : .7 * std::sqrt(m_boredom * m_social) * pep;
     // Claude uzun uzun çalışırken canı iyice sıkılırsa o da mola verebilir
     case Act::Game: return !free || m_boredom < (c.working ? .8 : .5) ? 0 : 1.1 * m_boredom * pep;
+    // Süpürmek sessiz bir iş: ara sıra dokunurken de olur, ama yazarken ve Claude çalışırken değil
+    case Act::Sweep: return calmOnly || c.snow < .4 ? 0 : (free ? .9 : .6) * c.snow * pep;
     case Act::Count: break;
     }
     return 0;

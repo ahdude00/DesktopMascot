@@ -29,6 +29,7 @@ public:
         NightHint, // geç oldu, yatsana
         Invite,  // kovalamacaya davet; sen tıklamadan başlamaz
         Game,
+        Sweep,   // biriken karı süpürür
         Count
     };
     struct Context {
@@ -37,6 +38,7 @@ public:
         bool onWindow = false;  // bir pencerenin üstünde duruyor
         bool canHop = false;    // zıplayabileceği bir kenar var
         int hour = 12;
+        double snow = 0;        // görev çubuğunda biriken kar, 0..1
     };
 
     // Son girdiden beri geçen süreden (saniye) ne kadar meşgul olduğunu çıkarır. Tek bir fare hareketi seni

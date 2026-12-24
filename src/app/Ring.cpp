@@ -13,7 +13,7 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kRadius = 106, kButton = 22; // piksel
-constexpr double kStep = 34;                  // iki düğme arası, derece
+constexpr double kStep = 34, kSpan = 204;     // iki düğme arası ve bütün yay en çok, derece
 constexpr double kReach = kRadius + kButton + 22;
 constexpr double kMaxAge = 12;  // saniye; hiç seçilmezse
 constexpr double kFarFor = 1.2; // imleç bu kadar süre uzakta kalırsa
@@ -28,7 +28,7 @@ double easeOutBack(double t)
 
 QPointF offset(int i, int n, double tilt)
 {
-    const double a = (tilt + (i - (n - 1) / 2.0) * kStep) * kPi / 180;
+    const double a = (tilt + (i - (n - 1) / 2.0) * std::min(kStep, kSpan / std::max(1, n - 1))) * kPi / 180;
     return {std::sin(a) * kRadius, -std::cos(a) * kRadius};
 }
 

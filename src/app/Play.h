@@ -10,6 +10,7 @@
 #include <optional>
 
 class PetWindow;
+class Snow;
 class QWidget;
 
 // Gardi'nin kendi kendine oyunları: ekranın köşesinde futbol, görev çubuğunda çiçek toplama,
@@ -20,7 +21,7 @@ class QWidget;
 class Playground : public QObject {
     Q_OBJECT
 public:
-    enum class Kind { None, Football, Flowers, Beach, Broom };
+    enum class Kind { None, Football, Flowers, Beach, Broom, Sweep, Snowball, Snowman }; // son üçü kar yağarken
     class Activity;
 
     explicit Playground(PetWindow* pet, QObject* parent = nullptr);
@@ -38,6 +39,8 @@ public:
     static QString label(Kind k);
 
     PetWindow* pet() const { return m_pet; }
+    Snow* snow() const { return m_snow; }
+    void setSnow(Snow* s) { m_snow = s; }
 
 signals:
     void said(const QString& text, int ms);
@@ -49,6 +52,7 @@ signals:
 
 private:
     PetWindow* m_pet;
+    Snow* m_snow = nullptr;
     std::unique_ptr<Activity> m_act;
     bool m_shown = true;
 };

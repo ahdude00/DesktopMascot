@@ -167,7 +167,7 @@ int mindTest(const QString& path)
         for (double t = 0; t < total; t += dt) {
             idle = std::fmod(t, k.active + k.rest) < k.active ? 0 : idle + dt;
             m.observe(idle, 60, dt);
-            Mind::Context c{m.user(), k.working, int(t / 600) % 2 == 1, true, k.hour};
+            Mind::Context c{m.user(), k.working, int(t / 600) % 2 == 1, true, k.hour, std::min(1.0, std::fmod(t, 1800) / 1500)};
             sleep = std::max(0.0, sleep - dt);
             m.tick(dt, c, sleep > 0);
             dozed += sleep > 0 ? dt : 0;
@@ -683,6 +683,10 @@ int main(int argc, char* argv[])
     QAction* newYearA = newYear->addAction(QStringLiteral("Açık"));
     newYearA->setCheckable(true);
     newYearA->setChecked(brain.newYear());
+    QAction* snowA = newYear->addAction(QStringLiteral("Kar yağsın"));
+    snowA->setCheckable(true);
+    snowA->setChecked(brain.snowing());
+    QObject::connect(snowA, &QAction::toggled, &brain, &Brain::setSnowing);
     newYear->addSeparator();
     auto* sideGroup = new QActionGroup(&menu);
     for (int side : {-1, 1}) {
@@ -713,6 +717,7 @@ int main(int argc, char* argv[])
     // Menü kapanıp önceki pencere öne dönsün diye kısa bir gecikmeyle
     dev->addAction(QStringLiteral("Pencereyi salla"), &brain, [&brain] { QTimer::singleShot(600, &brain, &Brain::tryShake); });
     dev->addAction(QStringLiteral("Mola başlat"), &brain, &Brain::takeBreak);
+    dev->addAction(QStringLiteral("Karı hemen biriktir"), &brain, &Brain::fillSnow);
     dev->addAction(QStringLiteral("Yeni yıl kutlaması"), &brain, &Brain::celebrate);
     QAction* fastA = dev->addAction(QStringLiteral("Hızlı mod (uyarı 4 sn, mola 25 sn)"));
     fastA->setCheckable(true);

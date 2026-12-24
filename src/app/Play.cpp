@@ -1,205 +1,7 @@
-#include "Play.h"
-#include "PetWindow.h"
-#include "Util.h"
+#include "PlayCore.h"
+#include "Snow.h"
 
-#include <QLineF>
-#include <QGuiApplication>
-#include <QMouseEvent>
-#include <QPainter>
-#include <QPainterPath>
-#include <QScreen>
-#include <QStringList>
-#include <QTransform>
-#include <QWidget>
-#include <algorithm>
-#include <cmath>
-#include <functional>
-#include <vector>
-
-namespace {
-
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kGravity = 2600; // PetWindow ile aynı
-
-const QColor kOutline(23, 34, 42);
-const QColor kWood(0xC9, 0x8B, 0x5B), kWoodLo(0x9C, 0x65, 0x3D);
-const QColor kLeaf(0x4E, 0x9A, 0x3E), kLeafLo(0x35, 0x74, 0x2B);
-
-double smooth(double t)
-{
-    t = clampd(t, 0, 1);
-    return t * t * (3 - 2 * t);
-}
-
-double easeOutBack(double t)
-{
-    t = clampd(t, 0, 1);
-    const double c1 = 1.70158, c3 = c1 + 1, u = t - 1;
-    return 1 + c3 * u * u * u + c1 * u * u;
-}
-
-QPainterPath roundRect(double x, double y, double w, double h, double r)
-{
-    QPainterPath p;
-    p.addRoundedRect(QRectF(x, y, w, h), r, r);
-    return p;
-}
-
-QPainterPath circle(QPointF c, double r)
-{
-    QPainterPath p;
-    p.addEllipse(c, r, r);
-    return p;
-}
-
-QLinearGradient vgrad(double y0, double y1, const QColor& a, const QColor& b)
-{
-    QLinearGradient g(0, y0, 0, y1);
-    g.setColorAt(0, a);
-    g.setColorAt(1, b);
-    return g;
-}
-
-QPen roundPen(const QColor& c, double w)
-{
-    return QPen(c, w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-}
-
-void fillStroke(QPainter& p, const QPainterPath& path, const QBrush& fill, double w = 3)
-{
-    p.fillPath(path, fill);
-    p.strokePath(path, roundPen(kOutline, w));
-}
-
-QString pick(const QStringList& list)
-{
-    return list.at(int(rnd01() * list.size()) % list.size());
-}
-
-double lerp(double a, double b, double k) { return a + (b - a) * k; }
-
-// Sahne penceresi: şeffaf, her zaman üstte; içi küresel (ekran) koordinatlarında çizilir.
-// Boş pikseller tıklamayı alttaki pencereye geçirir.
-class PropWindow : public QWidget {
-public:
-    std::function<void(QPainter&)> paintFn;
-    std::function<bool(QMouseEvent*)> pressFn; // true dönerse tıklama işlendi
-
-    explicit PropWindow(Playground* pg)
-        : m_pg(pg)
-    {
-        setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool | Qt::NoDropShadowWindowHint
-                       | Qt::WindowDoesNotAcceptFocus);
-        setAttribute(Qt::WA_TranslucentBackground);
-        setAttribute(Qt::WA_ShowWithoutActivating);
-        setAttribute(Qt::WA_NoSystemBackground);
-        setWindowTitle(QStringLiteral("Gardi oyun"));
-    }
-
-    void setArea(const QRectF& r)
-    {
-        setGeometry(QRect(int(std::floor(r.left())), int(std::floor(r.top())), int(std::ceil(r.width())) + 1,
-                          int(std::ceil(r.height())) + 1));
-    }
-    // İstenen görünürlük; tam ekran uygulamada Playground hepsini gizler.
-    void want(bool on)
-    {
-        m_want = on;
-        setVisible(on && m_pg->shown());
-    }
-    bool wanted() const { return m_want; }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter p(this);
-        p.setCompositionMode(QPainter::CompositionMode_Source);
-        p.fillRect(rect(), Qt::transparent);
-        p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.translate(-pos());
-        if (paintFn)
-            paintFn(p);
-    }
-    void mousePressEvent(QMouseEvent* e) override
-    {
-        if (pressFn && pressFn(e))
-            return;
-        if (e->button() == Qt::RightButton)
-            emit m_pg->menuRequested(e->globalPosition().toPoint());
-        else if (e->button() == Qt::LeftButton)
-            emit m_pg->poked();
-    }
-
-private:
-    Playground* m_pg;
-    bool m_want = false;
-};
-
-} // namespace
-
-// ---------------------------------------------------------------- oyunların ortak tabanı
-
-class Playground::Activity {
-public:
-    explicit Activity(Playground* pg)
-        : pg(pg), pet(pg->pet()), S(pet->scale())
-    {
-    }
-    virtual ~Activity()
-    {
-        // Gardi'yi oyundan önceki hâline döndür
-        Robot& r = pet->robot();
-        r.held = Held::None;
-        r.bouquet.clear();
-        r.armPose = r.kick = r.shades = r.earCup = r.hat = 0;
-        pet->setSpeed(1);
-        pet->setLean(0);
-        if (pet->puppet())
-            pet->setPuppet(false);
-    }
-    virtual Kind kind() const = 0;
-    virtual bool begin() = 0;
-    virtual void step(double dt) = 0;
-    virtual void stop() = 0;
-    virtual bool done() const = 0;
-    virtual std::optional<Mood> mood() const { return Mood::Happy; }
-
-    void setShown(bool on)
-    {
-        for (PropWindow* w : wins)
-            w->setVisible(on && w->wanted());
-    }
-    QList<QWidget*> windows() const
-    {
-        QList<QWidget*> v;
-        for (PropWindow* w : wins)
-            if (w->isVisible())
-                v.append(w);
-        return v;
-    }
-
-protected:
-    PropWindow* makeWindow()
-    {
-        m_owned.push_back(std::make_unique<PropWindow>(pg));
-        wins.append(m_owned.back().get());
-        return m_owned.back().get();
-    }
-    void say(const QString& text, int ms) { emit pg->said(text, ms); }
-    void sfx(Sound::Fx fx, double pitch = 1, double gain = 1) { emit pg->sound(fx, pitch, gain); }
-    void feel(Mood m, double sec) { emit pg->moodFor(m, sec); }
-    Robot& robot() { return pet->robot(); }
-    double fx() const { return pet->feet().x(); }
-
-    Playground* pg;
-    PetWindow* pet;
-    double S;
-    QList<PropWindow*> wins;
-
-private:
-    std::vector<std::unique_ptr<PropWindow>> m_owned;
-};
+using namespace PlayKit;
 
 namespace {
 
@@ -1807,9 +1609,9 @@ bool Playground::start(Kind k)
     case Kind::Flowers: m_act = std::make_unique<Flowers>(this); break;
     case Kind::Beach: m_act = std::make_unique<Beach>(this); break;
     case Kind::Broom: m_act = std::make_unique<Broom>(this); break;
-    default: return false;
+    default: m_act = makeSnowActivity(this, k); break;
     }
-    if (!m_act->begin()) {
+    if (!m_act || !m_act->begin()) {
         m_act.reset();
         return false;
     }
@@ -1859,6 +1661,9 @@ QString Playground::label(Kind k)
     case Kind::Flowers: return QStringLiteral("Çiçek topla 🌼");
     case Kind::Beach: return QStringLiteral("Deniz keyfi 🏖️");
     case Kind::Broom: return QStringLiteral("Süpürgeyle uç 🧹");
+    case Kind::Sweep: return QStringLiteral("Kar süpür 🧹");
+    case Kind::Snowball: return QStringLiteral("Kar topu ❄️");
+    case Kind::Snowman: return QStringLiteral("Kardan adam ⛄");
     default: return {};
     }
 }

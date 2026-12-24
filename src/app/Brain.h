@@ -7,6 +7,7 @@
 #include "Pomodoro.h"
 #include "Ring.h"
 #include "Robot.h"
+#include "Snow.h"
 #include "Sound.h"
 #include "Tree.h"
 
@@ -54,6 +55,9 @@ public:
     void setNewYear(bool on);
     int treeSide() const { return m_tree.side(); }
     void setTreeSide(int side);
+    bool snowing() const { return m_snowWanted; } // temanın karı
+    void setSnowing(bool on);
+    void fillSnow(); // denemek için: hemen biriktirir
     void celebrate(); // yeni yıl kutlaması
     bool pomodoro() const { return m_pomodoro; } // 25/5 mola hatırlatıcısı
     void setPomodoro(bool on);
@@ -118,6 +122,7 @@ private:
     void clicked(int n);
     void openRing();
     void openPlayRing();
+    void openSnowRing();
     void openWordleRing();
     void bedtime();     // sen uyandırana kadar uyur
     void wake();
@@ -148,6 +153,8 @@ private:
     Ring m_ring;
     AskCard m_card;
     Tree m_tree;
+    Snow m_snow;
+    bool m_snowWanted = true;
     WindowShaker m_shaker;
     bool m_shake = true;
     QHash<quintptr, qint64> m_shookAt;
@@ -212,6 +219,7 @@ private:
     double m_purr = 0;
 
     qint64 m_playStarted = 0;
+    bool m_selfStart = false;     // oyun şu an kendiliğinden başlatılıyor
     bool m_selfPlay = false;      // oyunu kendi başlattı; sen işe dönünce toplar
     Playground::Kind m_lastPlay = Playground::Kind::None, m_pendingPlay = Playground::Kind::None;
     bool m_pendingChase = false;  // oyun toplanınca imleci kovalayacak

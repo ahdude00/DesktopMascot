@@ -448,8 +448,11 @@ void Robot::paint(QPainter& p, QPointF feet, double S) const
     }
 
     if (held != Held::None) {
-        const double a = aR * kPi / 180;
+        const double a = (heldSide < 0 ? aL : aR) * kPi / 180;
+        p.save();
+        p.scale(heldSide < 0 ? -1 : 1, 1);
         paintHeld(p, QPointF(38 + 30 * std::sin(a), -66 + 30 * std::cos(a)));
+        p.restore();
     }
     if (fx)
         paintFx(p);
@@ -611,6 +614,30 @@ void Robot::paintHeld(QPainter& p, QPointF hand) const
         umb.quadTo(-12, -72, 6, -60);
         umb.closeSubpath();
         fillStroke(p, umb, QColor(0x4F, 0xC3, 0xF7), 2);
+    } else if (held == Held::Snowball) {
+        QPainterPath ball;
+        ball.addEllipse(QPointF(3, 1), 10, 10);
+        QRadialGradient g(QPointF(-1, -4), 16);
+        g.setColorAt(0, Qt::white);
+        g.setColorAt(1, QColor(0xA9, 0xC3, 0xE0));
+        fillStroke(p, ball, g, 2.4);
+    } else if (held == Held::Broom) {
+        // Sapı elden geçer, süpürgesi yere değer; sapın eğimi kolun açısıyla değişir
+        p.rotate(-24 - (armAngle - 40) * .9);
+        p.translate(0, -7);
+        fillStroke(p, roundRect(-3, -48, 6, 74, 3), QColor(0xB5, 0x7A, 0x48), 2.4);
+        QPainterPath straw;
+        straw.moveTo(-6, 24);
+        straw.lineTo(6, 24);
+        straw.quadTo(12, 36, 17, 50);
+        straw.lineTo(-13, 50);
+        straw.quadTo(-10, 36, -6, 24);
+        straw.closeSubpath();
+        fillStroke(p, straw, vgrad(24, 50, QColor(0xF6, 0xCB, 0x5E), QColor(0xD0, 0x94, 0x2C)), 2.4);
+        p.setPen(roundPen(QColor(0x9C, 0x6A, 0x1E, 170), 1.6));
+        for (int i = -1; i <= 2; ++i)
+            p.drawLine(QPointF(i * 2.4, 31), QPointF(i * 5.4, 47));
+        fillStroke(p, roundRect(-7, 20, 14, 7, 2.5), QColor(0xD6, 0x3A, 0x5A), 2.2);
     } else if (held == Held::Coffee) {
         // Üstünde kalp olan kupa, tüten buhar
         QPainterPath handle;
@@ -675,8 +702,10 @@ void Robot::armAngles(double& aL, double& aR) const
         const double k = clampd(m_waveT * 4, 0, 1);
         aR += (150 + std::sin(m_time * 13) * 24 - aR) * k;
     }
-    if (armPose > 0)
-        aR += (armAngle - aR) * std::min(1.0, armPose);
+    if (armPose > 0) {
+        double& a = heldSide < 0 ? aL : aR;
+        a += (armAngle - a) * std::min(1.0, armPose);
+    }
     if (grab > 0) {
         // Tutan kol yana-yukarı uzanır ve çekiştirirken titrer; öbür kol da gayretle kalkar.
         double& hold = grabSide < 0 ? aL : aR;
