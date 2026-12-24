@@ -1,9 +1,17 @@
 #pragma once
 
+#include "AskCard.h"
 #include "ClaudeBridge.h"
+#include "Mind.h"
 #include "Play.h"
+#include "Pomodoro.h"
+#include "Ring.h"
 #include "Robot.h"
+#include "Snow.h"
 #include "Sound.h"
+#include "Tree.h"
+
+#include "WindowShaker.h"
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -30,19 +38,44 @@ public:
     bool fastMode() const { return m_fast; }
     void setFastMode(bool on);
 
-    void jump();
-    void wave();
-    void walk();
-    void joke();
     void wordle(int length);
     void chase();
     void play(Playground::Kind k); // menüden: futbol, çiçek, deniz
     Playground& playground() { return m_play; }
     void simulate(ClaudeEvent::Kind kind);
+    void simulateAsk();  // sahte bir izin kartı
+    void simulateWork(); // 20 saniyelik sahte bir Claude çalışması
+    bool claudeWorking() const { return m_working; }
     void dismissAlerts();
+    bool hasAlerts() const { return !m_alerts.isEmpty(); }
+    bool quiet() const { return m_clock.elapsed() < m_quietUntil; }
+    void setQuiet(bool on); // bir saat: ses ve balon yok, uyarı yalnızca ışıkla
+    void closeRing() { m_ring.dismiss(); }
+    const Character& character() const;
+    void setCharacter(const Character& c); // hemen değişir ve hatırlanır
+    bool newYear() const { return m_newYear; } // yılbaşı teması: köşede ağaç, Gardi'de şapka
+    void setNewYear(bool on);
+    int treeSide() const { return m_tree.side(); }
+    void setTreeSide(int side);
+    bool snowing() const { return m_snowWanted; } // temanın karı
+    void setSnowing(bool on);
+    void fillSnow(); // denemek için: hemen biriktirir
+    void celebrate(); // yeni yıl kutlaması
+    bool pomodoro() const { return m_pomodoro; } // 25/5 mola hatırlatıcısı
+    void setPomodoro(bool on);
+    void takeBreak();
+    bool shakeWindow() const { return m_shake; } // Claude beklerken penceresini salla
+    void setShakeWindow(bool on);
+    void tryShake(); // denemek için: Claude'un son penceresini, bilinmiyorsa öndekini
+    void goToTerminal(); // Claude'un en son çalıştığı pencere
 
 public slots:
     void onClaudeEvent(const ClaudeEvent& e);
+    void onAsk(const PermissionAsk& a);
+    void onAskGone(quint64 id);
+
+signals:
+    void askAnswered(quint64 id, PermissionAsk::Decision d);
 
 private:
     struct Alert {
@@ -57,12 +90,30 @@ private:
     void tick();
     Mood resolveMood();
     void setTemp(Mood m, double sec);
-    void say(const QString& text, int ms = 0);
+    void say(const QString& text, int ms = 0, bool always = false); // always: sessizken de (sen istedin)
     void restoreBubble();
     void pauseAuto(double sec);
     void autoAct();
+    void tellJoke();
+    void trackWork(const ClaudeEvent& e);
+    void updateWork(double dt);
+    void updateBreak(double dt);
+    void updateCoffee(double dt);
+    void updateNewYear(double dt);
+    void callToWindow(quintptr hwnd); // seni bekleyen pencereye tırmanıp sallar
+    bool startShake(quintptr hwnd, bool hold = false);
+    void updateClimb();
+    // Uyarı yok ya da yalnızca "bitti" haberi var ve gördün sayılır: Gardi ışığı yanık, kendi işine döner
+    bool settled() const;
+    void onToolFail();
+    Mind::Context context() const;
 
     void addAlert(const ClaudeEvent& e, bool allowSoft);
+    void updateAsks(double dt);
+    void showAsk();                         // sıradaki isteği karta koyar, yoksa kartı kapatır
+    void onAskChoice(AskCard::Choice c);
+    void releaseAsks(const QString& session, const QString& toolHash = {}); // karar vermeden bırakır; boş: hepsi
+    bool hasAsk(const QString& session) const;
     void removeAlerts(const QString& sessionId, bool onlyWaiting);
     void updateAlerts(double dt);
     void onLevel(int level);
@@ -71,6 +122,16 @@ private:
     QString alertText() const;
 
     void onPoked();
+    void onTucked();
+    int countClick();   // art arda kaçıncı tıklama (çift tıklama 2)
+    void clicked(int n);
+    void openRing();
+    void openPlayRing();
+    void openSnowRing();
+    void openWordleRing();
+    void bedtime();     // sen uyandırana kadar uyur
+    void wake();
+    bool wantsSleep() const { return m_base == Mood::Asleep || m_bedtime; }
     void onPetted();
     void onReleased(bool shaken);
     void onLanded(double impact, bool fellOff);
@@ -78,7 +139,6 @@ private:
     void onRiding();
     void onCaught();
     void onChaseEnded(PetWindow::ChaseEnd how);
-    void boredPlay();
     void onBedPoked();
     bool grumbleInBed(); // "Uyuyor" seçiliyken yataktan kalkmak istemez
     void onUserBack();
@@ -95,6 +155,22 @@ private:
     PetWindow* m_pet;
     Bubble* m_bubble;
     Playground m_play;
+    Ring m_ring;
+    AskCard m_card;
+    Tree m_tree;
+    Snow m_snow;
+    bool m_snowWanted = true;
+    WindowShaker m_shaker;
+    bool m_shake = true;
+    QHash<quintptr, qint64> m_shookAt;
+    quintptr m_climbTo = 0;       // tırmanmayı beklediği pencere
+    qint64 m_climbUntil = 0;
+    bool m_newYear = true, m_treeVisit = false;
+    int m_greetedYear = 0; // yeni yılı en son hangi yıl kutladı
+
+    Pomodoro m_pomo;
+    bool m_pomodoro = true;
+    double m_sipT = 0;
     QTimer m_timer, m_bubbleTimer;
     QElapsedTimer m_frame, m_clock;
 
@@ -102,16 +178,46 @@ private:
     std::optional<std::pair<Mood, qint64>> m_temp;
     bool m_auto = true, m_fast = false;
     bool m_sleeping = false, m_away = false, m_busy = false;
-    double m_idle = 0, m_nextAuto = 10;
+    double m_idle = 0, m_nextAuto = 4;
+    Mind m_mind;
     qint64 m_autoPauseUntil = 0, m_lastPoll = -1000, m_softUntil = 0;
 
     QList<Alert> m_alerts;
     QHash<QString, quintptr> m_sessionWindows;
+
+    // Claude'un şu an çalıştığı oturumlar
+    struct Work {
+        bool on = false;
+        qint64 last = 0;      // son olay
+        qint64 stopped = -100000;
+    };
+    QHash<QString, Work> m_work;
+    bool m_working = false;       // en az bir oturum çalışıyor
+    double m_lookUpT = 0;         // masadayken başını kaldırıp bakıyor
+    QList<qint64> m_fails;
+    qint64 m_lastFailFace = -10000000;
     int m_level = 0;
+    bool m_wasSettled = true;
+    qint64 m_nagUntil = 0; // seviye arttı: bu ana kadar oyuna dönmez
     double m_actT = 0;
+    struct Ask {
+        PermissionAsk a;
+        double age = 0, present = 0; // toplam bekleme; bunun sen buradayken geçeni
+    };
+    QList<Ask> m_asks;
+    quint64 m_shownAsk = 0;
     QList<qint64> m_clicks;
+    qint64 m_sulkUntil = 0;         // çok tıklandı, kızgın: bir süre tıklamaya bakmaz
+    int m_streak = 0;               // çift tıklama hızında art arda tıklama
+    QString m_lastSession;          // en son mesaj yazdığın oturum
+    qint64 m_quietUntil = -1;
+    bool m_bedtime = false;         // "Uyu" dedin
+    std::optional<Playground::Kind> m_wantPlay; // yere inince başlayacak oyun
+    qint64 m_wantPlayUntil = 0;
     bool m_edgePeek = false; // kenara yürüyor, varınca aşağı bakacak
-    qint64 m_lastAutoChase = -10000000;
+    qint64 m_inviteUntil = 0; // kovalamaca daveti geçerli: tıklarsan başlar
+    qint64 m_dozeUntil = 0;
+    qint64 m_welcomeUntil = 0;   // "sen yokken…" balonu okunana kadar uyarılar kendiliğinden kapanmaz
     qint64 m_bedLingerUntil = 0; // uyandıktan sonra yatakta biraz daha gerinir
 
     bool m_talkPending = false;  // balon açıldı; başka bir ses çalmazsa bip bop der
@@ -121,9 +227,11 @@ private:
     int m_soundDream = -1;
     double m_purr = 0;
 
-    qint64 m_lastInteract = 0;    // en son ne zaman Gardi'yle ilgilendin
-    qint64 m_playReadyAt = 0;     // iki oyun arasında biraz ara
-    Playground::Kind m_lastPlay = Playground::Kind::None, m_pendingPlay = Playground::Kind::None;
+    qint64 m_playStarted = 0;
+    bool m_selfStart = false;     // oyun şu an kendiliğinden başlatılıyor
+    bool m_selfPlay = false;      // oyunu kendi başlattı; sen işe dönünce toplar
+    Playground::Kind m_lastPlay = Playground::Kind::None, m_playBefore = Playground::Kind::None, m_pendingPlay = Playground::Kind::None;
+    bool m_pendingChase = false;  // oyun toplanınca imleci kovalayacak
     double m_snoreT = 3;
     int m_sleepSounds = 0; // bu uykuda kalan horlama/rüya sesi hakkı; bütün gün horlamasın
 };

@@ -1,7 +1,9 @@
 #include "BedWindow.h"
 #include "Brain.h"
+#include "Character.h"
 #include "Bubble.h"
 #include "ClaudeBridge.h"
+#include "Mind.h"
 #include "PetWindow.h"
 #include "Play.h"
 #include "Sound.h"
@@ -18,14 +20,15 @@
 #include <QSystemTrayIcon>
 #include <QTextStream>
 #include <QTimer>
+#include <map>
 #include <optional>
 
 namespace {
 
-// Geliştirici aracı: tüm duyguları tek bir PNG'ye çizer.  Gardi.exe --sheet duygular.png
-int renderSheet(const QString& path)
+// Geliştirici aracı: tüm duyguları tek bir PNG'ye çizer.  Gardi.exe --sheet duygular.png [porsuk]
+int renderSheet(const QString& path, const Character& who)
 {
-    const int cellW = 260, cellH = 300, cols = 7;
+    const int cellW = who.animal() ? 400 : 260, cellH = 300, cols = 7;
     const int rows = (int(Mood::Count) + cols - 1) / cols;
     QImage img(cellW * cols, cellH * rows, QImage::Format_ARGB32_Premultiplied);
     img.fill(QColor(0xBF, 0xDC, 0xE6));
@@ -33,6 +36,7 @@ int renderSheet(const QString& path)
     p.setRenderHint(QPainter::Antialiasing);
     for (int i = 0; i < int(Mood::Count); ++i) {
         Robot r{Mood(i)};
+        r.setCharacter(who);
         for (int f = 0; f < 30; ++f)
             r.update(1.0 / 60); // parçacıklar belirsin
         const QPointF feet((i % cols) * cellW + cellW / 2.0, (i / cols) * cellH + cellH - 20);
@@ -132,6 +136,77 @@ int wordleTest(const QString& path)
             ts << " " << Wordle::upper(t.word) << (t.wild ? "*" : "") << "/" << Wordle::upper(t.second) << "("
                << qRound(t.coverage) << ")";
         }
+        ts << "\n";
+    }
+    return 0;
+}
+
+// Geliştirici aracı: davranış seçimini her durum için dört saat hızlandırılmış zamanda dener ve neyi ne
+// kadar yaptığını yazar.  Gardi.exe --mind-test sonuc.txt
+int mindTest(const QString& path)
+{
+    QFile out(path);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Text))
+        return 1;
+    QTextStream ts(&out);
+    struct Case {
+        const char* name;
+        double active, rest; // sırayla kaç saniye klavye başında, kaç saniye duruyor
+        bool working;
+        int hour;
+    };
+    const Case cases[] = {{"durmadan yaziyor", 60, 3, false, 14},     {"yaziyor, Claude calisiyor", 60, 3, true, 14},
+                          {"ara sira dokunuyor", 2, 9, false, 14},    {"calisip mola veriyor", 300, 55, false, 14},
+                          {"Claude'u bekliyor", 10, 50, true, 14},    {"gece, ara sira", 2, 9, false, 2},
+                          {"basinda degil", 0, 1e9, false, 14}};
+    for (const Case& k : cases) {
+        Mind m;
+        std::map<Mind::Act, int> n;
+        double next = 10, sleep = 0, play = 0, played = 0, idle = 0, dozed = 0;
+        int repeats = 0, inFocus = 0;
+        Mind::Act last = Mind::Act::Rest;
+        const double dt = .1, total = 4 * 3600;
+        for (double t = 0; t < total; t += dt) {
+            idle = std::fmod(t, k.active + k.rest) < k.active ? 0 : idle + dt;
+            m.observe(idle, 60, dt);
+            Mind::Context c;
+            c.user = m.user();
+            c.working = k.working;
+            c.onWindow = int(t / 600) % 2 == 1;
+            c.canHop = true;
+            c.hour = k.hour;
+            c.snow = std::min(1.0, std::fmod(t, 400) / 300);
+            sleep = std::max(0.0, sleep - dt);
+            m.tick(dt, c, sleep > 0);
+            dozed += sleep > 0 ? dt : 0;
+            if (play > 0) {
+                play -= dt;
+                played += dt;
+                if (play <= 0) {
+                    m.played(25);
+                    play = 0;
+                }
+                continue;
+            }
+            if (sleep > 0 || (next -= dt) > 0)
+                continue;
+            const Mind::Act a = m.choose(c);
+            next = m.pause(c);
+            ++n[a];
+            repeats += a == last && a != Mind::Act::Rest && a != Mind::Act::Look;
+            last = a;
+            inFocus += c.user == Mind::User::Focused && a > Mind::Act::Doze;
+            if (a == Mind::Act::Game)
+                play = 25;
+            if (a == Mind::Act::Sweep)
+                play = 12;
+            if (a == Mind::Act::Doze)
+                sleep = 30;
+        }
+        ts << k.name << ": oyun %" << qRound(100 * played / total) << ", kestirme %" << qRound(100 * dozed / total)
+           << ", art arda tekrar " << repeats << ", mesgulken hareket " << inFocus << "\n   saatte:";
+        for (const auto& [a, count] : n)
+            ts << " " << Mind::name(a) << " " << QString::number(count / 4.0, 'f', 1);
         ts << "\n";
     }
     return 0;
@@ -523,7 +598,7 @@ int main(int argc, char* argv[])
 
     const QStringList args = app.arguments();
     if (const qsizetype i = args.indexOf(QStringLiteral("--sheet")); i >= 0 && i + 1 < args.size())
-        return renderSheet(args.at(i + 1));
+        return renderSheet(args.at(i + 1), Character::byId(args.value(i + 2)));
     if (const qsizetype i = args.indexOf(QStringLiteral("--physics-test")); i >= 0 && i + 1 < args.size())
         return physicsTest(args.at(i + 1));
     if (const qsizetype i = args.indexOf(QStringLiteral("--play-test")); i >= 0 && i + 1 < args.size())
@@ -538,6 +613,8 @@ int main(int argc, char* argv[])
         return bedTest(args.at(i + 1));
     if (const qsizetype i = args.indexOf(QStringLiteral("--wordle-test")); i >= 0 && i + 1 < args.size())
         return wordleTest(args.at(i + 1));
+    if (const qsizetype i = args.indexOf(QStringLiteral("--mind-test")); i >= 0 && i + 1 < args.size())
+        return mindTest(args.at(i + 1));
 
     if (!WinSys::acquireSingleInstance())
         return 0; // Gardi zaten çalışıyor
@@ -566,53 +643,17 @@ int main(int argc, char* argv[])
     if (!bridge.listen())
         qWarning("Claude köprüsü açılamadı: %s", qPrintable(ClaudeBridge::serverName()));
     QObject::connect(&bridge, &ClaudeBridge::eventReceived, &brain, &Brain::onClaudeEvent);
+    QObject::connect(&bridge, &ClaudeBridge::askReceived, &brain, &Brain::onAsk);
+    QObject::connect(&bridge, &ClaudeBridge::askGone, &brain, &Brain::onAskGone);
+    QObject::connect(&brain, &Brain::askAnswered, &bridge, &ClaudeBridge::answer);
 
+    // Sağ tık menüsünde yalnızca ayarlar var; komutlar Gardi'nin üstünde (Brain::openRing).
     QMenu menu;
-    QMenu* moods = menu.addMenu(QStringLiteral("Duygu"));
-    auto* moodGroup = new QActionGroup(&menu);
-    for (int i = 0; i < int(Mood::Count); ++i) {
-        const Mood m = Mood(i);
-        QAction* a = moods->addAction(moodDef(m).label);
-        a->setCheckable(true);
-        a->setChecked(m == brain.baseMood());
-        moodGroup->addAction(a);
-        QObject::connect(a, &QAction::triggered, &brain, [&brain, m] { brain.setBaseMood(m); });
-    }
-    menu.addAction(QStringLiteral("Zıpla"), &brain, &Brain::jump);
-    menu.addAction(QStringLiteral("El salla"), &brain, &Brain::wave);
-    menu.addAction(QStringLiteral("Yürü"), &brain, &Brain::walk);
-    menu.addAction(QStringLiteral("Şaka yap"), &brain, &Brain::joke);
-    menu.addAction(QStringLiteral("İmleci kovala"), &brain, &Brain::chase);
-    QMenu* play = menu.addMenu(QStringLiteral("Oyna"));
-    for (Playground::Kind k : {Playground::Kind::Football, Playground::Kind::Flowers, Playground::Kind::Beach, Playground::Kind::Broom})
-        play->addAction(Playground::label(k), &brain, [&brain, k] { brain.play(k); });
-    QMenu* wordle = menu.addMenu(QStringLiteral("Wordle ilk kelime"));
-    for (int n = 5; n <= 8; ++n)
-        wordle->addAction(QStringLiteral("%1 harfli").arg(n), &brain, [&brain, n] { brain.wordle(n); });
-    menu.addAction(QStringLiteral("Gardi'yi buraya çağır"), &pet, &PetWindow::recall);
-    menu.addSeparator();
-
-    QMenu* test = menu.addMenu(QStringLiteral("Test bildirimi"));
-    test->addAction(QStringLiteral("Görev bitti"), &brain, [&brain] { brain.simulate(ClaudeEvent::Stop); });
-    test->addAction(QStringLiteral("İzin istiyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Permission); });
-    test->addAction(QStringLiteral("Soru soruyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Question); });
-    menu.addAction(QStringLiteral("Bildirimleri kapat"), &brain, &Brain::dismissAlerts);
-    menu.addSeparator();
-
-    QAction* autoA = menu.addAction(QStringLiteral("Kendi haline bırak"));
-    autoA->setCheckable(true);
-    autoA->setChecked(brain.autoMode());
-    QObject::connect(autoA, &QAction::toggled, &brain, [&brain](bool on) { brain.setAutoMode(on); });
-
-    QAction* fastA = menu.addAction(QStringLiteral("Hızlı test modu (seviyeler 4 sn)"));
-    fastA->setCheckable(true);
-    fastA->setChecked(brain.fastMode());
-    QObject::connect(fastA, &QAction::toggled, &brain, &Brain::setFastMode);
+    QAction* dismissA = menu.addAction(QStringLiteral("Bildirimi kapat"), &brain, &Brain::dismissAlerts);
 
     QMenu* sound = menu.addMenu(QStringLiteral("Ses"));
     QAction* soundOn = sound->addAction(QStringLiteral("Sesler açık"));
     soundOn->setCheckable(true);
-    soundOn->setChecked(Sound::enabled());
     QObject::connect(soundOn, &QAction::toggled, [](bool on) { Sound::setEnabled(on); });
     sound->addSeparator();
     auto* volGroup = new QActionGroup(&menu);
@@ -627,11 +668,86 @@ int main(int argc, char* argv[])
             Sound::play(Sound::Fx::Chirp, 1, 1);
         });
     }
-    sound->addSeparator();
+
+    // Birden çok karakter olunca görünür
+    QMenu* characters = menu.addMenu(QStringLiteral("Karakter"));
+    characters->menuAction()->setVisible(Character::all().size() > 1);
+    auto* characterGroup = new QActionGroup(&menu);
+    for (const Character* c : Character::all()) {
+        QAction* a = characters->addAction(QIcon(Robot::renderIcon(32, *c)), c->name());
+        a->setCheckable(true);
+        a->setChecked(c == &brain.character());
+        characterGroup->addAction(a);
+    }
+
+    QMenu* moods = menu.addMenu(QStringLiteral("Ruh hâli"));
+    auto* moodGroup = new QActionGroup(&menu);
+    for (int i = 0; i < int(Mood::Count); ++i) {
+        const Mood m = Mood(i);
+        QAction* a = moods->addAction(moodDef(m).label);
+        a->setCheckable(true);
+        moodGroup->addAction(a);
+        QObject::connect(a, &QAction::triggered, &brain, [&brain, m] { brain.setBaseMood(m); });
+    }
+
+    QAction* breakA = menu.addAction(QStringLiteral("25/5 mola hatırlatıcısı"));
+    breakA->setCheckable(true);
+    breakA->setChecked(brain.pomodoro());
+    QObject::connect(breakA, &QAction::toggled, &brain, &Brain::setPomodoro);
+
+    QAction* shakeA = menu.addAction(QStringLiteral("Claude beklerken penceresini salla"));
+    shakeA->setCheckable(true);
+    shakeA->setChecked(brain.shakeWindow());
+    QObject::connect(shakeA, &QAction::toggled, &brain, &Brain::setShakeWindow);
+
+    QMenu* newYear = menu.addMenu(QStringLiteral("Yılbaşı teması"));
+    QAction* newYearA = newYear->addAction(QStringLiteral("Açık"));
+    newYearA->setCheckable(true);
+    newYearA->setChecked(brain.newYear());
+    QAction* snowA = newYear->addAction(QStringLiteral("Kar yağsın"));
+    snowA->setCheckable(true);
+    snowA->setChecked(brain.snowing());
+    QObject::connect(snowA, &QAction::toggled, &brain, &Brain::setSnowing);
+    newYear->addSeparator();
+    auto* sideGroup = new QActionGroup(&menu);
+    for (int side : {-1, 1}) {
+        QAction* a = newYear->addAction(side < 0 ? QStringLiteral("Ağaç solda") : QStringLiteral("Ağaç sağda"));
+        a->setCheckable(true);
+        a->setChecked(brain.treeSide() == side);
+        sideGroup->addAction(a);
+        QObject::connect(a, &QAction::triggered, &brain, [&brain, side] { brain.setTreeSide(side); });
+    }
+
+    QAction* autoA = menu.addAction(QStringLiteral("Kendi haline bırak"));
+    autoA->setCheckable(true);
+    autoA->setChecked(brain.autoMode());
+    QObject::connect(autoA, &QAction::toggled, &brain, [&brain](bool on) { brain.setAutoMode(on); });
+
+    QAction* startA = menu.addAction(QStringLiteral("Windows ile başlat"));
+    startA->setCheckable(true);
+    startA->setChecked(WinSys::startupEnabled());
+    QObject::connect(startA, &QAction::toggled, [](bool on) { WinSys::setStartupEnabled(on); });
+
+    QMenu* dev = menu.addMenu(QStringLiteral("Deneme"));
+    dev->addAction(QStringLiteral("Claude çalışıyor (20 sn)"), &brain, &Brain::simulateWork);
+    dev->addAction(QStringLiteral("Claude hata aldı"), &brain, [&brain] { brain.simulate(ClaudeEvent::Error); });
+    dev->addAction(QStringLiteral("Claude işini bitirdi"), &brain, [&brain] { brain.simulate(ClaudeEvent::Stop); });
+    dev->addAction(QStringLiteral("Claude izin istiyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Permission); });
+    dev->addAction(QStringLiteral("İzin kartı"), &brain, &Brain::simulateAsk);
+    dev->addAction(QStringLiteral("Claude soru soruyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Question); });
+    // Menü kapanıp önceki pencere öne dönsün diye kısa bir gecikmeyle
+    dev->addAction(QStringLiteral("Pencereyi salla"), &brain, [&brain] { QTimer::singleShot(600, &brain, &Brain::tryShake); });
+    dev->addAction(QStringLiteral("Mola başlat"), &brain, &Brain::takeBreak);
+    dev->addAction(QStringLiteral("Karı hemen biriktir"), &brain, &Brain::fillSnow);
+    dev->addAction(QStringLiteral("Yeni yıl kutlaması"), &brain, &Brain::celebrate);
+    QAction* fastA = dev->addAction(QStringLiteral("Hızlı mod (uyarı 4 sn, mola 25 sn)"));
+    fastA->setCheckable(true);
+    fastA->setChecked(brain.fastMode());
+    QObject::connect(fastA, &QAction::toggled, &brain, &Brain::setFastMode);
+    dev->addSeparator();
     // Bütün sesleri sırayla çalar; sonunda iki saniye mırlar.
-    sound->addAction(QStringLiteral("Bütün sesleri dinle"), &app, [] {
-        if (!Sound::enabled())
-            Sound::setEnabled(true);
+    dev->addAction(QStringLiteral("Bütün sesleri dinle"), &app, [soundOn] {
+        soundOn->setChecked(true); // kapalıysa açar; menüdeki işaret de güncellenir
         int at = 0;
         for (int i = 0; i < int(Sound::Fx::Count); ++i) {
             QTimer::singleShot(at, [i] { Sound::play(Sound::Fx(i)); });
@@ -640,7 +756,7 @@ int main(int argc, char* argv[])
         QTimer::singleShot(at, [] { Sound::setPurr(1); });
         QTimer::singleShot(at + 2500, [] { Sound::setPurr(0); });
     });
-    QMenu* one = sound->addMenu(QStringLiteral("Tek tek dinle"));
+    QMenu* one = dev->addMenu(QStringLiteral("Tek tek dinle"));
     for (int i = 0; i < int(Sound::Fx::Count); ++i)
         one->addAction(Sound::name(Sound::Fx(i)), &app, [i] { Sound::play(Sound::Fx(i)); });
     one->addAction(QStringLiteral("Mırlama"), &app, [] {
@@ -648,17 +764,45 @@ int main(int argc, char* argv[])
         QTimer::singleShot(2500, [] { Sound::setPurr(0); });
     });
 
-    QAction* startA = menu.addAction(QStringLiteral("Windows ile başlat"));
-    startA->setCheckable(true);
-    startA->setChecked(WinSys::startupEnabled());
-    QObject::connect(startA, &QAction::toggled, [](bool on) { WinSys::setStartupEnabled(on); });
-
     menu.addSeparator();
     menu.addAction(QStringLiteral("Çıkış"), &app, &QCoreApplication::quit);
 
-    QSystemTrayIcon tray(QIcon(Robot::renderIcon(64)));
+    // Tepsi menüsü: ona ulaşamadığında gerekenler, sonra aynı ayarlar
+    QMenu trayMenu;
+    trayMenu.addAction(QStringLiteral("Buraya çağır"), &pet, &PetWindow::recall);
+    QAction* quietA = trayMenu.addAction(QStringLiteral("Bir saat sessiz kal"));
+    quietA->setCheckable(true);
+    QObject::connect(quietA, &QAction::triggered, &brain, [&brain](bool on) { brain.setQuiet(on); });
+    trayMenu.addSeparator();
+    trayMenu.addActions(menu.actions());
+
+    // Durum düğmelerden de değişebilir; işaretler açılırken tazelenir
+    auto refresh = [&] {
+        brain.closeRing();
+        dismissA->setVisible(brain.hasAlerts());
+        soundOn->setChecked(Sound::enabled());
+        moodGroup->actions().at(int(brain.baseMood()))->setChecked(true);
+        quietA->setChecked(brain.quiet());
+    };
+    refresh();
+    QObject::connect(&menu, &QMenu::aboutToShow, &brain, refresh);
+    QObject::connect(&trayMenu, &QMenu::aboutToShow, &brain, refresh);
+
+    auto trayIcon = [&brain] { return QIcon(Robot::renderIcon(64, brain.character(), brain.newYear())); };
+    QSystemTrayIcon tray(trayIcon());
+    for (qsizetype i = 0; i < characterGroup->actions().size(); ++i) {
+        const Character* c = Character::all()[size_t(i)];
+        QObject::connect(characterGroup->actions().at(i), &QAction::triggered, &brain, [&, c] {
+            brain.setCharacter(*c);
+            tray.setIcon(trayIcon());
+        });
+    }
+    QObject::connect(newYearA, &QAction::toggled, &brain, [&](bool on) {
+        brain.setNewYear(on);
+        tray.setIcon(trayIcon());
+    });
     tray.setToolTip(QStringLiteral("Gardi"));
-    tray.setContextMenu(&menu);
+    tray.setContextMenu(&trayMenu);
     tray.show();
     QObject::connect(&tray, &QSystemTrayIcon::activated, &pet, [&pet](QSystemTrayIcon::ActivationReason r) {
         if (r == QSystemTrayIcon::DoubleClick)

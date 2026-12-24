@@ -1,6 +1,16 @@
 cmake_minimum_required(VERSION 3.21)
 project(myGuard VERSION 0.1.0 LANGUAGES CXX)
 
+# Yayın alırken etiketten gelir: -DGARDI_VERSION=1.2.3 (ya da 1.2.3-beta1)
+if(NOT GARDI_VERSION)
+    set(GARDI_VERSION ${PROJECT_VERSION})
+endif()
+string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" GARDI_VERSION_NUMBER "${GARDI_VERSION}")
+if(NOT GARDI_VERSION_NUMBER)
+    message(FATAL_ERROR "GARDI_VERSION 1.2.3 biciminde olmali: ${GARDI_VERSION}")
+endif()
+string(REPLACE "." "," GARDI_VERSION_COMMAS "${GARDI_VERSION_NUMBER},0")
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
@@ -19,21 +29,37 @@ add_executable(Gardi WIN32
     src/app/Util.h
     src/app/Robot.h src/app/Robot.cpp
     src/app/Moods.cpp
+    src/app/PaintKit.h
+    src/app/Character.h src/app/Character.cpp
+    src/app/Animal.h src/app/Animal.cpp
+    src/app/Badger.h src/app/Badger.cpp
+    src/app/Sculpt.h src/app/Sculpt.cpp
     src/app/PetWindow.h src/app/PetWindow.cpp
     src/app/Bubble.h src/app/Bubble.cpp
+    src/app/Ring.h src/app/Ring.cpp
+    src/app/AskCard.h src/app/AskCard.cpp
     src/app/BedWindow.h src/app/BedWindow.cpp
     src/app/Dreams.h src/app/Dreams.cpp
     src/app/Sound.h src/app/Sound.cpp
-    src/app/Play.h src/app/Play.cpp
+    src/app/Play.h src/app/PlayCore.h src/app/Play.cpp src/app/SnowPlay.cpp src/app/AnimalPlay.cpp
     src/app/Brain.h src/app/Brain.cpp
+    src/app/Mind.h src/app/Mind.cpp
+    src/app/Pomodoro.h
+    src/app/Tree.h src/app/Tree.cpp
+    src/app/Snow.h src/app/Snow.cpp
     src/app/ClaudeBridge.h src/app/ClaudeBridge.cpp
     src/app/WinSys.h src/app/WinSys.cpp
+    src/app/WindowShaker.h src/app/WindowShaker.cpp
     src/app/Wordle.h src/app/Wordle.cpp
 )
+if(WIN32)
+    configure_file(src/app/gardi.rc.in gardi.rc @ONLY)
+    target_sources(Gardi PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gardi.rc)
+endif()
 target_link_libraries(Gardi PRIVATE Qt6::Widgets Qt6::Network Qt6::Multimedia user32 shell32 dwmapi)
 
 # gardi-notify: Claude Code hook'larının çağırdığı, Qt'siz küçük istemci
-add_executable(gardi-notify src/notify/main.cpp)
+add_executable(gardi-notify src/notify/main.cpp src/notify/Payload.h)
 
 # Qt DLL'lerini exe'nin yanına kopyala
 find_program(WINDEPLOYQT windeployqt HINTS "${Qt6_DIR}/../../../bin")

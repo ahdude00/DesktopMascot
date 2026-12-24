@@ -1,0 +1,199 @@
+name: Sürüm
+
+# v1.2.3 gibi bir etiket gönderilince Windows'ta derler, kurulum dosyasını ve zip'i Releases sayfasında yayınlar.
+# Pull request'lerde ve elle çalıştırınca aynı derlemeyi yapar ama yayınlamaz.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: surum-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  QT_VERSION: "6.8.3"
+
+jobs:
+  derle:
+    name: Windows derlemesi
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Sürüm numarası
+        id: surum
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $v = $env:GITHUB_REF_NAME.Substring(1)
+            if ($v -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { throw "Etiket v1.2.3 ya da v1.2.3-beta1 biçiminde olmalı: $env:GITHUB_REF_NAME" }
+          } else {
+            $v = "0.0.0-dev$env:GITHUB_RUN_NUMBER"
+          }
+          "tam=$v" >> $env:GITHUB_OUTPUT
+          "sayi=$($v -replace '-.*')" >> $env:GITHUB_OUTPUT
+
+      - name: Qt önbelleği
+        id: qt
+        uses: actions/cache@v6
+        with:
+          path: C:\Qt
+          key: qt-${{ env.QT_VERSION }}-msvc2022_64-multimedia
+
+      - name: Qt'yi indir
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install --disable-pip-version-check aqtinstall==3.3.0
+          python -m aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 -m qtmultimedia -O C:\Qt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Derle
+        env:
+          SURUM: ${{ steps.surum.outputs.tam }}
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=C:/Qt/$env:QT_VERSION/msvc2022_64" "-DGARDI_VERSION=$env:SURUM"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --config Release --parallel
+          exit $LASTEXITCODE
+
+      - name: Paketi hazırla
+        run: |
+          $paket = "$env:RUNNER_TEMP\Gardi"
+          New-Item -ItemType Directory -Force $paket | Out-Null
+          Copy-Item build\bin\Release\* $paket -Recurse -Exclude *.pdb, *.lib, *.exp
+          Remove-Item "$paket\dxcompiler.dll", "$paket\dxil.dll" -ErrorAction Ignore # yalnızca Direct3D 12 için, Gardi kullanmaz
+          # Visual C++ çalışma zamanı exe'nin yanında gelir: ayrıca kurulsaydı yönetici izni isterdi
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
+          if (-not $crt) { throw "Visual C++ çalışma zamanı bulunamadı" }
+          Copy-Item "$($crt.FullName)\*.dll" $paket
+          Copy-Item release\OKUBENI.md $paket
+          Copy-Item release\lisanslar $paket -Recurse
+          foreach ($f in 'Gardi.exe', 'gardi-notify.exe', 'Qt6Core.dll', 'Qt6Multimedia.dll', 'platforms\qwindows.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') {
+            if (-not (Test-Path "$paket\$f")) { throw "Pakette eksik: $f" }
+          }
+          Get-ChildItem $paket -Recurse -File | Sort-Object Length -Descending | Select-Object -First 12 Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}} | Format-Table
+
+      - name: Paketi dene
+        run: |
+          # Qt'nin ve Visual Studio'nun yollarını gizle: yalnızca paketteki dosyalarla çalışmalı
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $paket = "$env:RUNNER_TEMP\Gardi"
+          New-Item -ItemType Directory -Force deneme | Out-Null
+          function Calistir($exe, [string[]]$arg) {
+            $p = Start-Process $exe $arg -PassThru
+            if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "$exe $arg bitmedi" }
+            if ($p.ExitCode -ne 0) { throw "$exe $arg hata verdi: $($p.ExitCode)" }
+          }
+          Calistir "$paket\Gardi.exe" '--sheet', "$PWD\deneme\gardi.png"
+          Calistir "$paket\Gardi.exe" '--sheet', "$PWD\deneme\porsuk.png", 'porsuk'
+          Calistir "$paket\Gardi.exe" '--mind-test', "$PWD\deneme\davranis.txt"
+          foreach ($f in 'gardi.png', 'porsuk.png', 'davranis.txt') {
+            if ((Get-Item "deneme\$f").Length -lt 500) { throw "$f boş" }
+          }
+          # Normal açılış: on saniye ayakta kalmalı
+          $p = Start-Process "$paket\Gardi.exe" -PassThru
+          Start-Sleep 10
+          if ($p.HasExited) { throw "Gardi açılınca kapandı: $($p.ExitCode)" }
+          '{"session_id":"deneme"}' | & "$paket\gardi-notify.exe" stop
+          if ($LASTEXITCODE) { throw "gardi-notify hata verdi: $LASTEXITCODE" }
+          Stop-Process $p
+
+      - name: Kurulum dosyası ve zip
+        env:
+          SURUM: ${{ steps.surum.outputs.tam }}
+          SAYI: ${{ steps.surum.outputs.sayi }}
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive "$env:RUNNER_TEMP\Gardi" "dist\Gardi-$env:SURUM-windows-x64.zip"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DSurum=$env:SURUM" "/DSurumSayi=$env:SAYI" "/DKaynak=$env:RUNNER_TEMP\Gardi" "/DCikti=$PWD\dist" release\gardi.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Kurulumu dene
+        run: |
+          $kur = Get-ChildItem dist\*-kurulum.exe
+          # Hiçbiri yönetici izni istememeli
+          foreach ($exe in $kur.FullName, "$env:RUNNER_TEMP\Gardi\Gardi.exe", "$env:RUNNER_TEMP\Gardi\gardi-notify.exe") {
+            $metin = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
+            if ($metin -notmatch 'level="asInvoker"' -and $metin -notmatch "level='asInvoker'") { throw "$exe asInvoker değil" }
+            if ($metin -match 'requireAdministrator|highestAvailable') { throw "$exe yönetici izni istiyor" }
+          }
+          $p = Start-Process $kur.FullName '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=baslangic' -PassThru -Wait
+          if ($p.ExitCode) { throw "Kurulum hata verdi: $($p.ExitCode)" }
+          $yer = "$env:LOCALAPPDATA\Programs\Gardi"
+          if (-not (Test-Path "$yer\Gardi.exe")) { throw "Kullanıcının klasörüne kurulmadı" }
+          (Get-Item "$yer\Gardi.exe").VersionInfo | Format-List FileVersion, ProductName
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          if ((Get-ItemProperty $run).Gardi -ne "`"$yer\Gardi.exe`"") { throw "Windows ile başlatma ayarı yazılmadı" }
+          # Gardi açıkken üstüne yeniden kurulabilmeli (güncelleme)
+          Start-Process "$yer\Gardi.exe"; Start-Sleep 4
+          $p = Start-Process $kur.FullName '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
+          if ($p.ExitCode) { throw "Güncelleme hata verdi: $($p.ExitCode)" }
+          $p = Start-Process "$yer\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
+          Start-Sleep 5
+          if (Test-Path "$yer\Gardi.exe") { throw "Kaldırma dosyaları bıraktı" }
+          if ((Get-ItemProperty $run).PSObject.Properties['Gardi']) { throw "Kaldırma başlangıç ayarını bıraktı" }
+
+      - name: Özet değerleri
+        run: |
+          $satir = Get-ChildItem dist -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" }
+          Set-Content dist\SHA256SUMS.txt (($satir -join "`n") + "`n") -NoNewline
+          Get-ChildItem dist | Format-Table Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}}
+          Get-Content dist\SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gardi-paket
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: deneme
+          path: deneme/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  yayinla:
+    name: Yayınla
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: derle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: release
+      - uses: actions/download-artifact@v8
+        with:
+          name: gardi-paket
+          path: dist
+      - name: Releases sayfasına koy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          surum="${GITHUB_REF_NAME#v}"
+          secenek=()
+          case "$surum" in *-*) secenek+=(--prerelease) ;; esac
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber # iş yeniden çalıştırıldı
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Gardi $surum" --notes-file release/surum-notu.md --generate-notes "${secenek[@]}"
+          fi

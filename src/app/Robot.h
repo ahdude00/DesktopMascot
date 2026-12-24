@@ -10,6 +10,7 @@
 
 class QPainter;
 class QPainterPath;
+class Character;
 
 struct RGB {
     double r = 0, g = 0, b = 0;
@@ -39,7 +40,7 @@ void approach(FaceParams& p, const FaceParams& target, double k);
 enum class Mood { Calm, Happy, Love, Laugh, Wink, Curious, Surprised, Alert, Angry, Sad, Bored, Sleepy, Asleep, Dizzy, Count };
 enum class EyeShape { Rect, Heart, Spiral, Squeeze };
 enum class Emit { None, Z, Heart, Tear };
-enum class Held { None, Cocktail, Flowers }; // sağ elinde tuttuğu şey
+enum class Held { None, Cocktail, Flowers, Coffee, Broom, Snowball }; // elinde tuttuğu şey
 
 struct MoodDef {
     Mood mood = Mood::Calm;
@@ -54,11 +55,45 @@ struct MoodDef {
 const MoodDef& moodDef(Mood m);
 std::optional<Mood> moodFromKey(const QString& key);
 
-// Gardi'nin görünümü: duygu parametreleri, göz kırpma, bakış, anten yayı, ezilme-uzama ve çizim.
+struct Particle { // z, kalp ya da gözyaşı
+    Emit type;
+    double x, y, vx, vy, life, max, size;
+    int side;
+};
+
+// Dört ayaklıların kendi hareketleri; hepsi yumuşakça değişir (Animal::live)
+struct Beast {
+    double turn = -1, turnTo = -1; // -1 sola, 1 sağa bakıyor; dönerken aradan geçer
+    double sit = 0, rest = 0;      // oturuyor, yatıyor
+    double low = 0;                // başı önde (yürürken)
+    double back = 0;               // başını çevirip arkasına bakıyor
+    double gallop = 0, dig = 0, climb = 0, wag = 0, wagPh = 0;
+    double idleT = 0, behindT = 0;
+};
+
+// Karakterin bir kareyi çizerken baktığı anlık durum
+struct Look {
+    const FaceParams& f;
+    double t;       // saniye; kendi kendine salınan şeyler için
+    QPointF gaze;   // baktığı yön, -1..1
+    double blink;   // 0 açık .. 1 kapalı
+    EyeShape eyeL, eyeR;
+    double antenna; // yayın açısı, radyan; anten, kuyruk, ponpon gibi sallananlar için
+    RGB led;        // bildirim ışığı ve parlaklığı
+    double ledOn;
+    double santa, shades;
+    const std::vector<Particle>& particles;
+};
+
+// Masaüstündeki karakterin kuklası: duygu parametreleri, göz kırpma, bakış, anten yayı, ezilme-uzama ve çizim.
+// Görünümünü ve kişiliğini Character verir; duruş ve hareketler bütün karakterlerde ortaktır.
 // Koordinatlar ayak ortası (0,0) olan yerel birimlerdedir; robot yaklaşık 235 birim boyundadır.
 class Robot {
 public:
     explicit Robot(Mood mood = Mood::Calm);
+
+    void setCharacter(const Character& c); // c program boyunca yaşamalı
+    const Character& character() const { return *m_char; }
 
     void setMood(Mood mood, bool instant = false);
     Mood mood() const { return m_mood; }
@@ -71,7 +106,7 @@ public:
     void squashImpulse(double v) { m_sqV += v; }
     void antennaKick(double v) { m_antV += v; }
 
-    static QPixmap renderIcon(int size);
+    static QPixmap renderIcon(int size, const Character& c, bool santaHat = false);
 
     // Tutan elin ucu, ayak ortasına göre ve ölçeksiz (grabSide tarafındaki el)
     QPointF handLocal() const;
@@ -83,6 +118,7 @@ public:
     int grabSide = 1; // tutan kol: -1 sol, 1 sağ
     bool fx = true;   // parçacıklar (z, kalp) çizilsin mi; yataktayken onları yatak çizer
     Held held = Held::None;
+    int heldSide = 1;            // hangi eli: 1 sağ, -1 sol; armPose da o kolu oynatır
     std::vector<QColor> bouquet; // Held::Flowers iken buketteki çiçeklerin renkleri
     double armPose = 0;          // 0..1: sağ kol armAngle açısına gelir (0 aşağı, 90 yana, 180 yukarı)
     double armAngle = 60;
@@ -90,30 +126,32 @@ public:
     int kickSide = 1;
     double shades = 0;           // 0..1: güneş gözlüğü yukarıdan iner
     double earCup = 0;           // 0..1: kolları uzayıp iki elini kulaklarına götürür (Icardi sevinci)
+    double desk = 0;             // 0..1: önünde küçük bir masa ve dizüstü bilgisayar, yazı yazar
+    double deskGaze = 0;         // 0..1: gözleri ekranda (başını kaldırınca 0)
+    double santa = 0;            // 0..1: yılbaşı şapkası; ponponu bildirim ışığını taşır
     double hat = 0;              // 0..1: cadı şapkası (süpürgeyle uçarken) zıplayarak belirir
+    int heading = 0;             // yürüdüğü yön; 0 duruyor
+    double run = 1;              // hızı, yürüyüşün katı
+    bool climbing = false, lying = false; // pencereye tutunuyor, yatakta yatıyor
+    bool sitting = false, digging = false; // oyun istedi
+    Beast beast;
     RGB led{95, 243, 231};
     double ledTarget = 0;
 
-private:
-    struct Particle {
-        Emit type;
-        double x, y, vx, vy, life, max, size;
-        int side;
-    };
+    Look look() const;
 
+private:
     double blinkAmount() const;
     void armAngles(double& aL, double& aR) const;
     void spawn(Emit type);
-    void paintFeet(QPainter& p, double liftL, double liftR) const;
-    void paintArm(QPainter& p, int side, double angle, double len = 30) const;
-    void paintBody(QPainter& p) const;
-    void paintHead(QPainter& p) const;
-    void paintEye(QPainter& p, double cx, double cy, const EyeParams& e, int side, EyeShape shape) const;
-    void paintMouth(QPainter& p, double mx, double my) const;
+    void paintFeet(QPainter& p, const Look& v, double liftL, double liftR) const;
+    void paintArm(QPainter& p, const Look& v, int side, double angle, double len) const;
     void paintFx(QPainter& p) const;
     void paintHeld(QPainter& p, QPointF hand) const;
     void paintHat(QPainter& p) const;
+    void paintDesk(QPainter& p) const;
 
+    const Character* m_char;
     Mood m_mood = Mood::Calm;
     FaceParams m_p, m_target;
     double m_time = 0;

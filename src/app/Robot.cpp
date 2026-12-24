@@ -1,97 +1,20 @@
 #include "Robot.h"
+#include "Character.h"
+#include "PaintKit.h"
+#include "Sculpt.h"
 #include "Util.h"
 
 #include <QFont>
 #include <QFontMetricsF>
-#include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRadialGradient>
 #include <QTransform>
 #include <cmath>
 
+using namespace Kit;
+
 namespace {
-
-constexpr double kPi = 3.14159265358979323846;
-
-const QColor kShell(0xF6, 0xF8, 0xFA);
-const QColor kShellLo(0xD5, 0xDE, 0xE5);
-const QColor kOutline(0x25, 0x30, 0x3A);
-const QColor kJoint(0x3B, 0x47, 0x52);
-const QColor kScreenHi(0x1A, 0x25, 0x40);
-const QColor kScreenLo(0x0A, 0x10, 0x1C);
-const QColor kAccent(0xFF, 0xB0, 0x2E);
-const QColor kAccentLo(0xE5, 0x8A, 0x00);
-const RGB kBlush{255, 134, 174};
-const RGB kAcc{255, 176, 46};
-const RGB kLedOff{62, 98, 110};
-
-QPainterPath roundRect(double x, double y, double w, double h, double r)
-{
-    r = std::max(0.0, std::min({r, w / 2, h / 2}));
-    QPainterPath p;
-    p.addRoundedRect(QRectF(x, y, w, h), r, r);
-    return p;
-}
-
-QPainterPath heartPath(double cx, double cy, double s)
-{
-    QPainterPath p;
-    p.moveTo(cx, cy + s * .9);
-    p.cubicTo(cx - s * 1.6, cy - s * .1, cx - s * .9, cy - s * 1.3, cx, cy - s * .45);
-    p.cubicTo(cx + s * .9, cy - s * 1.3, cx + s * 1.6, cy - s * .1, cx, cy + s * .9);
-    p.closeSubpath();
-    return p;
-}
-
-QPen roundPen(const QColor& c, double w)
-{
-    return QPen(c, w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-}
-
-void fillStroke(QPainter& p, const QPainterPath& path, const QBrush& fill, double w = 3)
-{
-    p.fillPath(path, fill);
-    p.strokePath(path, roundPen(kOutline, w));
-}
-
-QLinearGradient vgrad(double y0, double y1, const QColor& a, const QColor& b)
-{
-    QLinearGradient g(0, y0, 0, y1);
-    g.setColorAt(0, a);
-    g.setColorAt(1, b);
-    return g;
-}
-
-// Ekran ışığı: Canvas'taki shadowBlur yerine şeklin etrafına geniş, saydam kalemlerle hale çizilir.
-const double kHaloW[3] = {9, 6, 3};
-const double kHaloA[3] = {.07, .10, .16};
-
-void glowFill(QPainter& p, const QPainterPath& path, const RGB& col, double alpha)
-{
-    for (int i = 0; i < 3; ++i)
-        p.strokePath(path, roundPen(col.toColor(kHaloA[i] * alpha), kHaloW[i]));
-    p.fillPath(path, col.toColor(alpha));
-}
-
-void glowStroke(QPainter& p, const QPainterPath& path, const RGB& col, double w, double alpha)
-{
-    for (int i = 0; i < 3; ++i)
-        p.strokePath(path, roundPen(col.toColor(kHaloA[i] * alpha), w + kHaloW[i] - 1));
-    p.strokePath(path, roundPen(col.toColor(alpha), w));
-}
-
-void radialGlow(QPainter& p, QPointF c, double r, const RGB& col, double alpha)
-{
-    if (alpha <= .01)
-        return;
-    QRadialGradient g(c, r);
-    g.setColorAt(0, col.toColor(alpha));
-    g.setColorAt(1, col.toColor(0));
-    p.setPen(Qt::NoPen);
-    p.setBrush(g);
-    p.drawEllipse(c, r, r);
-}
 
 QPainterPath textPath(const QString& text, double pixelSize, double x, double y, bool centered)
 {
@@ -141,7 +64,7 @@ void approach(FaceParams& p, const FaceParams& t, double k)
 }
 
 Robot::Robot(Mood mood)
-    : m_time(rnd(0, 10)), m_nextBlink(rnd(1, 4))
+    : m_char(&Character::gardi()), m_time(rnd(0, 10)), m_nextBlink(rnd(1, 4))
 {
     m_mood = Mood::Count; // setMood'un erken dönmemesi için
     setMood(mood, true);
@@ -219,6 +142,11 @@ void Robot::update(double dt)
         target.blush = std::max(target.blush, .9 * pet);
         target.mouthCurve = std::max(target.mouthCurve, pet);
     }
+    if (deskGaze > .01) {
+        target.lookX += (std::sin(m_time * 1.1) * .25 - target.lookX) * deskGaze; // satır satır okur
+        target.lookY += (.85 - target.lookY) * deskGaze;
+        target.lookLock = std::max(target.lookLock, .9 * deskGaze);
+    }
     approach(m_p, target, 1 - std::exp(-dt * 9));
 
     if (!d.noBlink) {
@@ -277,6 +205,7 @@ void Robot::update(double dt)
     }
     m_parts.erase(std::remove_if(m_parts.begin(), m_parts.end(), [](const Particle& q) { return q.life >= q.max; }),
                   m_parts.end());
+    m_char->live(*this, dt);
 }
 
 double Robot::blinkAmount() const
@@ -288,6 +217,7 @@ double Robot::blinkAmount() const
 void Robot::paint(QPainter& p, QPointF feet, double S) const
 {
     const FaceParams& f = m_p;
+    const Look v = look();
     const double t = m_time;
     const double br = std::sin(t * f.breath);
     const double sq = m_sq + stretch;
@@ -305,24 +235,40 @@ void Robot::paint(QPainter& p, QPointF feet, double S) const
     p.translate(feet);
     p.scale(S, S);
     p.translate(jx, jy);
+    if (m_char->animal()) {
+        p.scale(sx, sy);
+        m_char->paintFigure(p, *this, v);
+        if (held != Held::None) {
+            p.save();
+            p.scale(beast.turn < 0 ? -1 : 1, 1);
+            paintHeld(p, m_char->hand(*this));
+            p.restore();
+        }
+        if (fx) {
+            p.translate(m_char->headPoint(*this) - QPointF(0, -143));
+            paintFx(p);
+        }
+        p.restore();
+        return;
+    }
     p.rotate(lean);
     p.scale(sx, sy);
 
     const double w = walking, ph = walkPh;
-    paintFeet(p, std::max(0.0, std::sin(ph)) * 7 * w, std::max(0.0, -std::sin(ph)) * 7 * w);
+    paintFeet(p, v, std::max(0.0, std::sin(ph)) * 7 * w, std::max(0.0, -std::sin(ph)) * 7 * w);
     p.translate(0, -std::abs(std::sin(ph)) * 3 * w);
 
     double aL, aR;
     armAngles(aL, aR);
-    const double headY = -84 + std::sin(t * f.breath - .8) * 1.3 * f.bob;
+    const double headY = Body::kHeadY + std::sin(t * f.breath - .8) * 1.3 * f.bob;
     const double headRot = f.tilt + m_look.x() * 3 + std::sin(t * 4.2) * 13 * f.wobble + std::sin(t * 3.1) * 7 * pet;
-    double lenL = 30, lenR = 30;
+    double lenL = Body::kArm, lenR = Body::kArm;
     if (earCup > .001) {
         // Kollar kulak modüllerinin dışına uzanır: omuzdan kulağa açı ve uzunluk
         const QTransform head = QTransform().translate(0, headY).rotate(headRot);
         for (int s : {-1, 1}) {
-            const QPointF v = head.map(QPointF(s * 90, -44)) - QPointF(s * 38, -66); // avucun alt ucu
-            const double a = std::atan2(s * v.x(), v.y()) * 180 / kPi, len = std::hypot(v.x(), v.y()) - 6;
+            const QPointF d = head.map(QPointF(s * Body::kEarX, Body::kEarY)) - QPointF(s * Body::kShoulderX, Body::kShoulderY); // avucun alt ucu
+            const double a = std::atan2(s * d.x(), d.y()) * 180 / kPi, len = std::hypot(d.x(), d.y()) - 6;
             double& ang = s < 0 ? aL : aR;
             double& l = s < 0 ? lenL : lenR;
             ang += (a - ang) * earCup;
@@ -330,49 +276,66 @@ void Robot::paint(QPainter& p, QPointF feet, double S) const
         }
     }
     const bool armsFront = earCup > .5; // eller kulaktayken kollar kafanın önünden geçer
-    if (!armsFront) {
-        paintArm(p, -1, aL, lenL);
-        paintArm(p, 1, aR, lenR);
+    const bool atDesk = desk > .5 && !armsFront; // yazarken kollar gövdenin önünde, ekranın arkasında
+    if (!armsFront && !atDesk) {
+        paintArm(p, v, -1, aL, lenL);
+        paintArm(p, v, 1, aR, lenR);
     }
-    paintBody(p);
-    p.fillPath(roundRect(-15, -92, 30, 16, 6), kJoint); // boyun
+    m_char->paintBody(p, v);
+    if (atDesk) {
+        paintArm(p, v, -1, aL, lenL);
+        paintArm(p, v, 1, aR, lenR);
+    }
+    if (desk > .01)
+        paintDesk(p);
 
     p.save();
     p.translate(0, headY);
     p.rotate(headRot);
-    paintHead(p);
+    m_char->paintHead(p, v);
     if (hat > .01)
         paintHat(p);
+    else if (santa > .01)
+        m_char->paintSanta(p, v);
     p.restore();
     if (armsFront) {
-        paintArm(p, -1, aL, lenL);
-        paintArm(p, 1, aR, lenR);
-        // Avuçlar kulak modüllerinin dış kenarını sarar, önü açık: sesi toplar gibi
+        paintArm(p, v, -1, aL, lenL);
+        paintArm(p, v, 1, aR, lenR);
         p.save();
         p.translate(0, headY);
         p.rotate(headRot);
         p.setOpacity(std::min(1.0, (earCup - .5) * 3));
-        for (int s : {-1, 1}) {
-            QPainterPath palm;
-            palm.moveTo(s * 70, -92);
-            palm.quadTo(s * 108, -64, s * 78, -30);
-            palm.quadTo(s * 92, -62, s * 70, -92);
-            palm.closeSubpath();
-            p.fillPath(palm, vgrad(-92, -30, kAccent, kAccentLo));
-            p.strokePath(palm, roundPen(kOutline, 2.8));
-            p.setPen(roundPen(QColor(37, 48, 58, 110), 2));
-            for (double y : {-72.0, -60.0, -48.0})
-                p.drawLine(QPointF(s * 92, y), QPointF(s * 99, y + 2)); // avucun dışında ses dalgaları
-        }
+        for (int s : {-1, 1})
+            m_char->paintPalm(p, v, s);
         p.restore();
     }
 
     if (held != Held::None) {
-        const double a = aR * kPi / 180;
-        paintHeld(p, QPointF(38 + 30 * std::sin(a), -66 + 30 * std::cos(a)));
+        const double a = (heldSide < 0 ? aL : aR) * kPi / 180;
+        p.save();
+        p.scale(heldSide < 0 ? -1 : 1, 1);
+        paintHeld(p, QPointF(Body::kShoulderX + Body::kArm * std::sin(a), Body::kShoulderY + Body::kArm * std::cos(a)));
+        p.restore();
     }
     if (fx)
         paintFx(p);
+    p.restore();
+}
+
+// Ayaklarının önünde alçak bir masa; dizüstünün arkası sana, ekranı Gardi'ye dönük
+void Robot::paintDesk(QPainter& p) const
+{
+    const double k = clampd(desk, 0, 1), c1 = 1.70158, u = k - 1;
+    const double pop = 1 + (c1 + 1) * u * u * u + c1 * u * u; // easeOutBack
+    p.save();
+    p.scale(pop, pop);
+    p.setOpacity(std::min(1.0, k * 2));
+    Sculpt::sculpt(p, Sculpt::Part::Desk);
+    // Ekranın ışığı gövdeye vurur
+    radialGlow(p, QPointF(0, -50), 34, RGB{95, 243, 231}, .22 + .05 * std::sin(m_time * 5));
+    Sculpt::sculpt(p, Sculpt::Part::Laptop);
+    const double on = .65 + .35 * std::sin(m_time * 2.2);
+    p.fillPath(heartPath(0, -35, 5.5), RGB{95, 243, 231}.toColor(on));
     p.restore();
 }
 
@@ -458,6 +421,38 @@ void Robot::paintHeld(QPainter& p, QPointF hand) const
         umb.quadTo(-12, -72, 6, -60);
         umb.closeSubpath();
         fillStroke(p, umb, QColor(0x4F, 0xC3, 0xF7), 2);
+    } else if (held == Held::Snowball) {
+        p.translate(3, 1);
+        p.scale(1 / 3.0, 1 / 3.0);
+        Sculpt::sculpt(p, Sculpt::Part::Snowball);
+    } else if (held == Held::Broom) {
+        // Sapı elden geçer, süpürgesi yere değer; sapın eğimi kolun açısıyla değişir
+        p.rotate(-24 - (armAngle - 40) * .9);
+        p.translate(0, -7);
+        fillStroke(p, roundRect(-3, -48, 6, 74, 3), QColor(0xB5, 0x7A, 0x48), 2.4);
+        QPainterPath straw;
+        straw.moveTo(-6, 24);
+        straw.lineTo(6, 24);
+        straw.quadTo(12, 36, 17, 50);
+        straw.lineTo(-13, 50);
+        straw.quadTo(-10, 36, -6, 24);
+        straw.closeSubpath();
+        fillStroke(p, straw, vgrad(24, 50, QColor(0xF6, 0xCB, 0x5E), QColor(0xD0, 0x94, 0x2C)), 2.4);
+        p.setPen(roundPen(QColor(0x9C, 0x6A, 0x1E, 170), 1.6));
+        for (int i = -1; i <= 2; ++i)
+            p.drawLine(QPointF(i * 2.4, 31), QPointF(i * 5.4, 47));
+        fillStroke(p, roundRect(-7, 20, 14, 7, 2.5), QColor(0xD6, 0x3A, 0x5A), 2.2);
+    } else if (held == Held::Coffee) {
+        // Üstünde kalp olan kupa, tüten buhar
+        Sculpt::sculpt(p, Sculpt::Part::Mug);
+        p.fillPath(heartPath(0, -7, 5), QColor(255, 255, 255, 235));
+        for (int i = 0; i < 2; ++i) {
+            const double ph = std::fmod(m_time * .45 + i * .5, 1.0), x = i ? 4 : -4;
+            QPainterPath steam;
+            steam.moveTo(x, -27 - ph * 14);
+            steam.cubicTo(x + 5, -32 - ph * 14, x - 5, -36 - ph * 14, x + 1, -42 - ph * 14);
+            p.strokePath(steam, roundPen(QColor(255, 255, 255, int(190 * std::sin(ph * kPi))), 2.6));
+        }
     } else if (held == Held::Flowers && !bouquet.empty()) {
         // Kâğıt külaha sarılmış buket: saplar elde toplanır, çiçekler yelpaze gibi açılır
         const int n = int(bouquet.size());
@@ -494,12 +489,20 @@ void Robot::armAngles(double& aL, double& aR) const
     const double swing = std::sin(walkPh) * 14 * walking, up = air * 38;
     aL = f.armL + up + swing;
     aR = f.armR + up - swing;
+    if (desk > 0) {
+        // Eller klavyede: kısa yazma patlamaları, aralarda düşünme
+        const double burst = std::sin(m_time * .9) + std::sin(m_time * 2.3) * .6 > -.35 ? 1 : 0;
+        aL += (-38 + std::sin(m_time * 17) * 5 * burst - aL) * desk;
+        aR += (-38 + std::sin(m_time * 14 + 1) * 5 * burst - aR) * desk;
+    }
     if (m_waveT > 0) {
         const double k = clampd(m_waveT * 4, 0, 1);
         aR += (150 + std::sin(m_time * 13) * 24 - aR) * k;
     }
-    if (armPose > 0)
-        aR += (armAngle - aR) * std::min(1.0, armPose);
+    if (armPose > 0) {
+        double& a = heldSide < 0 ? aL : aR;
+        a += (armAngle - a) * std::min(1.0, armPose);
+    }
     if (grab > 0) {
         // Tutan kol yana-yukarı uzanır ve çekiştirirken titrer; öbür kol da gayretle kalkar.
         double& hold = grabSide < 0 ? aL : aR;
@@ -511,263 +514,52 @@ void Robot::armAngles(double& aL, double& aR) const
 
 QPointF Robot::handLocal() const
 {
-    // paint() içindeki dönüşümlerin aynısı: kol omuzdan aşağı 30 birim, -side*açı kadar döner.
+    if (m_char->animal())
+        return m_char->grip(*this);
+    // paint() içindeki dönüşümlerin aynısı: kol omuzdan aşağı Body::kArm birim, -side*açı kadar döner.
     double aL, aR;
     armAngles(aL, aR);
     const double a = (grabSide < 0 ? aL : aR) * kPi / 180;
     const double sq = m_sq + stretch;
     const double sx = 1 + sq * .7, sy = 1 - sq;
-    const double x = (grabSide * 38 + grabSide * 30 * std::sin(a)) * sx;
-    const double y = (-66 + 30 * std::cos(a) - std::abs(std::sin(walkPh)) * 3 * walking) * sy;
+    const double x = (grabSide * Body::kShoulderX + grabSide * Body::kArm * std::sin(a)) * sx;
+    const double y = (Body::kShoulderY + Body::kArm * std::cos(a) - std::abs(std::sin(walkPh)) * 3 * walking) * sy;
     const double l = lean * kPi / 180;
     return {x * std::cos(l) - y * std::sin(l), x * std::sin(l) + y * std::cos(l)};
 }
 
-void Robot::paintFeet(QPainter& p, double liftL, double liftR) const
+void Robot::paintFeet(QPainter& p, const Look& v, double liftL, double liftR) const
 {
     const double lifts[2] = {liftL, liftR};
     for (int i = 0; i < 2; ++i) {
         const int s = i == 0 ? -1 : 1;
         const double k = s == kickSide ? kick : 0;
-        const double l = lifts[i] + 22 * k, x = s * 21 + s * 16 * k;
+        const double l = lifts[i] + 22 * k, x = s * Body::kFootX + s * 16 * k;
         p.save();
-        p.translate(x, -9 - l);
+        p.translate(x, Body::kFootY - l);
         p.rotate(-s * 25 * k);
-        fillStroke(p, roundRect(-15, -9, 30, 18, 9), vgrad(-9, 9, kAccent, kAccentLo), 3);
+        m_char->paintFoot(p, v, s);
         p.restore();
     }
 }
 
-void Robot::paintArm(QPainter& p, int side, double angle, double len) const
+void Robot::paintArm(QPainter& p, const Look& v, int side, double angle, double len) const
 {
     p.save();
-    p.translate(side * 38, -66);
+    p.translate(side * Body::kShoulderX, Body::kShoulderY);
     p.rotate(-side * angle);
-    const QPainterPath arm = roundRect(-8, -6, 16, len + 6, 8);
-    QLinearGradient g(-8, 0, 8, 0);
-    g.setColorAt(0, Qt::white);
-    g.setColorAt(1, kShellLo);
-    p.fillPath(arm, g);
-    p.save();
-    p.setClipPath(arm, Qt::IntersectClip);
-    p.fillRect(QRectF(-9, len - 11, 18, 13), kAccent);
-    p.restore();
-    p.strokePath(arm, roundPen(kOutline, 3));
+    m_char->paintArm(p, v, side, len);
     p.restore();
 }
 
-void Robot::paintBody(QPainter& p) const
+Look Robot::look() const
 {
-    fillStroke(p, roundRect(-42, -82, 84, 66, 26), vgrad(-82, -16, Qt::white, kShellLo), 3.2);
-
-    QPainterPath seam;
-    seam.moveTo(-24, -28);
-    seam.quadTo(0, -22, 24, -28);
-    p.strokePath(seam, roundPen(QColor(37, 48, 58, 46), 2));
-
-    // Göğüs ışığı: bildirim lambası
-    const double on = m_ledOn, pulse = .55 + .45 * std::sin(m_time * 7);
-    p.setPen(Qt::NoPen);
-    p.setBrush(kJoint);
-    p.drawEllipse(QPointF(0, -52), 9, 9);
-    radialGlow(p, QPointF(0, -52), 20, led, .6 * on * pulse);
-    p.setPen(Qt::NoPen);
-    p.setBrush(mix(kLedOff, led, on * (.6 + .4 * pulse)).toColor());
-    p.drawEllipse(QPointF(0, -52), 5.5, 5.5);
-    p.setBrush(QColor(255, 255, 255, 140));
-    p.drawEllipse(QPointF(-2, -54), 1.6, 1.6);
+    return {m_p, m_time, m_look, blinkAmount(), m_shapeL, m_shapeR, m_antA, led, m_ledOn, santa, shades, m_parts};
 }
 
-void Robot::paintHead(QPainter& p) const
+void Robot::setCharacter(const Character& c)
 {
-    const FaceParams& f = m_p;
-    const double on = m_ledOn, pulse = .55 + .45 * std::sin(m_time * 7);
-
-    // Yaylı anten
-    const double a = m_antA, tx = std::sin(a) * 26, ty = -116 - std::cos(a) * 26;
-    QPainterPath stem;
-    stem.moveTo(0, -114);
-    stem.quadTo(std::sin(a) * 6, -128, tx, ty);
-    p.strokePath(stem, roundPen(kJoint, 4));
-    radialGlow(p, QPointF(tx, ty), 24, led, .7 * on * pulse);
-    QPainterPath ball;
-    ball.addEllipse(QPointF(tx, ty), 7.5, 7.5);
-    fillStroke(p, ball, mix(kAcc, led, on).toColor(), 3);
-    p.fillPath(roundRect(-9, -122, 18, 9, 4), kJoint);
-
-    // Kulak modülleri
-    for (int s : {-1, 1})
-        fillStroke(p, roundRect(s * 73 - 9, -80, 18, 42, 8), vgrad(-80, -38, kAccent, kAccentLo), 3);
-
-    // Kabuk
-    QLinearGradient hg(0, -116, 0, -2);
-    hg.setColorAt(0, Qt::white);
-    hg.setColorAt(.6, kShell);
-    hg.setColorAt(1, kShellLo);
-    fillStroke(p, roundRect(-70, -116, 140, 114, 46), hg, 3.4);
-
-    // Ekran yüz
-    const QPainterPath screen = roundRect(-57, -104, 114, 88, 32);
-    p.fillPath(screen, vgrad(-104, -16, kScreenHi, kScreenLo));
-    p.strokePath(screen, roundPen(kJoint, 2.5));
-
-    p.save();
-    p.setClipPath(screen, Qt::IntersectClip);
-    if (f.tint > .01) {
-        QRadialGradient tg(QPointF(0, -60), 80);
-        tg.setColorAt(0, f.tintCol.toColor(.34 * f.tint));
-        tg.setColorAt(1, f.tintCol.toColor(0));
-        p.fillRect(QRectF(-60, -108, 120, 96), tg);
-    }
-    const double fx = m_look.x() * 9, fy = -62 + m_look.y() * 7;
-    if (f.blush > .01) {
-        p.setPen(Qt::NoPen);
-        p.setBrush(kBlush.toColor(.55 * f.blush));
-        for (int s : {-1, 1})
-            p.drawEllipse(QPointF(fx + s * 37, fy + 15), 9, 5);
-    }
-    paintEye(p, fx - 24, fy - 5, f.L, -1, m_shapeL);
-    paintEye(p, fx + 24, fy - 5, f.R, 1, m_shapeR);
-    paintMouth(p, m_look.x() * 6, -37 + m_look.y() * 4);
-
-    for (const Particle& q : m_parts) {
-        if (q.type != Emit::Tear)
-            continue;
-        const double k = q.life / q.max, x = fx + q.side * 24, y = fy + 11 + q.life * 24;
-        QPainterPath drop;
-        drop.moveTo(x, y - 6);
-        drop.quadTo(x + 4.5, y + 1, x, y + 4);
-        drop.quadTo(x - 4.5, y + 1, x, y - 6);
-        p.fillPath(drop, RGB{125, 192, 255}.toColor(.9 * (1 - k)));
-    }
-
-    if (shades > .01) {
-        const double drop = (1 - shades) * -60; // yukarıdan kayarak iner
-        QPainterPath lens;
-        for (int s : {-1, 1})
-            lens.addPath(roundRect(fx + s * 24 - 21, fy - 21 + drop, 42, 30, 12));
-        p.setOpacity(std::min(1.0, shades * 1.5));
-        p.strokePath(lens, roundPen(QColor(0x11, 0x11, 0x16), 4));
-        p.fillPath(lens, vgrad(fy - 21 + drop, fy + 9 + drop, QColor(0x2A, 0x2D, 0x3A), QColor(0x05, 0x06, 0x0A)));
-        p.setPen(roundPen(QColor(0x11, 0x11, 0x16), 4));
-        p.drawLine(QPointF(fx - 3, fy - 10 + drop), QPointF(fx + 3, fy - 10 + drop));
-        p.setPen(roundPen(QColor(255, 255, 255, 120), 2.5));
-        for (int s : {-1, 1})
-            p.drawLine(QPointF(fx + s * 24 - 12, fy - 12 + drop), QPointF(fx + s * 24 - 4, fy - 16 + drop));
-        p.setOpacity(1);
-    }
-
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(255, 255, 255, 18));
-    p.save();
-    p.translate(-26, -94);
-    p.rotate(-7);
-    p.drawEllipse(QPointF(0, 0), 34, 10);
-    p.restore();
-    p.restore();
-
-    // Kabuk parlaması
-    p.save();
-    p.translate(-44, -108);
-    p.rotate(-28);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(255, 255, 255, 230));
-    p.drawEllipse(QPointF(0, 0), 9, 3.5);
-    p.restore();
-}
-
-void Robot::paintEye(QPainter& p, double cx, double cy, const EyeParams& e, int side, EyeShape shape) const
-{
-    const FaceParams& f = m_p;
-    const double a = 1 - f.dim * .55, bl = blinkAmount();
-    const double hw = f.eyeW / 2 * e.s;
-    const double hh = std::max(1.4, f.eyeH / 2 * e.s * e.sy * (1 - bl * .9));
-
-    switch (shape) {
-    case EyeShape::Rect: {
-        // Göz kapakları: üstte eğimli kesik (kızgın/üzgün), altta kavisli kesik (mutlu ^ ^).
-        // Kırpma alanı ışık halesine yer bırakmak için gözden 6 birim taşar. Kenarları gözle
-        // çakışan şekillerde QPainterPath::intersected bozuk sonuç verdiği için kırpma kullanılıyor.
-        const double m = 6;
-        const double top = cy - hh - m + e.lidT * (2 * hh + m), d = e.slant * hh * .62;
-        const double inner = top + d, outer = top - d;
-        const double xl = cx - hw - m, xr = cx + hw + m;
-        const double tl = side < 0 ? outer : inner, tr = side < 0 ? inner : outer;
-        const double bot = cy + hh + m - e.lidB * (2 * hh + m), ctrl = bot - e.curve * hh * 1.7;
-        QPainterPath lids;
-        lids.moveTo(xl, tl);
-        lids.lineTo(xr, tr);
-        lids.lineTo(xr, bot);
-        lids.quadTo(cx, ctrl, xl, bot);
-        lids.closeSubpath();
-        p.save();
-        p.setClipPath(lids, Qt::IntersectClip);
-        glowFill(p, roundRect(cx - hw, cy - hh, hw * 2, hh * 2, std::min(hw, hh) * f.eyeR), f.eyeCol, a);
-        p.restore();
-        break;
-    }
-    case EyeShape::Heart: {
-        QTransform tr;
-        tr.translate(cx, cy);
-        tr.scale(1, 1 - bl * .9);
-        glowFill(p, tr.map(heartPath(0, 0, hw * .78 * (1 + std::sin(m_time * 8) * .07))), f.eyeCol, a);
-        break;
-    }
-    case EyeShape::Spiral: {
-        QPainterPath sp;
-        const double R = f.eyeH / 2 * e.s * .9, rot = m_time * 7 * side;
-        for (int i = 0; i <= 60; ++i) {
-            const double u = i / 60.0, an = u * kPi * 4 + rot, r = u * R;
-            const QPointF pt(cx + std::cos(an) * r, cy + std::sin(an) * r * (1 - bl * .9));
-            if (i == 0)
-                sp.moveTo(pt);
-            else
-                sp.lineTo(pt);
-        }
-        glowStroke(p, sp, f.eyeCol, 3.4, a);
-        break;
-    }
-    case EyeShape::Squeeze: {
-        const double w = hw * .75, h = hh * .55;
-        QPainterPath ch;
-        if (side < 0) {
-            ch.moveTo(cx - w, cy - h);
-            ch.lineTo(cx + w * .7, cy);
-            ch.lineTo(cx - w, cy + h);
-        } else {
-            ch.moveTo(cx + w, cy - h);
-            ch.lineTo(cx - w * .7, cy);
-            ch.lineTo(cx + w, cy + h);
-        }
-        glowStroke(p, ch, f.eyeCol, 5, a);
-        break;
-    }
-    }
-}
-
-void Robot::paintMouth(QPainter& p, double mx, double my) const
-{
-    const FaceParams& f = m_p;
-    const double a = f.mouthA * (1 - f.dim * .5), o = f.mouthOpen;
-    const double lineA = clampd(1 - o * 2.4, 0, 1);
-    if (lineA > .01) {
-        QPainterPath m;
-        m.moveTo(mx - f.mouthW, my);
-        m.quadTo(mx, my + f.mouthCurve * 10, mx + f.mouthW, my);
-        glowStroke(p, m, f.eyeCol, 3.2, a * lineA);
-    }
-    if (o > .04) {
-        QPainterPath m;
-        if (f.mouthCurve > .5) {
-            const double w = f.mouthW * (.75 + o * .35), d = 5 + o * 12;
-            m.moveTo(mx - w, my - 1);
-            m.quadTo(mx, my - 1 + d * 2, mx + w, my - 1);
-            m.closeSubpath();
-        } else {
-            m.addEllipse(QPointF(mx, my + 1 + o * 2), 3.5 + o * 4, 1.2 + o * 6.5);
-        }
-        glowFill(p, m, f.eyeCol, a * clampd(o * 2.4, 0, 1));
-    }
+    m_char = &c;
 }
 
 void Robot::paintFx(QPainter& p) const
@@ -788,7 +580,7 @@ void Robot::paintFx(QPainter& p) const
     }
     if (m_p.glyphA > .02 && !m_glyph.isNull()) {
         const double gy = -226 + std::sin(m_time * 3.4) * 3;
-        const QPainterPath g = textPath(QString(m_glyph), 36, 64, gy, true);
+        const QPainterPath g = textPath(QString(m_glyph), 36, 64 + 32 * (hat > .01 ? 0 : santa), gy, true);
         p.setOpacity(std::min(1.0, m_p.glyphA));
         p.strokePath(g, roundPen(kOutline, 6));
         p.fillPath(g, kAccent);
@@ -796,14 +588,17 @@ void Robot::paintFx(QPainter& p) const
     }
 }
 
-QPixmap Robot::renderIcon(int size)
+QPixmap Robot::renderIcon(int size, const Character& c, bool santaHat)
 {
     QPixmap pm(size, size);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
-    const Robot r(Mood::Calm);
-    const double S = size / 165.0;
-    r.paint(p, QPointF(size / 2.0, size * .04 + 232 * S), S);
+    Robot r(Mood::Calm);
+    r.setCharacter(c);
+    r.santa = santaHat ? 1 : 0;
+    const QRectF box = c.iconBox(santaHat);
+    const double S = size / box.width();
+    r.paint(p, -box.topLeft() * S, S);
     return pm;
 }
