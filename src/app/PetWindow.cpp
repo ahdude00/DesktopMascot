@@ -820,7 +820,7 @@ void PetWindow::step(double dt)
     r.pet += ((petting() ? 1.0 : 0.0) - r.pet) * (1 - std::exp(-dt * 8));
     r.fx = !locked();
     if (!m_puppet) {
-        r.heading = m_mode == Mode::Edge ? -m_edgeSide : m_mode == Mode::Hide ? 0 : bedLocked() ? m_bedWin->head() : int(m_walkDir);
+        r.heading = m_mode == Mode::Edge ? -m_edgeSide : m_mode == Mode::Hide ? 0 : bedLocked() ? m_bedWin->head() * (m_bedWin->den() ? -1 : 1) : int(m_walkDir);
         r.run = (chasing() || holding() ? 2.3 : 1) * m_speedK;
     }
     r.climbing = m_mode == Mode::Grip;
@@ -958,14 +958,36 @@ void PetWindow::goToBed()
         return;
     endChase(ChaseEnd::Escaped, false);
     popOut(false, false);
+    openBed();
+    raise(); // Gardi yatağın önünde yürüsün
+    m_bed = Bed::Going;
+}
+
+void PetWindow::openBed()
+{
     // Bulunduğu ekranın görev çubuğu üstünde, en yakın köşe; yastık duvar tarafında.
     const QRect a = screenArea();
     const int head = freeCorner(m_fx > a.center().x() ? 1 : -1);
     const double half = 180 * m_S, margin = 10;
     const double cx = head > 0 ? a.right() + 1 - margin - half : a.left() + margin + half;
-    m_bedWin->open(QPointF(cx, a.bottom() + 1), head, m_S);
-    raise(); // Gardi yatağın önünde yürüsün
-    m_bed = Bed::Going;
+    if (!m_robot.character().animal())
+        m_bedWin->open(QPointF(cx, a.bottom() + 1), head, m_S);
+    else if (const std::optional<double> tree = m_den ? m_den(a) : std::nullopt)
+        m_bedWin->open(QPointF(*tree, a.bottom() + 1), *tree > a.center().x() ? 1 : -1, m_S, BedWindow::Place::UnderTree);
+    else
+        m_bedWin->open(QPointF(cx, a.bottom() + 1), head, m_S, BedWindow::Place::OwnPine);
+}
+
+void PetWindow::moveBed()
+{
+    if (m_bed == Bed::Going || m_bed == Bed::Hopping) {
+        cancelBed(); // birazdan yeniden yola çıkar
+    } else if (bedLocked()) {
+        openBed();
+        m_fx = m_bedWin->floorX();
+        m_support = platformAt(m_fx, m_fy).value_or(Platform{m_fx - 1, m_fx + 1, m_fy, 0});
+        syncWindow();
+    }
 }
 
 void PetWindow::wakeUp()
@@ -1003,7 +1025,7 @@ void PetWindow::updateBed()
         }
         if (m_mode != Mode::Ground)
             return;
-        const double spot = m_bedWin->standPoint().x() - m_bedWin->head() * 250 * m_S; // yatağın ayak ucu
+        const double spot = m_bedWin->standPoint().x() - (m_bedWin->den() ? 0 : m_bedWin->head() * 250 * m_S); // yatağın ayak ucu
         if (m_support.hwnd) {
             // Pencerenin üstünde: yatak tarafındaki kenardan aşağı atlar.
             if (!m_walkTo)
@@ -1013,6 +1035,13 @@ void PetWindow::updateBed()
         if (std::abs(spot - m_fx) > 4) {
             if (!m_walkTo)
                 walkTo(spot);
+            return;
+        }
+        if (m_bedWin->den()) { // ağacın dibine vardı: olduğu yerde uzanıp kıvrılır
+            m_walkTo.reset();
+            m_bed = Bed::Lying;
+            m_bedWin->setRobotInside(true);
+            m_bedWin->setLying(true);
             return;
         }
         // Ayak ucundan yatağa zıplar.
@@ -1035,9 +1064,12 @@ void PetWindow::updateBed()
             // Yatakta doğruldu: dışarı atlar, yatak katlanır.
             const QPointF from = m_bedWin->standPoint();
             const int head = m_bedWin->head();
+            const bool den = m_bedWin->den();
             m_bed = Bed::None;
             m_bedWin->fold();
-            place(from, QPointF(-head * 330, -720));
+            place(from, den ? QPointF(0, 0) : QPointF(-head * 330, -720));
+            if (den)
+                m_robot.beast.shakeT = .9; // kalkınca bir silkelenir
         }
         return;
     default:

@@ -69,6 +69,13 @@ struct Beast {
     double back = 0;               // başını çevirip arkasına bakıyor
     double gallop = 0, dig = 0, climb = 0, wag = 0, wagPh = 0;
     double idleT = 0, behindT = 0;
+    // Hayvana özgü hareketler, 0..1
+    double bend = 0, spin = 0;     // top gibi kıvrılır, döner (derece)
+    double flat = 0, dance = 0;    // karnının üstünde kayar; kamburunu çıkarıp yan yan zıplar
+    double curl = 0;               // yatağında halka olmuş
+    double stand = 0, standT = 0;  // arka ayaklarının üstünde etrafı kollar; T: kalan saniye
+    double wave = 0, shakeT = 0;   // silkelenir
+    double fluff = 0, kickBack = 0; // kuyruğu kabarır; kazdığını arka ayaklarıyla savurur
 };
 
 // Karakterin bir kareyi çizerken baktığı anlık durum

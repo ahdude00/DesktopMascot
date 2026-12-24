@@ -25,8 +25,8 @@ namespace {
 
 constexpr double kLightH = 46;                    // ışık telinin penceresi, piksel
 constexpr double kCornerW = 330, kCornerH = 178;  // birim
-constexpr double kDeerGap = 84, kFly = .80;       // geyikler arası, uçan kızağın ölçeği
-constexpr double kSkyW = 520, kSkyH = 225;
+constexpr double kDeerGap = 122, kFly = .92;      // geyikler arası, uçan kızağın ölçeği
+constexpr double kSkyW = 590, kSkyH = 232;
 constexpr double kGiftW = 130, kGiftH = 200;
 
 const QColor kBulbs[] = {QColor(0xFF, 0x4F, 0x55), QColor(0xFF, 0xC9, 0x3C), QColor(0x46, 0xD9, 0x7A), QColor(0x55, 0x9C, 0xFF), QColor(0xFF, 0x7A, 0xCB)};
@@ -391,7 +391,7 @@ bool Festive::sleighReady(double k) const
     QPainter p(&probe);
     p.scale(k, k);
     bool ready = true;
-    for (const Part part : {Part::Sleigh, Part::Deer, Part::DeerLeg, Part::Present})
+    for (const Part part : {Part::Sleigh, Part::SantaArm, Part::Deer, Part::DeerFore, Part::DeerHind, Part::DeerShin, Part::Present})
         ready = sculptLater(p, part) && ready;
     return ready;
 }
@@ -427,7 +427,7 @@ void Festive::tickSanta(double dt, bool calm)
     }
     const double before = m_x;
     m_x += m_dir * 235 * dt;
-    m_y = m_area.top() + 180 * k + 56 + 16 * std::sin(m_x * .006);
+    m_y = m_area.top() + 184 * k + 56 + 16 * std::sin(m_x * .006);
     if ((before - m_dropAt) * (m_x - m_dropAt) <= 0 && m_gift == Gift::None) { // çuvaldan bir hediye düşer
         m_gift = Gift::Falling;
         m_gx = m_x;
@@ -451,8 +451,8 @@ void Festive::tickSanta(double dt, bool calm)
         m_sky->raise();
     }
     // Pencerede kızak arkada, geyikler önde; hızla kaydığı için pencere onunla birlikte taşınır
-    const double tail = 110 * k, w = m_sky->width();
-    m_sky->move(int(std::lround(m_dir > 0 ? m_x - tail : m_x + tail - w)), int(std::lround(m_y - 180 * k)));
+    const double tail = 146 * k, w = m_sky->width();
+    m_sky->move(int(std::lround(m_dir > 0 ? m_x - tail : m_x + tail - w)), int(std::lround(m_y - 184 * k)));
     m_sky->update();
     if (m_dir > 0 ? m_x > m_area.right() + tail : m_x < m_area.left() - tail) {
         m_flying = false;
@@ -466,56 +466,95 @@ void Festive::paintSanta(QPainter& p) const
     p.translate(m_x, m_y);
     p.scale(m_dir * k, k);
     // Peşinde bıraktığı yıldız tozu
-    for (int i = 0; i < 22; ++i) {
-        const double u = std::fmod(m_t * .9 + i * .618, 1.0), x = -48 - 60 * u, y = -18 + 13 * std::sin(i * 2.4 + u * 4) + 12 * u;
+    for (int i = 0; i < 34; ++i) {
+        const double chance = std::sin(i * 12.9898) * 43758.5453, side = (chance - std::floor(chance)) * 2 - 1;
+        const double u = std::fmod(m_t * .9 + i * .618, 1.0), x = -60 - 78 * u, y = -14 + 14 * u + (8 + 26 * u) * side;
         p.setPen(Qt::NoPen);
         p.setBrush(QColor(255, 222, 120, int(230 * (1 - u))));
         const double r = 1.2 + 1.7 * std::abs(std::sin(i * 1.7));
         p.drawEllipse(QPointF(x, y), r, r);
     }
-    const auto bob = [&](double phase) { return 4 * std::sin(m_t * 4 + phase); };
-    // Dizginler
-    for (int i = 0; i < 3; ++i) {
-        const double x = 88 + i * kDeerGap;
-        QPainterPath rein;
-        rein.moveTo(i == 0 ? QPointF(38, -57 + bob(0)) : QPointF(x - kDeerGap + 33, -46 + bob(i)));
-        rein.quadTo(x - 20, -40 + bob(i + .5), x + 6, -54 + bob(i + 1));
-        p.strokePath(rein, roundPen(QColor(0x5A, 0x20, 0x20), 1.8));
-    }
-    bool ready = true;
-    for (int i = 0; i < 3 && ready; ++i) {
+    const auto bob = [&](double phase) { return 4 * std::sin(m_t * 3.2 + phase); };
+    // İkişerli iki sıra geyik, en önde Rudolf. Uzaktaki önce çizilir: biraz yukarıda ve gölgede.
+    struct Deer {
+        double x, y, phase;
+        bool away;
+    };
+    static const Deer team[] = {{100, -9, 2.2, true}, {88, 0, 0, false}, {100 + kDeerGap, -9, 3.6, true}, {88 + kDeerGap, 0, 1.4, false}, {86 + 2 * kDeerGap, -3, .7, false}};
+    const auto lift = [&](const Deer& d) { return d.y + bob(1 + d.x * .011); };
+    const double mid = std::abs(m_x - m_area.center().x()) / m_area.width(), greet = clampd((.20 - mid) * 9, 0, 1);
+    const auto reins = [&](bool away) {
+        const double free = away ? 0 : greet; // beri elini sallarken dizginler öbür elinde
+        QPointF from(44 + free, -73 + 8 * free);
+        from.ry() += bob(0);
+        for (const Deer& d : team) {
+            if (d.away != away && d.x < 300)
+                continue;
+            const QPointF to(d.x + 31, lift(d) - 74);
+            QPainterPath path(from);
+            path.quadTo((from + to) / 2 + QPointF(0, 13), to);
+            p.setBrush(Qt::NoBrush);
+            p.strokePath(path, roundPen(QColor(0x3C, 0x16, 0x14), 1.7));
+            p.strokePath(path, roundPen(QColor(0xA8, 0x3A, 0x30), .7));
+            from = to;
+        }
+    };
+    const auto leg = [&](bool hind, QPointF hip, double turn, double bend) {
         p.save();
-        p.translate(88 + i * kDeerGap + 28, bob(i + 1) + 2);
-        const double g = m_t * 9 + i * 1.3;
-        const auto leg = [&](double x, double phase) {
-            p.save();
-            p.translate(x, -42);
-            p.rotate(34 * std::sin(g + phase));
-            ready = sculptLater(p, Part::DeerLeg) && ready;
-            p.restore();
-        };
-        leg(-20, .5);
-        leg(16, 2.6);
-        ready = sculptLater(p, Part::Deer) && ready;
-        leg(-24, 0);
-        leg(12, 2.1);
-        if (i == 2) { // öndeki Rudolf: burnu yanar
-            glow(p, {54, -78}, 15, QColor(255, 60, 50), .55 + .3 * std::sin(m_t * 6));
-            p.setBrush(QColor(0xFF, 0x3B, 0x30));
-            p.drawEllipse(QPointF(54, -78), 4, 4);
+        p.translate(hip);
+        p.rotate(turn);
+        sculptLater(p, hind ? Part::DeerHind : Part::DeerFore);
+        p.translate(hind ? QPointF(-7, 27) : QPointF(1, 24));
+        p.rotate(bend);
+        sculptLater(p, Part::DeerShin);
+        p.restore();
+    };
+    const auto deer = [&](const Deer& d) {
+        p.save();
+        p.translate(d.x + 28, lift(d) + 4);
+        const double g = m_t * 8.2 + d.phase;
+        p.rotate(2.6 * std::sin(g + .6)); // dörtnalda önü ve arkası sırayla kalkar
+        // Ön dizler geriye, arka topuklar öne kıvrılır; ayak geriye giderken bacak açılır
+        const auto fore = [&](QPointF hip, double ph) { leg(false, hip, -14 + 36 * std::sin(g + ph), 12 + 58 * std::max(0.0, std::cos(g + ph))); };
+        const auto hind = [&](QPointF hip, double ph) { leg(true, hip, 6 + 32 * std::sin(g + ph), 8 - 46 * std::max(0.0, std::cos(g + ph))); };
+        hind({-24, -57}, 3.0);
+        fore({17, -52}, .5);
+        sculptLater(p, Part::Deer);
+        hind({-26, -55}, 2.5);
+        fore({15, -50}, 0);
+        if (d.x > 300) { // Rudolf'un burnu yanar
+            glow(p, {61.5, -89.5}, 17, QColor(255, 60, 50), .55 + .3 * std::sin(m_t * 6));
+            p.setPen(Qt::NoPen);
+            QRadialGradient nose(QPointF(60.6, -90.8), 5);
+            nose.setColorAt(0, QColor(0xFF, 0xB0, 0xA0));
+            nose.setColorAt(.5, QColor(0xFF, 0x3B, 0x30));
+            nose.setColorAt(1, QColor(0xC0, 0x14, 0x14));
+            p.setBrush(nose);
+            p.drawEllipse(QPointF(61.6, -89.6), 4, 4);
         }
         p.restore();
-    }
+    };
+    reins(true);
+    for (const Deer& d : team)
+        if (d.away)
+            deer(d);
+    for (const Deer& d : team)
+        if (!d.away)
+            deer(d);
+    // Kızak; Noel Baba dizginleri tutar, ekranın ortasında kolunu kaldırıp sallar
     p.save();
     p.translate(0, bob(0));
     p.rotate(-2 + 2 * std::sin(m_t * 2));
     sculptLater(p, Part::Sleigh);
+    p.translate(5, -70);
+    p.rotate(4 + 2.5 * std::sin(m_t * 6.4) + greet * (-27 + 14 * std::sin(m_t * 9)));
+    sculptLater(p, Part::SantaArm);
     p.restore();
+    reins(false);
     // Ekranın ortalarında seslenir
-    const double mid = std::abs(m_x - m_area.center().x()) / m_area.width();
     if (const double a = clampd((.16 - mid) * 14, 0, 1); a > 0) {
         p.save();
-        p.translate(26, -136);
+        p.translate(38, -146);
         p.scale(m_dir * 1.3, 1.3); // yazı ters dönmesin
         p.setOpacity(a);
         const QRectF r(-46, -15, 92, 28);

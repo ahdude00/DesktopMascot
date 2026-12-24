@@ -98,7 +98,7 @@ inline float smax(float a, float b, float k) { return -smin(-a, -b, k); }
 // ---------------------------------------------------------------- malzemeler
 
 enum Mat { Shell, Orange, Joint, Screen, Red, Fur, White, Wood, Steel, MugRed, Coffee, SnowM, Leaf, Gold, Trunk, GiftR, GiftB, GiftY, RibbonY,
-           RibbonW, RibbonR, BallR, BallB, BallY, BallP, Ginger, Choco, Icing, CandyG, Skin, Hide, Antler, Sack, GlowY, MatCount };
+           RibbonW, RibbonR, BallR, BallB, BallY, BallP, Ginger, Choco, Icing, CandyG, Skin, Hide, Antler, Sack, GlowY, Mane, Nose, Eye, Belt, Moss, MatCount };
 struct Material {
     V3 col;
     float rough, spec, metal, sheen, soft; // soft: ışığın yüzeyin içine yayılması (kar, tüy, plastik)
@@ -140,6 +140,11 @@ const Material& material(int m)
         {rgb(0xCBA878), .60f, .4f, 0, 0, .1f},     // Antler
         {rgb(0x8C5A33), .90f, .15f, 0, .4f, .08f}, // Sack
         {rgb(0xFFC94D), .30f, .8f, 0, 0, .8f},     // GlowY
+        {rgb(0xE9DCC6), .92f, .12f, 0, .5f, .35f}, // Mane
+        {rgb(0xE8836C), .45f, .6f, 0, 0, .4f},     // Nose
+        {rgb(0x140D0A), .08f, 1.0f, 0, 0, 0},      // Eye
+        {rgb(0x1C1D24), .38f, .8f, 0, 0, 0},       // Belt
+        {rgb(0x5C7A3A), .95f, .1f, 0, .5f, .25f},  // Moss
     };
     return t[m];
 }
@@ -219,14 +224,15 @@ struct Spine {
     V3 at[kSpineN + 1];
     float r[kSpineN + 1];
 };
+constexpr float kHatTipX = float(kHatTip[0]), kHatTipY = float(kHatTip[1]);
 Spine makeSpine()
 {
     Spine o{};
     for (int i = 0; i <= kSpineN; ++i) {
         const float u = float(i) / float(kSpineN), v = 1 - u;
         const float a = v * v * v, b = 3 * v * v * u, c = 3 * v * u * u, e = u * u * u;
-        o.at[i] = {a * 0 + b * -8 + c * 44 + e * 60, a * 4 + b * -50 + c * -66 + e * -27, 0};
-        o.r[i] = 45 * std::pow(1 - u, .92f) + 5.5f * u + 7 * u * v;
+        o.at[i] = {b * -5 + c * 36 + e * kHatTipX, a * 2 + b * -44 + c * -64 + e * (kHatTipY - 5), 0};
+        o.r[i] = 33.5f * std::pow(1 - u, .80f) + 4.6f * u;
     }
     return o;
 }
@@ -237,20 +243,21 @@ Hit santa(V3 p, bool fine) // tabanın ortası (0,0)
     const V3 q{p.x, p.y, p.z * 1.05f};
     float d = 1e9f;
     for (int i = 0; i < kSpineN; ++i)
-        d = smin(d, capsule(q, s.at[i], s.at[i + 1], s.r[i], s.r[i + 1]), 5);
+        d = smin(d, capsule(q, s.at[i], s.at[i + 1], s.r[i], s.r[i + 1]), 4);
     d = std::max(d, p.y - 5);
-    if (d > 6 && std::abs(p.y - 2) > 24)
+    if (d > 6 && std::abs(p.y - 4) > 22)
         return {d - 2, Red};
-    const float fold = std::sin(p.x * .16f + p.y * .23f + std::sin(p.y * .09f) * 2) * .7f + std::sin(p.x * .31f - p.y * .11f) * .3f;
-    d += fold * sstep(4, -18, p.y) + (fine ? noise(p * .9f) * .22f : 0);
-    Hit h{d * .8f, Red};
-    const V3 f{p.x, p.y - 2 - p.x * p.x * .0018f, p.z};
-    const bool close = fine && std::abs(f.y) < 14;
-    const float tube = 10.2f + (close ? noise(p * .16f) * 1.6f + noise(p * .45f) * 1.0f + noise(p * 1.3f) * .55f : 0);
-    add(h, torusY({f.x * .98f, f.y, f.z * 1.02f}, 44, tube) * .75f, Fur);
+    // Kumaş devrildiği yerde, omurgaya dik birkaç yumuşak kat yapar
+    const float along = p.x * .80f + p.y * .25f, turn = sstep(-20, -40, p.y);
+    d += (std::sin(along * .30f + std::sin(p.y * .10f) * .8f) * .55f * turn + std::sin(p.x * .13f + 1) * .35f) * sstep(4, -14, p.y) + (fine ? noise(p * 1.1f) * .10f : 0);
+    Hit h{d * .85f, Red};
+    // Beyaz kenar başın yuvarlağını izler: uçları aşağı iner
+    const V3 f{p.x, p.y - 3 - p.x * p.x * .0052f, p.z};
+    const bool close = fine && std::abs(f.y) < 12;
+    const float tube = 8.0f + (close ? noise(p * .22f) * .7f + noise(p * .6f) * .55f + noise(p * 1.6f) * .35f : 0);
+    add(h, len2(len2(f.x, f.z) - 34.5f, f.y * .96f) * .9f - tube * .9f, Fur);
     return h;
 }
-
 Hit pompom(V3 p, bool fine) { return {(sphere(p, 9.6f) + (fine ? noise(p * .5f) * .8f + noise(p * 1.4f) * .5f : 0)) * .75f, Fur}; }
 Hit ballPart(V3 p, bool) { return {sphere(p, 7.6f), Orange}; }
 
@@ -290,7 +297,7 @@ struct Bauble {
     int m;
 };
 
-Hit tree(V3 p, bool fine)
+Hit fir(V3 p, bool fine, bool dressed)
 {
     // Hafif yukarıdan bakış: katların derinliği görünsün
     const float ca = .985f, sa = .173f;
@@ -322,9 +329,11 @@ Hit tree(V3 p, bool fine)
     add(h, leaf * .62f, Leaf);
     if (p.y > -60)
         add(h, cylY(p - V3{0, -26, 0}, 13 + (fine ? noise(p * .3f) : 0), 28, 3), Trunk);
-    // Kar yığını
+    // Dibinde kar yığını; süssüz çamın altında yosun
     if (p.y > -40)
-        add(h, (ellipsoid(p - V3{0, 12, 0}, {116, 22, 62}) + (fine ? noise(p * .06f) * 3 + noise(p * .4f) * .5f : 0)) * .8f, SnowM);
+        add(h, (ellipsoid(p - V3{0, dressed ? 12.f : 15.f, 0}, {116, 22, 62}) + (fine ? noise(p * .06f) * 3 + noise(p * .4f) * .5f : 0)) * .8f, dressed ? SnowM : Moss);
+    if (!dressed)
+        return h;
     if (h.d > 26) // uzaktaki ışın için süslere tek tek bakmaya değmez: en çok bu kadar yakındırlar
         return {h.d - 16, h.m};
     // Süsler
@@ -395,6 +404,9 @@ void candyCane(Hit& h, V3 p, float height, float dir, float r)
 }
 
 // Kurabiye ev, tabanın ortası (0,0). Pencerelerin ışığı ve bacanın dumanı canlı çizilir.
+Hit tree(V3 p, bool fine) { return fir(p, fine, true); }
+Hit pine(V3 p, bool fine) { return fir(p, fine, false); }
+
 Hit house(V3 p, bool fine)
 {
     const float ca = .985f, sa = .173f; // ağaç gibi hafif yukarıdan
@@ -482,87 +494,173 @@ Hit signPost(V3 p, bool fine)
     return h;
 }
 
+// Noel Baba'nın yüzü burnu +x'e bakacak biçimde yontulur, sonra biraz bize döndürülür
+void santaHead(Hit& h, V3 p, bool fine)
+{
+    const float ca = .60f, sa = .80f;
+    const V3 q{p.x * ca + p.z * sa, p.y, -p.x * sa + p.z * ca}, m{q.x, q.y, std::abs(q.z)};
+    if (len(p - V3{-4, 0, 0}) > 46) {
+        add(h, len(p - V3{-4, 0, 0}) - 36, Fur);
+        return;
+    }
+    float face = ellipsoid(q - V3{0, 0, 0}, {11.5f, 12.5f, 11.5f});
+    face = smin(face, sphere(m - V3{7.2f, 1.8f, 5.2f}, 4.6f), 3); // elmacık kemikleri
+    add(h, face, Skin);
+    add(h, ellipsoid(q - V3{12.8f, .8f, 0}, {4.2f, 3.4f, 3.7f}), Nose);
+    add(h, ellipsoid(m - V3{10.2f, -2.8f, 4.6f}, {1.6f, 2.1f, 1.8f}), Eye);
+    const float strand = fine ? noise(q * V3{.7f, .22f, .7f}) * .9f + noise(q * V3{1.6f, .5f, 1.6f}) * .4f : 0;
+    add(h, capsule(m, {11.3f, -7.2f, 2.8f}, {9, -6.4f, 7.4f}, 1.35f, .9f) + strand * .3f, Fur); // kaşlar
+    float beard = smin(ellipsoid(q - V3{5.5f, 11.5f, 0}, {8.5f, 9.5f, 10.5f}), ellipsoid(q - V3{8, 21, 0}, {6.5f, 11, 7.2f}), 6);
+    beard = smin(beard, capsule(m, {1, -3, 10.6f}, {3, 9, 9.6f}, 3, 4.6f), 4); // favoriler
+    add(h, (beard + strand) * .8f, Fur);
+    add(h, (smin(capsule(m, {13, 5.6f, 1.6f}, {10.4f, 8.6f, 7.6f}, 2.9f, 1.3f), 1e3f, 1) + strand * .4f) * .85f, Fur); // bıyık
+    add(h, (ellipsoid(q - V3{-6, 2, 0}, {7.5f, 11, 10.5f}) + strand) * .8f, Fur);                                      // ensesi
+    // Şapka: arkaya devrilir
+    const V3 t{q.x * .97f + q.y * .24f, q.y * .97f - q.x * .24f, q.z};
+    float cap = smin(capsule(q, {-1, -11, 0}, {-4, -20, 0}, 10.6f, 7.4f), capsule(q, {-4, -20, 0}, {-16, -21, -4}, 7.4f, 4.6f), 4);
+    cap = smin(cap, capsule(q, {-16, -21, -4}, {-24, -10, -6}, 4.6f, 2.8f), 3);
+    add(h, cap + (fine ? std::sin(q.x * .55f + q.y * .3f) * .35f : 0), Red);
+    add(h, torusY(t - V3{0, -11.6f, 0}, 10.0f, 2.8f) + (fine ? noise(q * .7f) * .7f + noise(q * 1.7f) * .3f : 0), Fur);
+    add(h, sphere(q - V3{-25, -6, -6}, 4.7f) + (fine ? noise(q * .8f) * .6f : 0), Fur);
+}
+
 // Noel Baba ve kızağı, sağa bakar; kızağın altı y = 0
 Hit sleigh(V3 p, bool fine)
 {
     const V3 m{p.x, p.y, std::abs(p.z)};
-    float tub = box(p - V3{-2, -28, 0}, {42, 13, 19}, 9);
-    tub = smin(tub, box(p - V3{-38, -44, 0}, {7, 24, 19}, 6), 14);
-    tub = smin(tub, capsule(V3{p.x, p.y, p.z * .5f}, {38, -30, 0}, {52, -48, 0}, 9, 5), 12);
-    tub = smax(tub, -box(p - V3{-2, -46, 0}, {30, 17, 14}, 8), 3);
+    // Yandan görünüşü: arkası yüksek, önü kıvrımlı; sonra derinlik verilir ve içi oyulur
+    float side = box({p.x + 2, p.y + 25, 0}, {38, 11, 20}, 9);
+    side = smin(side, capsule({p.x, p.y, 0}, {-36, -28, 0}, {-50, -62, 0}, 13, 6), 14);
+    side = smin(side, capsule({p.x, p.y, 0}, {34, -26, 0}, {52, -46, 0}, 11, 5), 14);
+    float tub = smax(side, m.z - 21, 5);
+    tub = smax(tub, -box(p - V3{2, -44, 0}, {31, 18, 16}, 9), 3);
     Hit h{tub, GiftR};
-    add(h, len2(std::abs(tub) - .1f, p.y + 41 + (p.x < -20 ? (p.x + 20) * .9f : p.x > 30 ? (p.x - 30) * .4f : 0)) - 1.7f, Gold);
-    // Altın kızaklar
-    float run = capsule(m, {-46, -3, 15}, {42, -3, 15}, 2.2f, 2.2f);
-    run = smin(run, capsule(m, {42, -3, 15}, {58, -12, 15}, 2.2f, 2.2f), 4);
-    run = smin(run, capsule(m, {58, -12, 15}, {60, -27, 15}, 2.2f, 2), 4);
-    run = std::min(run, sphere(m - V3{57, -29, 15}, 3.2f));
-    for (float x : {-28.f, 2.f, 28.f})
-        run = std::min(run, capsule(m, {x, -3, 15}, {x, -17, 13}, 1.8f, 1.8f));
+    add(h, len2(std::abs(side + .4f) - .2f, m.z - 19.5f) - 1.7f, Gold); // kenar fitili
+    add(h, std::abs(len2(p.x + 55, p.y + 66) - 5) - 1.9f + std::max(0.f, m.z - 19), Gold);
+    add(h, std::abs(len2(p.x - 57, p.y + 51) - 4.4f) - 1.8f + std::max(0.f, m.z - 19), Gold);
+    if (m.z > 16 && side < 4) { // yan panelde altın kıvrımlar
+        const float u = std::abs(p.x + 1) - 14, v = p.y + 24;
+        float curl = std::abs(len2(u, v) - 6.2f);
+        if (u < 0 && v < 1)
+            curl = std::min(curl, 1e3f);
+        curl = std::min(curl, len2(std::abs(u - 12) - 2.2f, v + 1) - .6f);
+        curl = std::min(curl, len2(p.x + 1, v) - 2.4f);
+        add(h, len2(std::max(curl, 0.f), m.z - 21) - 1.1f, Gold);
+    }
+    // Altın kızaklar, önde geniş bir kıvrımla biter
+    float run = capsule(m, {-50, -3, 15}, {44, -3, 15}, 2.1f, 2.1f);
+    run = smin(run, capsule(m, {-50, -3, 15}, {-60, -8, 15}, 2.1f, 1.8f), 3);
+    run = smin(run, capsule(m, {44, -3, 15}, {62, -10, 15}, 2.1f, 2.1f), 4);
+    run = smin(run, capsule(m, {62, -10, 15}, {70, -24, 15}, 2.1f, 2), 5);
+    run = smin(run, capsule(m, {70, -24, 15}, {64, -35, 15}, 2, 1.8f), 4);
+    run = std::min(run, sphere(m - V3{60, -33, 15}, 3.2f));
+    for (float x : {-34.f, 0.f, 32.f})
+        run = std::min(run, capsule(m, {x - 3, -3, 15}, {x, -16, 14}, 1.7f, 1.7f));
     add(h, run, Gold);
     // Çuval ve içinden taşan hediyeler
-    float sack = ellipsoid(p - V3{-22, -58, 0}, {19, 22, 16});
-    sack += fine ? noise(p * .16f) * 1.6f + std::sin(std::atan2(p.x + 22, p.z) * 7) * .5f : 0;
-    add(h, sack * .85f, Sack);
-    const auto pack = [&](V3 c, float s, int a, int b) {
-        const V3 q = p - c;
-        add(h, box(q, {s, s, s}, 1.4f), a);
-        if (std::min(std::abs(q.x), std::abs(q.z)) < 1.8f)
-            add(h, box(q, {s + .8f, s + .8f, s + .8f}, 1.4f), b);
+    float sack = smin(ellipsoid(p - V3{-27, -58, 0}, {19, 23, 17}), torusY(p - V3{-28, -80, 0}, 11, 3.4f), 6);
+    sack += fine ? noise(p * .13f) * 1.6f + std::sin(std::atan2(p.x + 27, p.z) * 9) * .6f * sstep(-50, -78, p.y) + noise(p * 1.4f) * .15f : 0;
+    add(h, sack * .82f, Sack);
+    const auto pack = [&](V3 c, float s, float a, int body, int ribbon) {
+        const V3 o = p - c;
+        const V3 q{o.x * std::cos(a) + o.y * std::sin(a), -o.x * std::sin(a) + o.y * std::cos(a), o.z};
+        add(h, box(q, {s, s, s}, 1.2f), body);
+        if (std::min(std::abs(q.x), std::abs(q.z)) < 1.7f)
+            add(h, box(q, {s + .7f, s + .7f, s + .7f}, 1.2f), ribbon);
+        for (float k : {-1.f, 1.f})
+            add(h, len2(len2((q.x - k * 3) * .8f, q.y + s + 2.6f) - 2.4f, q.z) - 1, ribbon);
     };
-    pack({-30, -82, 4}, 7, GiftB, RibbonW);
-    pack({-15, -81, 6}, 6, GiftY, RibbonR);
-    pack({-22, -90, -4}, 6, CandyG, RibbonY);
-    // Noel Baba
-    float coat = ellipsoid(p - V3{13, -54, 0}, {17, 19, 15});
-    coat = smin(coat, capsule(m, {14, -62, 11}, {33, -57, 9}, 6.5f, 5.4f), 4);
-    add(h, coat, Red);
-    add(h, sphere(m - V3{38, -57, 8.5f}, 5), Joint);
-    add(h, capsule(m, {30, -58, 9.2f}, {33, -57.5f, 9}, 6.4f, 6.4f), Fur);
-    add(h, sphere(p - V3{17, -80, 0}, 11), Skin);
-    add(h, sphere(p - V3{29.6f, -79, 0}, 3.4f), Skin);
-    add(h, sphere(m - V3{26.6f, -82.5f, 5.4f}, 1.6f), Joint);
-    float beard = smin(ellipsoid(p - V3{20, -71, 0}, {10, 11, 11}), ellipsoid(m - V3{26, -76.5f, 3.5f}, {5, 2.8f, 4}), 2);
-    beard += fine ? noise(p * .7f) * .8f : 0;
-    add(h, beard * .85f, Fur);
-    add(h, capsule(p, {14, -90, 0}, {-3, -103, 0}, 10, 3), Red);
-    const V3 q = p - V3{16.5f, -88, 0};
-    add(h, torusY({q.x * .97f + q.y * .2f, q.y * .97f - q.x * .2f, q.z}, 9.6f, 3) + (fine ? noise(p * .8f) * .6f : 0), Fur);
-    add(h, sphere(p - V3{-6, -101, 0}, 4.6f) + (fine ? noise(p * .8f) * .6f : 0), Fur);
+    pack({-37, -88, 5}, 7.5f, -.25f, GiftB, RibbonW);
+    pack({-19, -87, 7}, 6.5f, .3f, GiftY, RibbonR);
+    pack({-28, -96, -5}, 7, .1f, CandyG, RibbonY);
+    // Noel Baba: oturan, tok bir gövde; koyu kemeri, kürklü etekleri var
+    float coat = smin(ellipsoid(p - V3{10, -52, 0}, {18.5f, 19, 16}), ellipsoid(p - V3{8, -67, 0}, {14, 13, 15}), 8);
+    coat += fine ? noise(p * .12f) * .9f + noise(p * 1.2f) * .12f : 0;
+    add(h, coat * .9f, Red);
+    add(h, smax(coat - 1.4f, std::abs(p.y + 49 + (p.x - 10) * .10f) - 2.9f, 1), Belt);
+    {
+        const V3 b = p - V3{25.4f, -50.5f, 9.4f};
+        const V3 q{b.x * .55f - b.z * .83f, b.y, b.x * .83f + b.z * .55f};
+        add(h, std::max(std::abs(rect2(q.x, q.y, 3.6f, 3.4f, 1)) - 1, std::abs(q.z) - 1.6f), Gold);
+    }
+    add(h, smax(coat - 1.7f, std::abs(p.z - 10 + (p.x - 24) * 1.2f) - 2.6f, 1) + (fine ? noise(p * .8f) * .5f : 0), Fur); // önünün kürkü
+    // Öbür kolu dizginleri tutar; beri kolu ayrı parçadır
+    add(h, smin(capsule(p, {8, -70, -13}, {24, -60, -15}, 7, 6), capsule(p, {24, -60, -15}, {37, -63, -9}, 6, 5), 3), Red);
+    add(h, capsule(p, {36, -63, -9}, {39, -63.6f, -8}, 6.2f, 6.2f) + (fine ? noise(p * .8f) * .5f : 0), Fur);
+    add(h, ellipsoid(p - V3{45, -65, -7}, {5.4f, 4.6f, 4.6f}), Belt);
+    santaHead(h, p - V3{13, -88, 2}, fine);
     return h;
 }
 
-// Geyik, sağa bakar; ayakları ayrı parçadır, gövdesi y = -38'de bacaklara bağlanır
+Hit santaArm(V3 p, bool fine) // omuz (0,0), el +x yönünde
+{
+    float arm = smin(capsule(p, {0, 0, 0}, {15, 5, 5}, 7.6f, 6.4f), capsule(p, {15, 5, 5}, {29, 1, 2}, 6.4f, 5.2f), 4);
+    arm += fine ? noise(p * .2f) * .7f + noise(p * 1.2f) * .12f : 0;
+    Hit h{arm * .9f, Red};
+    add(h, capsule(p, {28, 1.2f, 2}, {31, .4f, 2}, 6.6f, 6.6f) + (fine ? noise(p * .8f) * .5f + noise(p * 1.8f) * .25f : 0), Fur);
+    add(h, smin(ellipsoid(p - V3{38, -1.5f, 2}, {6.2f, 5, 4.6f}), capsule(p, {36, -3, 5}, {39, -8.5f, 5}, 2.2f, 1.9f), 2), Belt);
+    return h;
+}
+
+// Ren geyiği, sağa bakar; bacakları ayrı parçalardır
 Hit deer(V3 p, bool fine)
 {
     const V3 m{p.x, p.y, std::abs(p.z)};
-    float d = capsule(p, {-19, -48, 0}, {17, -50, 0}, 12, 12.5f);
-    d = smin(d, capsule(p, {20, -53, 0}, {31, -77, 0}, 9, 6.6f), 8);
-    d = smin(d, capsule(p, {32, -81, 0}, {48, -77, 0}, 7.6f, 5), 5);
-    d += fine ? noise(p * V3{.25f, .6f, .6f}) * .55f : 0;
-    Hit h{d * .9f, p.y > -44 && std::abs(p.x) < 26 ? int(Antler) : int(Hide)};
-    add(h, capsule(m, {28, -87, 5}, {19, -93, 11}, 3.2f, 1.4f), Hide); // kulaklar
-    add(h, sphere(m - V3{38, -84, 5.4f}, 1.7f), Joint);
-    add(h, sphere(p - V3{53, -78, 0}, 3.4f), Joint);
-    // Boynuzlar
-    float a = capsule(m, {31, -88, 3}, {24, -103, 9}, 1.9f, 1.6f);
-    a = std::min(a, capsule(m, {24, -103, 9}, {30, -118, 12}, 1.6f, 1.1f));
-    a = std::min(a, capsule(m, {27, -97, 6}, {39, -107, 9}, 1.5f, 1));
-    a = std::min(a, capsule(m, {24, -103, 9}, {13, -112, 12}, 1.5f, 1));
-    add(h, a, Antler);
-    add(h, ellipsoid(p - V3{-33, -53, 0}, {5.5f, 4, 4}), Fur); // kuyruk
-    // Kırmızı koşum ve altın çıngırak
-    add(h, std::max(d - 1.1f, std::abs(p.x - 6) - 3), GiftR);
-    const V3 n = p - V3{25, -63, 0};
-    add(h, std::max(d - 1.1f, std::abs(n.x * .45f + n.y * -.9f) - 2.6f), GiftR);
-    add(h, sphere(p - V3{33, -58, 0}, 3.6f), Gold);
+    const float coat = fine ? noise(p * V3{.16f, .55f, .55f}) * .45f + noise(p * V3{.5f, 1.5f, 1.5f}) * .16f : 0;
+    float d = capsule(p, {-22, -61, 0}, {16, -59, 0}, 12.6f, 13.4f);
+    d = smin(d, ellipsoid(p - V3{-25, -61, 0}, {13, 13.5f, 11.5f}), 6); // sağrı
+    d = smin(d, ellipsoid(p - V3{18, -58, 0}, {12.5f, 16, 12}), 6);     // göğüs
+    d = smax(d, -ellipsoid(p - V3{-9, -40, 0}, {15, 9, 30}), 7);        // çekik karın
+    d = smin(d, capsule(p, {22, -66, 0}, {38, -91, 0}, 10.5f, 6.8f), 9);
+    float face = smin(ellipsoid(p - V3{42, -96, 0}, {8.6f, 7.4f, 6.6f}), capsule(p, {45, -95, 0}, {59, -88.5f, 0}, 5.6f, 4.2f), 5);
+    d = smin(d, face, 4) + coat;
+    const float edge = coat * 3;
+    Hit h{d * .88f, p.x > 55 + edge ? int(Mane) : int(Hide)};
+    // Boynundan göğsüne sarkan açık renk yele, ayna gibi sağrısı ve kuyruğu
+    float mane = smin(capsule(p, {31, -78, 0}, {27, -60, 0}, 7.6f, 9.4f), ellipsoid(p - V3{25, -52, 0}, {7, 9, 7}), 5);
+    mane += fine ? noise(p * V3{.8f, .20f, .8f}) * 1.5f + noise(p * V3{1.8f, .5f, 1.8f}) * .5f : 0;
+    add(h, mane * .72f, Mane);
+    add(h, (ellipsoid(p - V3{-37, -63, 0}, {5, 8, 7}) + coat) * .85f, Mane);
+    add(h, (capsule(p, {-37, -70, 0}, {-44, -64, 0}, 3.6f, 2.4f) + coat) * .85f, Mane);
+    // Kulaklar, göz, burun
+    add(h, ellipsoid(V3{(m.x - 32) * .86f + (m.y + 102) * .5f, (m.y + 102) * .86f - (m.x - 32) * .5f, m.z - 9}, {7.4f, 3, 2.2f}), Hide);
+    add(h, ellipsoid(m - V3{46.6f, -97.6f, 5.5f}, {2, 1.9f, 1.6f}), Eye);
+    add(h, ellipsoid(m - V3{61.6f, -89.6f, 0}, {2.7f, 2.9f, 3.3f}), Eye);
+    // Dallı boynuzlar: önce arkaya, sonra öne ve yukarı kıvrılır
+    const auto horn = [&](V3 a, V3 b, float ra, float rb) { return capsule(m, a, b, ra, rb); };
+    float a = smin(horn({38, -101, 3}, {27, -114, 8}, 2.4f, 2.1f), horn({27, -114, 8}, {22, -130, 13}, 2.1f, 1.8f), 2);
+    a = smin(a, horn({22, -130, 13}, {29, -146, 15}, 1.8f, 1.3f), 2);
+    a = smin(a, horn({29, -146, 15}, {38, -154, 14}, 1.3f, .8f), 1.5f);
+    a = smin(a, horn({23, -128, 13}, {13, -140, 15}, 1.5f, .8f), 1.5f);
+    a = smin(a, horn({25, -138, 14}, {36, -140, 17}, 1.4f, .8f), 1.5f);
+    a = smin(a, horn({35, -104, 4}, {46, -113, 6}, 1.8f, 1.2f), 1.5f);
+    a = smin(a, horn({46, -113, 6}, {54, -114, 5}, 1.3f, .8f), 1.5f);
+    a = smin(a, horn({43, -111, 5}, {46, -121, 7}, 1.2f, .8f), 1.5f);
+    add(h, (a + (fine ? noise(p * .9f) * .2f : 0)) * .9f, Antler);
+    // Kırmızı koşum, altın çıngıraklar, yuları
+    add(h, smax(d - 1.1f, std::abs(p.x - 4 + (p.y + 60) * .06f) - 2.6f, .5f), GiftR);
+    const float strap = std::abs((p.x - 21) * .40f - (p.y + 65) * .92f);
+    add(h, smax(std::min(d, mane) - 1.3f, std::max(strap - 2.4f, -74 - p.y), .8f), GiftR);
+    for (float z : {-7.f, 0.f, 7.f})
+        add(h, sphere(p - V3{36 - std::abs(z) * .35f, -58 - std::abs(z) * .2f, z}, 2.9f), Gold);
+    add(h, sphere(m - V3{5, -58, 14.6f}, 2.6f), Gold);
+    add(h, smax(face + coat - 1, std::abs((p.x - 52) * .9f + (p.y + 92) * .42f) - 1.2f, .5f), GiftR);
     return h;
 }
 
-Hit deerLeg(V3 p, bool) // üst ucu (0,0)
+Hit deerFore(V3 p, bool fine) // omuz (0,0), diz (1,24)
 {
-    Hit h{smin(capsule(p, {0, 0, 0}, {-2, 17, 0}, 5, 3), capsule(p, {-2, 17, 0}, {1, 34, 0}, 3, 2.3f), 3), Hide};
-    add(h, capsule(p, {1, 34, 0}, {2.5f, 38, 0}, 2.9f, 3.1f), Joint);
+    return {smin(ellipsoid(p - V3{0, 2, 0}, {7.6f, 11, 6}), capsule(p, {0, 6, 0}, {1, 24, 0}, 4.6f, 3.1f), 4) + (fine ? noise(p * V3{.5f, .16f, .5f}) * .35f : 0), Hide};
+}
+Hit deerHind(V3 p, bool fine) // kalça (0,0), topuk (-7,27)
+{
+    float d = smin(ellipsoid(p - V3{1, 3, 0}, {10.5f, 14, 7}), capsule(p, {3, 10, 0}, {-7, 27, 0}, 5.4f, 3), 5);
+    return {d + (fine ? noise(p * V3{.5f, .16f, .5f}) * .35f : 0), Hide};
+}
+Hit deerShin(V3 p, bool) // dizden tırnağa
+{
+    Hit h{smin(capsule(p, {0, 0, 0}, {.5f, 19, 0}, 3, 2.1f), sphere(p - V3{.8f, 20, 0}, 2.7f), 2), Hide};
+    add(h, smax(capsule(p, {1.4f, 22, 0}, {3.2f, 26, 0}, 2.8f, 3.3f), p.y - 27, 1), Belt);
     return h;
 }
 
@@ -595,18 +693,22 @@ const Def& def(Part p)
         {arm, {-11, -11, 22, 40}, 30, 1.4f},
         {mitt, {-17, -13, 30, 26}, 30, 1.4f},
         {ballPart, {-10, -10, 20, 20}, 30, 1.4f},
-        {santa, {-60, -86, 130, 108}, 80, 1.4f},
+        {santa, {-48, -72, 116, 94}, 60, 1.4f},
         {pompom, {-13, -13, 26, 26}, 30, 1.4f},
         {desk, {-56, -24, 112, 26}, 50, 1.4f},
         {laptop, {-35, -55, 70, 40}, 40, 1.4f},
         {mug, {-17, -26, 44, 35}, 40, 1.6f},
         {snowball, {-34, -34, 68, 68}, 50, 1.6f},
         {tree, {-125, -334, 250, 346}, 150, 1.2f},
+        {pine, {-125, -318, 250, 330}, 150, 1.2f},
         {house, {-86, -138, 172, 150}, 120, 1.2f},
         {signPost, {-54, -108, 104, 120}, 60, 1.3f},
-        {sleigh, {-52, -110, 118, 114}, 60, 1.3f},
-        {deer, {-42, -124, 102, 92}, 50, 1.3f},
-        {deerLeg, {-9, -8, 20, 52}, 30, 1.3f},
+        {sleigh, {-66, -118, 144, 122}, 60, 1.1f},
+        {santaArm, {-11, -13, 60, 28}, 30, 1.1f},
+        {deer, {-50, -160, 120, 122}, 50, 1.1f},
+        {deerFore, {-10, -12, 21, 42}, 30, 0},
+        {deerHind, {-14, -14, 30, 46}, 30, 0},
+        {deerShin, {-5, -5, 14, 35}, 30, 0},
         {present, {-26, -52, 52, 56}, 50, 1.4f},
     };
     return d[int(p)];
@@ -673,9 +775,17 @@ V3 shade(const Def& def, Part part, V3 p, V3 n, int mat)
     if (mat == Leaf) {
         // Dalların üstünde tutan kar, uçlara doğru açılan yeşil
         const float s = sstep(.30f, .62f, -n.y * .55f + noise(p * .055f) * .75f + noise(p * .16f) * .2f);
-        albedo = mix(albedo * (1 + noise(p * .12f) * .3f), rgb(0xF2F7FD), s);
+        albedo = mix(albedo * (1 + noise(p * .12f) * .3f), rgb(0xF2F7FD), part == Part::Pine ? 0 : s);
     } else if (mat == Wood || mat == Trunk) {
         albedo = albedo * (1 + .22f * std::sin(p.x * .35f + noise(p * V3{.05f, .5f, .3f}) * 5));
+    } else if (mat == Hide) { // sırtı koyu, karnı açık; tüyleri uçlarda ağarır
+        const float under = sstep(.05f, .85f, n.y), streak = noise(p * V3{.10f, .45f, .45f}) * .22f;
+        albedo = mix(albedo * (.92f + streak), rgb(0xCDB594), under * .55f);
+        if (part != Part::Deer) // bacaklar aşağı doğru koyulaşır
+            albedo = albedo * mixf(1, .62f, sstep(6, 26, p.y + (part == Part::DeerShin ? 24 : 0)));
+    } else if (mat == Skin) { // yanakları al al
+        const V3 a = p - V3{23.5f, -85.5f, 7}, b = p - V3{15, -85.5f, 15}, q = len(a) < len(b) ? a : b;
+        albedo = mix(albedo, rgb(0xE8705F), .55f * sstep(8, 1, len(q)));
     } else if (mat == Shell) {
         albedo = albedo * (1 - .10f * sstep(-10, 40, -n.z * 30)); // yana dönen yüzeyler hafif koyu
     }
@@ -742,7 +852,7 @@ QImage render(Part part, double res, bool background)
     const auto trace = [&](float sx, float sy) {
         Sample out;
         float z = d.zFar, nearest = 1e9f;
-        if (part == Part::Tree) { // koni + dipteki hediyeler: dışında kalan ışın boşuna yürümesin
+        if (part == Part::Tree || part == Part::Pine) { // koni + dipteki hediyeler: dışında kalan ışın boşuna yürümesin
             const float R = 22 + (sy + 334) * .30f;
             if (sy < -58 && std::abs(sx) > R)
                 return out;
@@ -818,7 +928,7 @@ QImage render(Part part, double res, bool background)
             if (edge) {
                 static const float at[8][2] = {{.06f, .44f}, {.19f, .81f}, {.31f, .19f}, {.44f, .69f}, {.56f, .06f}, {.69f, .94f}, {.81f, .31f}, {.94f, .56f}};
                 Sample sum;
-                const int step = part == Part::Tree ? 2 : 1;
+                const int step = part == Part::Tree || part == Part::Pine ? 2 : 1;
                 const float share = float(step) / 8;
                 for (int k = 0; k < 8; k += step) {
                     const auto& o = at[k];

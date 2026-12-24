@@ -61,6 +61,8 @@ public:
     void setTreeSide(int side);
     bool snowing() const { return m_snowWanted; } // temanın karı
     void setSnowing(bool on);
+    int weather() const { return m_weather; } // -1: kendiliğinden döner, yoksa Snow::Weather
+    void setWeather(int w);
     void fillSnow(); // denemek için: hemen biriktirir
     void celebrate(); // yeni yıl kutlaması
     bool decor() const { return m_decor; } // ışık teli, kurabiye ev, geri sayım
@@ -150,6 +152,9 @@ private:
     void onCaught();
     void onChaseEnded(PetWindow::ChaseEnd how);
     void onBedPoked();
+    void leaveTracks();
+    void shakeOff(); // hayvan silkelenir, üstündeki kar uçuşur
+    void onWeather(Snow::Weather w);
     bool grumbleInBed(); // "Uyuyor" seçiliyken yataktan kalkmak istemez
     void onUserBack();
     void touched(); // Gardi'yle ilgilendin: kendi kendine oyun başlatmak için sayaç sıfırlanır
@@ -215,6 +220,8 @@ private:
     bool m_wasSettled = true;
     qint64 m_nagUntil = 0; // seviye arttı: bu ana kadar oyuna dönmez
     double m_actT = 0;
+    int m_weather = -1;
+    double m_stepX = 0, m_stepGap = 0; // karda son ayak izinin yeri
     struct Ask {
         PermissionAsk a;
         double age = 0, present = 0; // toplam bekleme; bunun sen buradayken geçeni

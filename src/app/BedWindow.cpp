@@ -1,4 +1,5 @@
 #include "BedWindow.h"
+#include "Sculpt.h"
 #include "Character.h"
 #include "Dreams.h"
 #include "Util.h"
@@ -80,8 +81,9 @@ BedWindow::BedWindow(const Robot* robot)
     setMouseTracking(true);
 }
 
-void BedWindow::open(QPointF floor, int head, double S)
+void BedWindow::open(QPointF floor, int head, double S, Place place)
 {
+    m_place = place;
     m_floor = floor;
     m_head = head < 0 ? -1 : 1;
     m_S = S;
@@ -113,8 +115,10 @@ void BedWindow::setLying(bool on)
 
 QPointF BedWindow::standPoint() const
 {
-    return m_floor + QPointF(0, -78 * m_S);
+    return m_floor + QPointF(0, den() ? 0 : -78 * m_S);
 }
+
+QPointF BedWindow::aloft() const { return den() ? QPointF(-64, 132) : QPointF(); }
 
 double BedWindow::originX() const
 {
@@ -197,6 +201,89 @@ void BedWindow::paintEvent(QPaintEvent*)
     const double k = m_open ? easeOutBack(m_bedK) : smooth(m_bedK);
     if (k <= .001)
         return;
+    if (den())
+        paintDen(p, k);
+    else
+        paintBed(p, k);
+
+    if (m_cloudK > 0 && m_dream >= 0)
+        paintDream(p);
+
+    // Zzz'ler yansıtılmadan, dünya koordinatında çizilir ki harfler ters dönmesin
+    for (const Z& z : m_zs) {
+        const double t = z.life / z.max;
+        const double a = t < .2 ? t / .2 : 1 - (t - .2) / .8;
+        QFont f = font();
+        f.setBold(true);
+        f.setPixelSize(std::max(1, int(z.size * (.7 + t * .7) * m_S)));
+        QPainterPath path;
+        path.addText(toWidget(QPointF(z.x, z.y) + aloft()), f, QStringLiteral("z"));
+        p.setOpacity(a);
+        QPen pen(kOutline, 3.5);
+        pen.setJoinStyle(Qt::RoundJoin);
+        p.strokePath(path, pen);
+        p.fillPath(path, Qt::white);
+        p.setOpacity(1);
+    }
+}
+
+void BedWindow::startDream()
+{
+    if (m_bag.empty()) {
+        for (int i = 0; i < Dreams::count(); ++i)
+            m_bag.push_back(i);
+        for (int i = int(m_bag.size()) - 1; i > 0; --i)
+            std::swap(m_bag[i], m_bag[int(rnd01() * (i + 1)) % (i + 1)]);
+        if (m_bag.size() > 1 && m_bag.back() == m_dream)
+            std::swap(m_bag.front(), m_bag.back()); // döngü başında son rüya tekrar gelmesin
+    }
+    m_dream = m_bag.back();
+    m_bag.pop_back();
+    m_dreamT = 0;
+    m_dreamOn = true;
+    m_dreamBot.setCharacter(m_robot->character());
+    m_dreamBot.setMood(Dreams::mood(m_dream), true);
+}
+
+// Baştan yükselen kabarcıklar ve içinde rüya sahnesi oynayan bulut. Yazılar ters dönmesin diye
+// yatağın yansıtılmış koordinatları değil, pencere koordinatları kullanılır.
+// Ağacın dibi: kıvrılmış uyuyan hayvan; yılbaşı ağacı yoksa arkasında kendi çamı
+void BedWindow::paintDen(QPainter& p, double k) const
+{
+    p.save();
+    p.translate(originX() * m_S, kTop * m_S);
+    p.scale(m_S, m_S);
+    if (m_place == Place::OwnPine) {
+        p.save();
+        p.translate(m_head * 34, 0);
+        p.scale(.92 * k, .92 * k);
+        Sculpt::sculptLater(p, Sculpt::Part::Pine);
+        p.restore();
+    }
+    if (m_robotIn) {
+        p.setPen(Qt::NoPen);
+        QRadialGradient g(QPointF(0, 0), 118);
+        g.setColorAt(0, QColor(10, 18, 34, 96));
+        g.setColorAt(1, QColor(10, 18, 34, 0));
+        p.save();
+        p.scale(1, .10);
+        p.setBrush(g);
+        p.drawEllipse(QPointF(0, 0), 118, 118);
+        p.restore();
+        if (m_robot->character().animal()) {
+            m_robot->paint(p, QPointF(0, 0), 1.0);
+        } else { // uykudayken karakter değişti: Gardi de bir gece ağacın altında uzanır
+            const double e = smooth(m_lie);
+            p.translate(QPointF(m_head * -96, -46) * e);
+            p.rotate(m_head * 90 * e);
+            m_robot->paint(p, QPointF(0, 0), 1.0);
+        }
+    }
+    p.restore();
+}
+
+void BedWindow::paintBed(QPainter& p, double k) const
+{
     p.save();
     p.translate(originX() * m_S, kTop * m_S);
     p.scale(m_S * k * m_head, m_S * k);
@@ -271,48 +358,8 @@ void BedWindow::paintEvent(QPaintEvent*)
         p.strokePath(blanket, pen);
     }
     p.restore();
-
-    if (m_cloudK > 0 && m_dream >= 0)
-        paintDream(p);
-
-    // Zzz'ler yansıtılmadan, dünya koordinatında çizilir ki harfler ters dönmesin
-    for (const Z& z : m_zs) {
-        const double t = z.life / z.max;
-        const double a = t < .2 ? t / .2 : 1 - (t - .2) / .8;
-        QFont f = font();
-        f.setBold(true);
-        f.setPixelSize(std::max(1, int(z.size * (.7 + t * .7) * m_S)));
-        QPainterPath path;
-        path.addText(toWidget(QPointF(z.x, z.y)), f, QStringLiteral("z"));
-        p.setOpacity(a);
-        QPen pen(kOutline, 3.5);
-        pen.setJoinStyle(Qt::RoundJoin);
-        p.strokePath(path, pen);
-        p.fillPath(path, Qt::white);
-        p.setOpacity(1);
-    }
 }
 
-void BedWindow::startDream()
-{
-    if (m_bag.empty()) {
-        for (int i = 0; i < Dreams::count(); ++i)
-            m_bag.push_back(i);
-        for (int i = int(m_bag.size()) - 1; i > 0; --i)
-            std::swap(m_bag[i], m_bag[int(rnd01() * (i + 1)) % (i + 1)]);
-        if (m_bag.size() > 1 && m_bag.back() == m_dream)
-            std::swap(m_bag.front(), m_bag.back()); // döngü başında son rüya tekrar gelmesin
-    }
-    m_dream = m_bag.back();
-    m_bag.pop_back();
-    m_dreamT = 0;
-    m_dreamOn = true;
-    m_dreamBot.setCharacter(m_robot->character());
-    m_dreamBot.setMood(Dreams::mood(m_dream), true);
-}
-
-// Baştan yükselen kabarcıklar ve içinde rüya sahnesi oynayan bulut. Yazılar ters dönmesin diye
-// yatağın yansıtılmış koordinatları değil, pencere koordinatları kullanılır.
 void BedWindow::paintDream(QPainter& p)
 {
     static const QPainterPath cloud = [] {
@@ -332,7 +379,7 @@ void BedWindow::paintDream(QPainter& p)
         const double k = std::clamp((m_cloudK - i * .2) / .3, 0.0, 1.0);
         if (k <= 0)
             continue;
-        const QPointF c = toWidget(kTrail[i]);
+        const QPointF c = toWidget(kTrail[i] + aloft());
         const double r = (7 + i * 4) * m_S * k;
         QPainterPath b;
         b.addEllipse(c, r, r);
@@ -343,7 +390,7 @@ void BedWindow::paintDream(QPainter& p)
     if (k <= .001)
         return;
     p.save();
-    p.translate(toWidget(kCloud));
+    p.translate(toWidget(kCloud + aloft() * .8));
     p.scale(m_S * k, m_S * k);
     p.fillPath(cloud, cloudFill);
     p.save();
@@ -366,7 +413,7 @@ void BedWindow::paintDream(QPainter& p)
 void BedWindow::mouseMoveEvent(QMouseEvent* e)
 {
     const QPointF b = toBed(e->position());
-    const bool onHead = b.x() > -60 && b.x() < 100 && b.y() > -220 && b.y() < -64;
+    const bool onHead = den() ? std::abs(b.x()) < 130 && b.y() > -112 : b.x() > -60 && b.x() < 100 && b.y() > -220 && b.y() < -64;
     if (e->buttons() == Qt::NoButton && m_robotIn && m_lie >= 1 && onHead) {
         if (m_pet.move(e->globalPosition(), m_S))
             emit petted();

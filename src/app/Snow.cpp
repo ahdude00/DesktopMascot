@@ -1,5 +1,6 @@
 #include "Snow.h"
 #include "Sculpt.h"
+#include "SnowPaint.h"
 #include "Util.h"
 
 #include <QGuiApplication>
@@ -18,6 +19,9 @@ constexpr double kGravity = 1500;
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kIceMax = 42; // en uzun sarkıt
 constexpr size_t kMaxClumps = 260;
+
+constexpr double kLip = 5;     // karın kenardan aşağı sarkması
+constexpr double kReach = 34;  // bir kenarın üstünde karın çıkabileceği en çok yükseklik
 
 const QColor kSnowLo(0xC9, 0xDA, 0xEE), kEdge(0x8F, 0xAA, 0xC8);
 
@@ -51,10 +55,15 @@ bool within(const Segs& segs, double x, double margin = 0)
     return std::any_of(segs.begin(), segs.end(), [&](const auto& s) { return x >= s.first + margin && x <= s.second - margin; });
 }
 
+int wanted(const QRect& a, double perMegapixel)
+{
+    return perMegapixel < 1.5 ? 0 : std::clamp(int(double(a.width()) * a.height() * 1e-6 * perMegapixel), 8, 330);
+}
+
 // Birikme sınırı hafifçe dalgalıdır: dolunca cetvelle çizilmiş gibi düz durmasın
 double roll(int i)
 {
-    return .8 + .13 * std::sin(i * .061 + 1.3) + .07 * std::sin(i * .173);
+    return .74 + .17 * std::sin(i * .061 + 1.3) + .09 * std::sin(i * .147) + .05 * std::sin(i * .31 + 2);
 }
 
 // Pencerenin iki ucunda kar yuvarlanarak incelir; d: uca uzaklık, piksel
@@ -92,76 +101,17 @@ void settle(std::vector<float>& h, int from, int to, int rounds)
     }
 }
 
-// Sütunların [i0, i1] arasını kabarık bir şerit olarak çizer; y zeminin yüksekliği.
-void paintBand(QPainter& p, const std::vector<float>& h, int i0, int i1, double x0, double y, double sink)
+// Sütunların arasını yumuşak bir eğriyle doldurur; u: sütun cinsinden yer
+double between(const std::vector<float>& h, double u)
 {
-    i0 = std::max(i0, 0);
-    i1 = std::min(i1, int(h.size()) - 1);
-    float peak = 0;
-    for (int i = i0; i <= i1; ++i)
-        peak = std::max(peak, h[size_t(i)]);
-    if (i1 <= i0 || peak < .4f)
-        return;
-    QPainterPath line;
-    line.moveTo(x0 + i0 * kC, y - h[size_t(i0)]);
-    for (int i = i0 + 1; i <= i1; ++i)
-        line.lineTo(x0 + i * kC, y - h[size_t(i)]);
-    QPainterPath body = line;
-    body.lineTo(x0 + i1 * kC, y + sink);
-    body.lineTo(x0 + i0 * kC, y + sink);
-    body.closeSubpath();
-    QLinearGradient g(0, y - 12, 0, y + 1);
-    g.setColorAt(0, Qt::white);
-    g.setColorAt(.5, QColor(0xF3, 0xF8, 0xFE));
-    g.setColorAt(1, kSnowLo);
-    p.fillPath(body, g);
-    p.strokePath(line, QPen(kEdge, 1, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin)); // beyaz pencerede de seçilsin
-}
-
-void paintIcicle(QPainter& p, QPointF top, double w, double len)
-{
-    if (len < 2)
-        return;
-    QPainterPath path;
-    path.moveTo(top + QPointF(-w / 2, -1));
-    path.cubicTo(top + QPointF(-w * .42, len * .35), top + QPointF(-w * .12, len * .6), top + QPointF(0, len));
-    path.cubicTo(top + QPointF(w * .2, len * .6), top + QPointF(w * .36, len * .3), top + QPointF(w / 2, -1));
-    path.closeSubpath();
-    QLinearGradient g(top.x() - w / 2, 0, top.x() + w / 2, 0);
-    g.setColorAt(0, QColor(0xF4, 0xFB, 0xFF, 235));
-    g.setColorAt(.45, QColor(0xB9, 0xDD, 0xF8, 215));
-    g.setColorAt(1, QColor(0x86, 0xB4, 0xE0, 225));
-    p.fillPath(path, g);
-    p.strokePath(path, QPen(QColor(0x5E, 0x8A, 0xBA, 170), .9));
-    p.setPen(QPen(QColor(255, 255, 255, 210), 1));
-    p.drawLine(top + QPointF(-w * .16, 1), top + QPointF(-w * .06, len * .5));
-}
-
-// Simgenin tepesine oturan kar: üstü kabarık, altı akmış gibi dalgalı. Simgeler farklı biçimlerde olduğu için
-// köşelere kadar uzanmaz.
-void paintIconCap(QPainter& p, const QRectF& icon, double k, int seed)
-{
-    if (k < .06)
-        return;
-    const double w = icon.width() * (.30 + .17 * std::sqrt(k)), h = (2 + 7.5 * k) * icon.width() / 48, cx = icon.center().x(), y = icon.top() + 2.5;
-    const auto r = [seed](int i) { return .5 + .5 * std::sin(seed * 12.9898 + i * 78.233); };
-    QPainterPath top;
-    top.moveTo(cx - w, y + 2);
-    top.cubicTo(cx - w * 1.02, y - h * .55, cx - w * (.62 - .2 * r(1)), y - h * (.9 + .2 * r(2)), cx - w * .12, y - h);
-    top.cubicTo(cx + w * (.3 + .2 * r(3)), y - h * (1.12 - .2 * r(4)), cx + w * 1.02, y - h * .6, cx + w, y + 2);
-    QPainterPath body = top;
-    constexpr int kDrips = 5;
-    for (int i = 0; i < kDrips; ++i) {
-        const double x0 = cx + w - 2 * w * i / kDrips, x1 = cx + w - 2 * w * (i + 1) / kDrips;
-        body.quadTo((x0 + x1) / 2, y + 2 + (2.5 + 7 * r(5 + i)) * k * icon.width() / 48 * 1.6, x1, y + 2);
-    }
-    body.closeSubpath();
-    QLinearGradient g(0, y - h, 0, y + 6);
-    g.setColorAt(0, Qt::white);
-    g.setColorAt(.6, QColor(0xF1, 0xF7, 0xFE));
-    g.setColorAt(1, kSnowLo);
-    p.fillPath(body, g);
-    p.strokePath(body, QPen(QColor(kEdge.red(), kEdge.green(), kEdge.blue(), 190), .9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    const int n = int(h.size());
+    const double f = std::floor(u), t = u - f;
+    const auto at = [&](int i) { return double(h[size_t(std::clamp(i, 0, n - 1))]); };
+    const int i = int(f);
+    const double a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2);
+    // Kübik B-eğrisi: tümsekleri de yumuşatır
+    const double v = 1 - t;
+    return (v * v * v * a + (3 * t * t * t - 6 * t * t + 4) * b + (3 * v * v * v - 6 * v * v + 4) * c + t * t * t * d) / 6;
 }
 
 } // namespace
@@ -180,7 +130,10 @@ public:
         setAttribute(Qt::WA_NoSystemBackground);
         setWindowTitle(QStringLiteral("Gardi kar"));
         // Ekranı bire bir kaplayan bir pencereyi Windows "tam ekran uygulama" sanabilir: kıl payı küçük tutulur.
-        setGeometry(QRect(area.left() + 1, area.top() + 2, area.width() - 2, area.height() - 2));
+        // Altta görev çubuğu varsa kar onun kenarından biraz sarkar.
+        const QScreen* screen = QGuiApplication::screenAt(area.center());
+        const int lip = screen && screen->geometry().bottom() >= area.bottom() + 20 ? int(kLip) + 1 : 0;
+        setGeometry(QRect(area.left() + 1, area.top() + 2, area.width() - 2, area.height() - 2 + lip));
     }
 
 protected:
@@ -216,8 +169,156 @@ void Snow::setOn(bool on)
     m_flakes.clear();
     m_clumps.clear();
     m_balls.clear();
-    if (on)
+    m_glints.clear();
+    m_puffs.clear();
+    if (on) {
+        if (!m_fixed) {
+            m_bag.clear();
+            begin(Weather::Soft);
+        }
+        m_sky = skyOf(m_weather);
         syncScreens();
+    }
+}
+
+// ---------------------------------------------------------------- hava
+
+Snow::Sky Snow::skyOf(Weather w)
+{
+    // Tane sayısı milyon piksel başına; rüzgâr piksel/saniye
+    switch (w) {
+    case Weather::Clear: return {0, 0, 1, 8, .80, 0, .5, 0};
+    case Weather::Soft: return {100, 0, 1, 14, 1.15, 0, .25, 0};
+    case Weather::Fairy: return {74, .34, .85, 9, 1.55, 0, 2.2, 1};
+    case Weather::Storm: break;
+    }
+    return {135, 0, 2.3, 215, 1.35, 1, 0, 0};
+}
+
+void Snow::begin(Weather w)
+{
+    m_weather = w;
+    switch (w) {
+    case Weather::Clear: m_weatherLeft = rnd(180, 330); break;
+    case Weather::Soft: m_weatherLeft = rnd(330, 600); break;
+    case Weather::Fairy: m_weatherLeft = rnd(240, 420); break;
+    case Weather::Storm:
+        m_weatherLeft = rnd(90, 170); // uzun sürerse yorar
+        m_windDir = rnd01() < .5 ? 1 : -1;
+        break;
+    }
+}
+
+void Snow::setWeather(std::optional<Weather> fixed)
+{
+    m_fixed = fixed.has_value();
+    m_bag.clear();
+    if (fixed)
+        begin(*fixed);
+    else
+        m_weatherLeft = std::min(m_weatherLeft, 60.0);
+}
+
+void Snow::turnWeather(double dt)
+{
+    if (!m_fixed && (m_weatherLeft -= dt) <= 0) {
+        if (m_bag.isEmpty()) {
+            m_bag = {Weather::Clear, Weather::Soft, Weather::Fairy, Weather::Storm};
+            for (qsizetype i = m_bag.size() - 1; i > 0; --i)
+                m_bag.swapItemsAt(i, qsizetype(rnd01() * double(i + 1)) % (i + 1));
+            if (m_bag.last() == m_weather) // aynısı üst üste gelmesin
+                m_bag.swapItemsAt(0, m_bag.size() - 1);
+        }
+        begin(m_bag.takeLast());
+        if (onWeather)
+            onWeather(m_weather);
+    }
+    const Sky to = skyOf(m_weather);
+    const double k = 1 - std::exp(-dt / 5), slow = 1 - std::exp(-dt / 40); // hava birkaç saniyede döner, kar yavaş yavaş uyar
+    const auto ease = [](double& v, double t, double r) { v += (t - v) * r; };
+    ease(m_sky.flakes, to.flakes, k);
+    ease(m_sky.crystals, to.crystals, k);
+    ease(m_sky.fall, to.fall, k);
+    ease(m_sky.wind, to.wind * m_windDir, k);
+    ease(m_sky.lean, to.lean * m_windDir, slow);
+    ease(m_sky.pile, to.pile, slow);
+    ease(m_sky.glints, to.glints, k);
+    ease(m_sky.frost, to.frost, k);
+    m_gust = .55 * std::sin(m_t * .42) + .3 * std::sin(m_t * 1.13 + 1) + .15 * std::sin(m_t * 2.9);
+}
+
+double Snow::limit(int i, int n, double cap, double taper) const
+{
+    double v = cap * m_sky.pile * (cap <= kGroundMax ? roll(i) : 1);
+    if (taper > 0) {
+        // Tipide kar rüzgârın gittiği uca yığılır, geldiği uçta incelir
+        const double u = n > 1 ? double(i) / (n - 1) : .5, lee = m_sky.lean >= 0 ? u : 1 - u;
+        v *= 1 + std::abs(m_sky.lean) * (1.75 * std::pow(lee, 2.2) - .5);
+        v *= rim(std::min(i, n - 1 - i) * kC, taper);
+    }
+    return std::min(v, kReach - 6);
+}
+
+// Rüzgâr yüzeydeki karı bir yana sürer; pencerenin ucundan toz olup savrulur
+void Snow::blow(double dt)
+{
+    const double force = std::abs(m_sky.lean) * clampd(std::abs(m_sky.wind) / 200, 0, 1);
+    if (force < .15)
+        return;
+    const int dir = m_sky.wind > 0 ? 1 : -1;
+    m_blowT -= dt;
+    const bool gustNow = m_blowT <= 0;
+    if (gustNow)
+        m_blowT = rnd(.10, .26);
+    for (Cap& c : m_caps) {
+        const int n = int(c.h.size());
+        float carry = 0;
+        for (int k = 0; k < n; ++k) {
+            const int i = dir > 0 ? k : n - 1 - k;
+            float& v = c.h[size_t(i)];
+            v += carry;
+            const float over = std::max(0.f, v - float(limit(i, n, kWindowMax, 26)));
+            carry = v * float(std::min(.5, dt * .3 * force)) + over * .3f;
+            v -= carry;
+        }
+        // Uçtan taşan birikmez, toz olur
+        const double x = dir > 0 ? c.rect.right() : c.rect.left();
+        if (gustNow && c.still > 1 && m_puffs.size() < 26 && rnd01() < .5 && within(c.top, x - dir * 6)) {
+            const double r = rnd(16, 32);
+            m_puffs.push_back({{x + dir * r * .5, c.rect.top() - rnd(2, 12)}, {m_sky.wind * rnd(.5, .8), rnd(4, 24)}, r, 0, rnd(.9, 1.5), rnd(.20, .34), {}});
+        }
+    }
+    if (gustNow) { // yerden de ince ince savrulur
+        const Ground& g = m_grounds[size_t(rnd01() * double(m_grounds.size())) % m_grounds.size()];
+        if (m_puffs.size() < 34)
+            m_puffs.push_back({{rnd(g.area.left(), g.area.right()), g.y() - rnd(6, 20)}, {m_sky.wind * rnd(.8, 1.2), rnd(-6, 2)}, rnd(26, 48), 0, rnd(1, 1.7), rnd(.12, .22), {}});
+    }
+}
+
+void Snow::twinkle(double dt)
+{
+    m_glintT -= dt * m_sky.glints * double(m_grounds.size());
+    if (m_glintT <= 0) {
+        m_glintT = rnd(.5, 1.5);
+        std::vector<QPointF> spots; // zeminden ya da bir pencerenin karından bir yer
+        for (const Ground& g : m_grounds) {
+            const double x = rnd(g.area.left() + 10, g.area.right() - 10), h = heightAt(x, g.y());
+            if (h > 4)
+                spots.push_back({x, g.y() - h * rnd(.5, .95)});
+        }
+        for (const Cap& c : m_caps) {
+            const double x = rnd(c.rect.left() + 12, c.rect.right() - 12), h = c.h[size_t(std::clamp(int((x - c.rect.left()) / kC), 0, int(c.h.size()) - 1))];
+            if (h > 4 && within(c.top, x))
+                spots.push_back({x, c.rect.top() - h * rnd(.4, .9)});
+        }
+        if (!spots.empty())
+            m_glints.push_back({spots[size_t(rnd01() * double(spots.size())) % spots.size()], 0, rnd(.6, 1.2), rnd(3, 6)});
+    }
+    for (Glint& k : m_glints) {
+        k.t += dt;
+        mark(QRectF(k.p.x() - 7, k.p.y() - 7, 14, 14));
+    }
+    m_glints.erase(std::remove_if(m_glints.begin(), m_glints.end(), [](const Glint& k) { return k.t >= k.life; }), m_glints.end());
 }
 
 void Snow::setShown(bool on)
@@ -251,8 +352,7 @@ void Snow::syncScreens()
         g.h.assign(size_t(a.width() / kC) + 1, 0.f);
         g.layer = std::make_unique<SnowLayer>(this, a);
         m_grounds.push_back(std::move(g));
-        const int n = std::clamp(int(double(a.width()) * a.height() / 52000), 10, 60);
-        for (int i = 0; i < n; ++i)
+        for (int i = 0, n = wanted(a, m_sky.flakes); i < n; ++i)
             m_flakes.push_back(newFlake(int(m_grounds.size()) - 1, true));
     }
     for (Ground& g : m_grounds)
@@ -262,9 +362,39 @@ void Snow::syncScreens()
 Snow::Flake Snow::newFlake(int gi, bool anywhere) const
 {
     const QRect& a = m_grounds[size_t(gi)].area;
-    const double r = rnd(1.2, 3.1);
-    return {gi, rnd(a.left() + 4, a.right() - 4), anywhere ? rnd(a.top(), a.bottom() - 20) : a.top() - 4.0, 16 + r * 11 + rnd(-4, 6), r,
-            rnd(0, 6.3), rnd(4, 14), {}};
+    const double pick = rnd01();
+    Flake f{};
+    f.g = gi;
+    f.x = rnd(a.left() + 4, a.right() - 4);
+    f.y = anywhere ? rnd(a.top(), a.bottom() - 20) : a.top() - 12.0;
+    f.ph = rnd(0, 6.3);
+    if (rnd01() < m_sky.crystals) {
+        f.depth = Depth::Crystal;
+        f.r = 4.5 + 5.5 * rnd01() * rnd01();
+        f.v = rnd(24, 42);
+        f.alpha = rnd(.8, 1);
+        f.sway = rnd(8, 20);
+        f.spin = rnd(-40, 40);
+    } else if (pick < .56) {
+        f.depth = Depth::Back;
+        f.r = rnd(.6, 1.05);
+        f.v = rnd(13, 25);
+        f.alpha = rnd(.4, .7);
+        f.sway = rnd(2, 6);
+    } else if (pick < .91) {
+        f.depth = Depth::Mid;
+        f.r = rnd(1.2, 2.4);
+        f.v = 18 + f.r * 14 + rnd(-4, 6);
+        f.alpha = rnd(.82, 1);
+        f.sway = rnd(5, 15);
+    } else {
+        f.depth = Depth::Front;
+        f.r = rnd(5, 11);
+        f.v = rnd(75, 125);
+        f.alpha = rnd(.18, .34);
+        f.sway = rnd(10, 24);
+    }
+    return f;
 }
 
 Snow::Ground* Snow::groundAt(double x, double y)
@@ -317,13 +447,15 @@ void Snow::syncWindows(const QVector<Window>& windows)
             it->rect = r;
             it->h.assign(size_t(r.width() / kC) + 1, 0.f);
             it->still = 0;
+            it->frost = 0; // ayaz da çözülür
         } else if (r.size() != it->rect.size()) {
             // Yalnızca boyutu değişti: kısalan kısımdaki kar, alt kenar oynadıysa sarkıtlar düşer
             if (r.right() < it->rect.right())
                 shed(*it, r.right(), it->rect.right(), false);
             if (std::abs(r.bottom() - it->rect.bottom()) > 1 || r.right() < it->rect.right())
                 shed(*it, 0, 0, true);
-            mark(QRectF(it->rect.left() - 4, it->rect.top() - kWindowMax - 4, it->rect.width() + 8, kWindowMax + 10));
+            markCap(*it);
+            it->frost = 0;
             it->rect = r;
             it->h.resize(size_t(r.width() / kC) + 1, 0.f);
         }
@@ -334,8 +466,15 @@ void Snow::syncWindows(const QVector<Window>& windows)
         if (top != it->top || bottom != it->bottom) {
             it->top = top;
             it->bottom = bottom;
-            mark(QRectF(r.left() - 4, r.top() - kWindowMax - 4, r.width() + 8, kWindowMax + 10));
-            mark(QRectF(r.left() - 4, r.bottom() - 4, r.width() + 8, kIceMax + 10));
+            markCap(*it);
+        }
+        QRegion open(r.toAlignedRect());
+        for (const QRectF& o : std::as_const(above))
+            open -= o.toAlignedRect();
+        if (open != it->seenArea) {
+            it->seenArea = open;
+            if (it->frost > 0)
+                markCap(*it);
         }
         above.append(r);
     }
@@ -353,21 +492,42 @@ void Snow::syncWindows(const QVector<Window>& windows)
     m_caps.erase(std::remove_if(m_caps.begin(), m_caps.end(), [](const Cap& c) { return !c.seen; }), m_caps.end());
 }
 
-void Snow::setIcons(const QVector<QRectF>& icons)
+void Snow::markCap(const Cap& c)
+{
+    const QRectF& r = c.rect;
+    mark(QRectF(r.left() - 6, r.top() - kReach, r.width() + 12, kReach + kLip * 1.8 + 8));
+    mark(QRectF(r.left() - 4, r.bottom() - 4, r.width() + 8, kIceMax + 10));
+    if (c.frost > 0) {
+        constexpr double d = SnowPaint::kFrostDepth + 2;
+        mark(QRectF(r.left(), r.top(), d, r.height()));
+        mark(QRectF(r.right() - d, r.top(), d, r.height()));
+        mark(QRectF(r.left(), r.top(), r.width(), d));
+        mark(QRectF(r.left(), r.bottom() - d, r.width(), d));
+    }
+}
+
+void Snow::setIcons(const QVector<Icon>& icons)
 {
     if (!m_on)
         return;
     std::vector<Perch> next;
-    for (const QRectF& r : icons) {
+    for (const Icon& icon : icons) {
+        const QRectF& r = icon.rect;
         const auto same = std::find_if(m_perches.begin(), m_perches.end(), [&](const Perch& k) {
             return std::abs(k.rect.left() - r.left()) < 2 && std::abs(k.rect.top() - r.top()) < 2 && std::abs(k.rect.width() - r.width()) < 2;
         });
         if (same != m_perches.end()) {
             next.push_back(std::move(*same));
             m_perches.erase(same);
+            if (next.back().top != icon.top) {
+                next.back().top = icon.top;
+                next.back().imgKey = -1;
+                mark(next.back().reach());
+            }
         } else {
             Perch k;
             k.rect = r;
+            k.top = icon.top;
             k.seed = int(rnd(1, 9999));
             next.push_back(k);
         }
@@ -417,8 +577,7 @@ void Snow::shed(Cap& c, double fromX, double toX, bool ice)
                 m_clumps.push_back({{c.rect.left() + k.x, c.rect.bottom()}, {0, rnd(0, 40)}, k.len * .5, k.w, 0, rnd(-50, 50), k.len, 0, {}});
         c.ice.clear();
     }
-    mark(QRectF(c.rect.left() - 4, c.rect.top() - kWindowMax - 4, c.rect.width() + 8, kWindowMax + 10));
-    mark(QRectF(c.rect.left() - 4, c.rect.bottom() - 4, c.rect.width() + 8, kIceMax + 10));
+    markCap(c);
 }
 
 // ---------------------------------------------------------------- birikme
@@ -426,23 +585,23 @@ void Snow::shed(Cap& c, double fromX, double toX, bool ice)
 void Snow::deposit(std::vector<float>& h, double pos, double mass, double cap, double taper)
 {
     // Küçük bir tümsek olarak düşer, dik kalırsa yana kayar
-    const int n = int(h.size()), c = int(std::lround(pos / kC)), w = std::clamp(int(1 + mass / 7), 2, 14);
+    const int n = int(h.size()), c = int(std::lround(pos / kC)), w = std::clamp(int(1 + mass / 7), 2, 32);
     double sum = 0;
     for (int i = -w; i <= w; ++i)
         sum += 1 + std::cos(kPi * i / (w + 1));
     for (int i = -w; i <= w; ++i) {
         const int k = std::clamp(c + i, 0, n - 1);
-        const double edge = (taper > 0 ? rim(std::min(k, n - 1 - k) * kC, taper) : 1) * (cap <= kGroundMax ? roll(k) : 1);
+        const double most = limit(k, n, cap, taper);
         float& v = h[size_t(k)];
-        if (v < cap * edge)
-            v = float(std::min(cap * edge, v + mass * (1 + std::cos(kPi * i / (w + 1))) / sum));
+        if (v < most)
+            v = float(std::min(most, v + mass * (1 + std::cos(kPi * i / (w + 1))) / sum));
     }
     settle(h, c - w - 6, c + w + 6, 2);
 }
 
 void Snow::markGround(Ground& g, double x0, double x1)
 {
-    g.dirty.append(QRectF(x0 - 30, g.y() - 40, x1 - x0 + 60, 42));
+    g.dirty.append(QRectF(x0 - 30, g.y() - 46, x1 - x0 + 60, 48 + kLip * 2));
 }
 
 void Snow::add(const QRect& area, double x, double mass)
@@ -453,6 +612,32 @@ void Snow::add(const QRect& area, double x, double mass)
     // Yığın, birikme sınırından yüksek olabilir (süpürülen kar); kendiliğinden yavaşça yayılır
     deposit(g->h, x - area.left(), mass, std::max(g->cap, 26.0), 0);
     markGround(*g, x - 60, x + 60);
+}
+
+void Snow::tread(double x, double y, double w)
+{
+    const auto press = [&](std::vector<float>& h, double pos) {
+        const int a = std::max(0, int((pos - w * 1.6) / kC)), b = std::min(int(h.size()) - 1, int((pos + w * 1.6) / kC) + 1);
+        for (int i = a; i <= b; ++i) {
+            const double d = (i * kC - pos) / w;
+            float& v = h[size_t(i)];
+            if (std::abs(d) < .8)
+                v *= .48f; // ayağının altında ezilir
+            else if (v > 2)
+                v += .5f * float(1 - std::min(1.0, std::abs(std::abs(d) - 1.2) / .5)); // kenarı kabarır
+        }
+    };
+    for (Cap& c : m_caps)
+        if (std::abs(c.rect.top() - y) < 4 && x > c.rect.left() && x < c.rect.right()) {
+            press(c.h, x - c.rect.left());
+            mark(QRectF(x - w * 2 - 8, c.rect.top() - kReach, w * 4 + 16, kReach + kLip * 2));
+            return;
+        }
+    Ground* g = groundAt(x, y);
+    if (!g || std::abs(g->y() - y) > 6)
+        return;
+    press(g->h, x - g->area.left());
+    markGround(*g, x - w, x + w);
 }
 
 double Snow::take(const QRect& area, double x0, double x1)
@@ -559,22 +744,29 @@ void Snow::shove(double x0, double x1, double y, double vx)
             mass += std::exchange(c.h[size_t(i)], 0.f);
         if (mass > 1)
             burst({(x0 + x1) / 2, y - 6}, mass, 1 + int(mass / 14), {vx, -150}, 80);
-        mark(QRectF(x0 - 8, y - kWindowMax - 4, x1 - x0 + 16, kWindowMax + 8));
+        mark(QRectF(x0 - 8, y - kReach, x1 - x0 + 16, kReach + kLip * 2));
         return;
     }
 }
 
 void Snow::fill(double k)
 {
+    m_sky = skyOf(m_weather);
+    m_sky.wind *= m_windDir;
+    m_sky.lean *= m_windDir;
+    m_flakes.clear();
+    for (size_t i = 0; i < m_grounds.size(); ++i)
+        for (int n = wanted(m_grounds[i].area, m_sky.flakes); n > 0; --n)
+            m_flakes.push_back(newFlake(int(i), true));
     for (Ground& g : m_grounds) {
         for (size_t i = 0; i < g.h.size(); ++i)
-            g.h[i] = float(g.cap * k * roll(int(i)));
+            g.h[i] = float(k * limit(int(i), int(g.h.size()), g.cap, 0));
         markGround(g, g.area.left(), g.area.right());
     }
     for (Cap& c : m_caps) {
         const int n = int(c.h.size());
         for (int i = 0; i < n; ++i) {
-            c.h[size_t(i)] = float(kWindowMax * k * rim(std::min(i, n - 1 - i) * kC, 26) * roll(i));
+            c.h[size_t(i)] = float(k * limit(i, n, kWindowMax, 26));
         }
         c.ice.clear();
         for (double x = rnd(14, 60); x < c.rect.width() - 14; x += rnd(24, 90)) {
@@ -582,10 +774,10 @@ void Snow::fill(double k)
             c.ice.push_back({x, max * k, max, 4 + max * .17, rnd(.18, .45)});
         }
         c.still = 10;
-        mark(c.rect.adjusted(-6, -kWindowMax - 6, 6, kIceMax + 8));
+        markCap(c);
     }
     for (Perch& p : m_perches) {
-        p.snow = std::max(p.snow, k * rnd(.75, 1.1));
+        p.snow = std::min(1.0, std::max(p.snow, k * rnd(.75, 1.1)));
         mark(p.reach());
     }
 }
@@ -603,9 +795,9 @@ void Snow::tick(double dt, const QVector<Window>& windows)
     }
     if (m_grounds.empty() || !m_shown)
         return;
-    // Yağış saniyede 20 kare; bir şey dökülüyor ya da uçuyorsa 40
+    // Yağış saniyede 20 kare, tipi 30; bir şey dökülüyor ya da uçuyorsa 40.
     m_acc += std::min(dt, .1);
-    const double frame = m_clumps.empty() && m_balls.empty() ? 1.0 / 20 : 1.0 / 40;
+    const double frame = !m_clumps.empty() || !m_balls.empty() ? 1.0 / 40 : std::abs(m_sky.wind) > 60 ? 1.0 / 30 : 1.0 / 20;
     if (m_acc < frame)
         return;
     const double h = std::exchange(m_acc, 0);
@@ -617,29 +809,54 @@ void Snow::tick(double dt, const QVector<Window>& windows)
 void Snow::step(double dt)
 {
     m_t += dt;
+    turnWeather(dt);
     // Taneler
-    for (Flake& f : m_flakes) {
+    std::vector<int> count(m_grounds.size(), 0);
+    ++m_frame;
+    for (size_t fi = 0; fi < m_flakes.size(); ++fi) {
+        Flake& f = m_flakes[fi];
+        // Uzaktakiler ağır süzülür: iki karede bir tazelenmeleri yeter
+        if (f.depth == Depth::Back && std::abs(m_sky.wind) < 60) {
+            if ((m_frame + fi) % 2) {
+                ++count[size_t(f.g)];
+                continue;
+            }
+            f.ph += dt * .9;
+            f.y += f.v * m_sky.fall * dt;
+        }
         const double prev = f.y;
-        f.y += f.v * dt;
-        f.ph += dt * .9;
-        const double x = f.x + std::sin(f.ph) * f.sway;
+        const double depth = f.depth == Depth::Back ? .55 : f.depth == Depth::Front ? 1.6 : f.depth == Depth::Crystal ? .8 : 1;
+        // Rüzgâr ekranın her yerinde aynı anda esmez
+        const double wind = m_sky.wind * depth * (1 + .6 * m_gust + .25 * std::sin(m_t * .7 + f.y * .006 + f.x * .002));
+        const double fall = f.v * m_sky.fall * (1 + .12 * std::sin(f.ph * 1.7));
+        f.y += fall * dt;
+        f.x += wind * dt;
+        f.ph += dt * (.9 + std::abs(m_sky.wind) * .008);
         Ground& g = m_grounds[size_t(f.g)];
+        const double left = g.area.left() - 50, wide = g.area.width() + 100;
+        if (f.x < left)
+            f.x += wide;
+        else if (f.x > left + wide)
+            f.x -= wide;
+        const double x = f.x + std::sin(f.ph) * f.sway, speed = std::hypot(wind, fall);
+        f.along = speed > 110 && f.depth != Depth::Crystal ? QPointF(wind, fall) * std::min(.07, (f.depth == Depth::Back ? 8 : 20) / speed * (f.r > 4 ? 3 : 1)) : QPointF();
         bool landed = false;
+        const bool lands = f.depth == Depth::Mid || f.depth == Depth::Crystal;
         for (Cap& c : m_caps) {
-            if (x < c.rect.left() + 3 || x > c.rect.right() - 3)
+            if (!lands || x < c.rect.left() + 3 || x > c.rect.right() - 3)
                 continue;
             const double top = c.rect.top() - c.h[size_t(std::clamp(int((x - c.rect.left()) / kC), 0, int(c.h.size()) - 1))];
             if (prev > top || f.y < top || !within(c.top, x))
                 continue;
             if (c.still > 1) {
-                deposit(c.h, x - c.rect.left(), rnd(7, 13), kWindowMax, 26);
-                mark(QRectF(x - 46, c.rect.top() - kWindowMax - 4, 92, kWindowMax + 8));
+                deposit(c.h, x - c.rect.left(), rnd(10, 18), kWindowMax, 26);
+                mark(QRectF(x - 46, c.rect.top() - kReach, 92, kReach + kLip * 1.8 + 6));
             }
             landed = true;
             break;
         }
         for (Perch& k : m_perches) {
-            if (landed)
+            if (landed || !lands)
                 break;
             const double top = k.rect.top() + 1 - 7 * k.snow;
             if (std::abs(x - k.rect.center().x()) > k.rect.width() * .42 || prev > top || f.y < top || !within(k.open, x))
@@ -648,27 +865,55 @@ void Snow::step(double dt)
             mark(k.reach());
             landed = true;
         }
-        if (!landed && f.y >= g.y() - heightAt(x, g.y())) {
-            deposit(g.h, x - g.area.left(), rnd(9, 16), g.cap, 0); // Gardi bol bol oynadığı için bol bol da birikir
-            markGround(g, x - 20, x + 20);
+        if (!landed && f.y >= g.y() - (lands ? heightAt(x, g.y()) : f.depth == Depth::Back ? 8 : -12)) {
+            if (lands) {
+                deposit(g.h, x - g.area.left(), rnd(13, 22), g.cap, 0); // oyun için bol bol birikir
+                markGround(g, x - 20, x + 20);
+            }
             landed = true;
         }
-        const double r = f.r + 1.5;
-        QRectF now(x - r, f.y - r, 2 * r, 2 * r);
+        const double r = (f.depth == Depth::Front ? f.r * 2.1 : f.depth == Depth::Crystal ? f.r * 1.25 : f.r * 2.8) + 2;
+        const double ax = r + std::abs(f.along.x()) * .5, ay = r + std::abs(f.along.y()) * .5;
+        const QRectF now(x - ax, f.y - ay, 2 * ax, 2 * ay);
         g.dirty.append(f.last.isNull() ? now : f.last.united(now));
         f.last = now;
         if (landed) {
             const int gi = f.g;
             f = newFlake(gi, false);
         }
+        ++count[size_t(f.g)];
     }
+    // Hava değişince taneler azalır ya da çoğalır: fazlası tepeden yenilenmez, eksiği yukarıdan girer
+    for (size_t gi = 0; gi < m_grounds.size(); ++gi) {
+        const int want = wanted(m_grounds[gi].area, m_sky.flakes);
+        if (count[gi] < want && rnd01() < dt * (want - count[gi]) * .35)
+            m_flakes.push_back(newFlake(int(gi), false));
+        if (count[gi] > want) {
+            const auto idle = std::find_if(m_flakes.begin(), m_flakes.end(), [&](const Flake& f) { return size_t(f.g) == gi && f.last.isNull(); });
+            if (idle != m_flakes.end())
+                m_flakes.erase(idle);
+        }
+    }
+    blow(dt);
+    for (Puff& k : m_puffs) {
+        k.t += dt;
+        k.p += k.v * dt;
+        k.r += 14 * dt;
+        const QRectF now(k.p.x() - k.r * 1.7 - 1, k.p.y() - k.r * .5 - 1, k.r * 3.4 + 2, k.r + 2);
+        mark(k.last.isNull() ? now : k.last.united(now));
+        k.last = now;
+    }
+    m_puffs.erase(std::remove_if(m_puffs.begin(), m_puffs.end(), [](const Puff& k) { return k.t >= k.life; }), m_puffs.end());
+    twinkle(dt);
 
     // Simgeler küçük olduğu için tanelerin dışında kendiliğinden de yavaşça dolar
     for (Perch& k : m_perches) {
-        if (k.snow >= 1 || !within(k.open, k.rect.center().x()))
+        // Açık havada biraz erir
+        const bool melts = m_weather == Weather::Clear && m_sky.flakes < 4;
+        if ((melts ? k.snow <= .55 : k.snow >= 1) || !within(k.open, k.rect.center().x()))
             continue;
         const double before = k.snow;
-        k.snow = std::min(1.0, k.snow + dt / 260);
+        k.snow = melts ? k.snow - dt / 700 : std::min(1.0, k.snow + dt / 220);
         if (int(before * 24) != int(k.snow * 24))
             mark(k.reach());
     }
@@ -677,6 +922,14 @@ void Snow::step(double dt)
     m_iceGap -= dt;
     for (Cap& c : m_caps) {
         c.still += dt;
+        // Ayaz: masalsı havada kenarlardan ağır ağır yürür, sonra çözülür
+        const double cold = m_sky.frost > .5 && c.still > 6 ? 1 : 0, was = c.frost;
+        c.frost = clampd(c.frost + (cold > c.frost ? dt / 25 : -dt / 12), 0, 1);
+        if (std::ceil(was * 12) != std::ceil(c.frost * 12)) {
+            const double now = std::exchange(c.frost, 1);
+            markCap(c);
+            c.frost = now;
+        }
         if (c.still < 4)
             continue;
         c.nextIce -= dt;
@@ -768,26 +1021,51 @@ void Snow::step(double dt)
             int a = -1, b = -1;
             for (int i = 0; i < int(g.h.size()); ++i) {
                 float& v = g.h[size_t(i)];
-                if (v > g.cap) {
-                    v = std::max(float(g.cap), v - std::max(.25f, (v - float(g.cap)) * .06f));
+                if (const float most = float(g.cap * m_sky.pile); v > most) {
+                    v = std::max(most, v - std::max(.25f, (v - most) * .06f));
                     a = a < 0 ? i : a;
                     b = i;
                 }
+            }
+            if (std::abs(m_sky.lean) > .15) { // zeminde de alçak tepecikler rüzgârla yürür
+                const int dir = m_sky.wind > 0 ? 1 : -1, n = int(g.h.size());
+                float carry = 0;
+                for (int k = 0; k < n; ++k) {
+                    float& v = g.h[size_t(dir > 0 ? k : n - 1 - k)];
+                    v += carry;
+                    carry = std::max(0.f, v - 2) * .10f * float(.55 + .45 * std::sin(k * .045 - m_t * .3));
+                    v -= carry;
+                }
+                g.h[size_t(dir > 0 ? n - 1 : 0)] += std::min(carry, 1.f);
+                markGround(g, g.area.left(), g.area.right());
             }
             if (a >= 0) {
                 settle(g.h, a - 8, b + 8, 3);
                 markGround(g, g.area.left() + a * kC - 40, g.area.left() + b * kC + 40);
             }
         }
-        if (++m_settles % 6 == 0) { // üç saniyede bir bütün kar biraz yumuşar
+        const bool rest = ++m_settles % 6 == 0; // üç saniyede bir bütün kar biraz yumuşar; ayak izleri bir süre kalır
+        if (rest)
             for (Ground& g : m_grounds) {
-                smoothOut(g.h, .35f);
+                smoothOut(g.h, .14f);
                 markGround(g, g.area.left(), g.area.right());
             }
-            for (Cap& c : m_caps) {
-                smoothOut(c.h, .3f);
-                mark(QRectF(c.rect.left(), c.rect.top() - kWindowMax - 3, c.rect.width(), kWindowMax + 5));
+        for (Cap& c : m_caps) {
+            const int n = int(c.h.size());
+            bool moved = std::abs(m_sky.lean) > .15;
+            for (int i = 0; i < n; ++i) {
+                float& v = c.h[size_t(i)];
+                if (const float most = float(limit(i, n, kWindowMax, 26)); v > most + .02f) {
+                    v = std::max(most, v - std::max(.04f, (v - most) * .05f));
+                    moved = true;
+                }
             }
+            if (moved)
+                settle(c.h, 0, n - 1, 1);
+            if (rest)
+                smoothOut(c.h, .16f);
+            if (moved || rest)
+                mark(QRectF(c.rect.left() - 4, c.rect.top() - kReach, c.rect.width() + 8, kReach + kLip * 1.8 + 6));
         }
     }
 }
@@ -816,7 +1094,7 @@ void Snow::flush()
             for (int i = 0; i < rects.size();) {
                 const QRect u = rects[i].united(r);
                 const auto area = [](const QRect& q) { return qint64(q.width()) * q.height(); };
-                if (area(u) <= area(rects[i]) + area(r) + 900) { // yakınsa birleştir
+                if (area(u) <= area(rects[i]) + area(r) + 2600) { // yakınsa birleştir
                     r = u;
                     rects.removeAt(i);
                     i = 0;
@@ -832,6 +1110,64 @@ void Snow::flush()
     }
 }
 
+// Simgenin tepesindeki kar, resmin gerçek üst hattına oturur: yuvarlak simgede kubbe, klasörde sekmesiyle birlikte
+void Snow::paintIcon(QPainter& p, const Perch& k) const
+{
+    const QRectF all = k.reach();
+    const double dpr = p.device()->devicePixelRatioF(), w = k.rect.width();
+    const int key = int(k.snow * 24) + 100 * int(m_sky.lean * 6 + 10) + 2000 * int(m_sky.pile * 8) + 40000 * int(dpr * 100);
+    if (key != k.imgKey) {
+        k.imgKey = key;
+        k.img = QImage((all.size() * dpr).toSize() + QSize(1, 1), QImage::Format_ARGB32_Premultiplied);
+        k.img.setDevicePixelRatio(dpr);
+        k.img.fill(Qt::transparent);
+        QVector<float> top = k.top;
+        if (top.isEmpty())
+            top.fill(.05f, 24);
+        const int n = int(top.size());
+        const auto column = [&](double x) { return (x - k.rect.left()) / w * n - .5; };
+        QPainter q(&k.img);
+        q.translate(-all.topLeft());
+        const double most = (2 + 6.2 * k.snow) * std::min(1.4, m_sky.pile) * w / 48;
+        // Kesintisiz her parça (ör. iki ayrı tepe) kendi karını taşır; yarıdan aşağıdaki çıkıntılar taşımaz
+        const float crest = *std::min_element(top.cbegin(), top.cend(), [](float a, float b) { return (a < 0 ? 9 : a) < (b < 0 ? 9 : b); });
+        for (int a = 0; a < n;) {
+            const auto holds = [&](int i) { return top[i] >= 0 && top[i] < crest + .32f; };
+            if (!holds(a)) {
+                ++a;
+                continue;
+            }
+            int b = a + 1;
+            while (b < n && holds(b) && std::abs(top[b] - top[b - 1]) < .30f)
+                ++b;
+            const double x0 = k.rect.left() + a * w / n - 1, x1 = k.rect.left() + b * w / n + 1;
+            if (x1 - x0 > w * .16) {
+                std::vector<float> line;
+                for (int i = a; i < b; ++i)
+                    line.push_back(top[i] * float(k.rect.height()));
+                smoothOut(line, .6f);
+                smoothOut(line, .6f);
+                SnowPaint::Drift d;
+                d.x0 = x0;
+                d.x1 = x1;
+                d.base = [&, a](double x) { return k.rect.top() + between(line, column(x) - a) + 1.2; };
+                d.rise = [&](double x) {
+                    const double u = (x - x0) / (x1 - x0), e = clampd(std::min(u, 1 - u) / .30, 0, 1);
+                    const double slope = (d.base(x + 5) - d.base(x - 5)) / 10;
+                    const double lee = 1 + m_sky.lean * (u - .5) * 1.1;
+                    return most * std::pow(e * (2 - e), .62) * lee / (1 + .4 * slope * slope) * (1 + .14 * std::sin(u * 6 + k.seed) + .05 * std::sin(u * 13 + k.seed * 2));
+                };
+                d.lip = 4.4 * k.snow * w / 48;
+                d.seed = k.seed;
+                d.glitter = .006;
+                SnowPaint::drift(q, all, d);
+            }
+            a = b;
+        }
+    }
+    p.drawImage(all.topLeft(), k.img);
+}
+
 void Snow::paint(QPainter& p, const QRectF& r, const Ground& g) const
 {
     for (const Perch& k : m_perches) {
@@ -845,37 +1181,70 @@ void Snow::paint(QPainter& p, const QRectF& r, const Ground& g) const
                 clip.addRect(QRectF(s.first, all.top(), s.second - s.first, all.height()));
             p.setClipPath(clip, Qt::IntersectClip);
         }
-        paintIconCap(p, k.rect, k.snow, k.seed);
+        paintIcon(p, k);
         if (k.seed % 6 == 0 && k.snow > .35) { // bazıları şapkasını da takmış
-            p.translate(k.rect.center().x() + k.rect.width() * .20, k.rect.top() - 1 - 5 * k.snow);
+            const qsizetype at = k.top.size() * 7 / 10;
+            const double down = k.top.isEmpty() || k.top[at] < 0 ? 0 : clampd(double(k.top[at]), 0, .4) * k.rect.height();
+            p.translate(k.rect.center().x() + k.rect.width() * .20, k.rect.top() + down - 2 - 5 * k.snow);
             p.rotate(14);
-            const double s = k.rect.width() / 48 * .23 * std::min(1.0, (k.snow - .35) * 4);
+            const double s = k.rect.width() / 48 * .27 * std::min(1.0, (k.snow - .35) * 4);
             p.scale(s, s);
             Sculpt::sculpt(p, Sculpt::Part::Santa);
-            p.translate(61, -25);
+            p.translate(Sculpt::kHatTip[0], Sculpt::kHatTip[1]);
             Sculpt::sculpt(p, Sculpt::Part::Pompom);
         }
         p.restore();
     }
-    for (const Cap& c : m_caps) {
-        if (r.right() < c.rect.left() - 4 || r.left() > c.rect.right() + 4)
+    const double glitter = .0025 + .012 * m_sky.frost;
+    // Alttaki pencereden üsttekine: karlar da pencereler gibi örtüşür
+    for (size_t ci = m_caps.size(); ci-- > 0;) {
+        const Cap& c = m_caps[ci];
+        if (r.right() < c.rect.left() - 6 || r.left() > c.rect.right() + 6)
             continue;
+        if (c.frost > .02 && r.intersects(c.rect)) {
+            p.save();
+            p.setClipRegion(c.seenArea, Qt::IntersectClip);
+            SnowPaint::frost(p, c.rect, r, std::ceil(c.frost * 12) / 12, int(c.hwnd % 97));
+            p.restore();
+        }
         if (r.bottom() > c.rect.bottom() - 4 && r.top() < c.rect.bottom() + kIceMax + 4)
             for (const Icicle& k : c.ice) {
                 const double x = c.rect.left() + k.x;
                 if (x > r.left() - 10 && x < r.right() + 10 && within(c.bottom, x))
-                    paintIcicle(p, {x, c.rect.bottom()}, std::min(k.w, 2 + k.len * .5), k.len);
+                    SnowPaint::icicle(p, {x, c.rect.bottom()}, std::min(k.w, 2 + k.len * .5), k.len);
             }
-        if (r.bottom() > c.rect.top() - kWindowMax - 4 && r.top() < c.rect.top() + 6)
+        if (r.bottom() > c.rect.top() - kReach && r.top() < c.rect.top() + kLip * 1.8 + 7)
             for (const auto& s : c.top) {
-                const double a = std::max(s.first, r.left() - kC), b = std::min(s.second, r.right() + kC);
-                if (b > a)
-                    paintBand(p, c.h, int((a - c.rect.left()) / kC), int(std::ceil((b - c.rect.left()) / kC)), c.rect.left(), c.rect.top(), 1.5);
+                SnowPaint::Drift d;
+                d.x0 = s.first <= c.rect.left() + 1 ? s.first - 2 : s.first; // uçlarda hafifçe taşar
+                d.x1 = s.second >= c.rect.right() - 1 ? s.second + 2 : s.second;
+                d.base = [&](double) { return c.rect.top() + .5; };
+                d.rise = [&](double x) {
+                    const double in = std::min(x - c.rect.left(), c.rect.right() - x) + 2;
+                    return between(c.h, (x - c.rect.left()) / kC) * std::min(1.0, std::sqrt(std::max(0.0, in) / 7));
+                };
+                d.lip = kLip;
+                d.seed = int(c.hwnd % 251);
+                d.glitter = glitter;
+                SnowPaint::drift(p, r, d);
             }
     }
-    if (r.bottom() > g.y() - 40)
-        paintBand(p, g.h, int((r.left() - g.area.left()) / kC) - 1, int((r.right() - g.area.left()) / kC) + 2, g.area.left(), g.y(), 2);
+    if (r.bottom() > g.y() - 46) {
+        SnowPaint::Drift d;
+        d.x0 = g.area.left();
+        d.x1 = g.area.right() + 1;
+        d.base = [&](double) { return g.y(); };
+        d.rise = [&](double x) { return between(g.h, (x - g.area.left()) / kC); };
+        d.lip = kLip * .6;
+        d.glitter = glitter;
+        SnowPaint::drift(p, r, d);
+    }
 
+    for (const Puff& k : m_puffs)
+        if (r.intersects(k.last)) {
+            const double u = k.t / k.life;
+            SnowPaint::puff(p, k.p, k.r * 1.7, k.r * .5, k.alpha * std::min(1.0, u * 5) * (1 - u));
+        }
     for (const Clump& k : m_clumps) {
         if (!r.intersects(k.last))
             continue;
@@ -883,13 +1252,16 @@ void Snow::paint(QPainter& p, const QRectF& r, const Ground& g) const
             p.save();
             p.translate(k.p);
             p.rotate(k.rot);
-            paintIcicle(p, {0, 0}, k.r, k.len);
+            SnowPaint::icicle(p, {0, 0}, k.r, k.len);
             p.restore();
             continue;
         }
         const double a = k.life > 0 ? std::min(1.0, k.life * 3) : 1;
-        p.setPen(QPen(QColor(kEdge.red(), kEdge.green(), kEdge.blue(), int(190 * a)), .8));
-        p.setBrush(QColor(255, 255, 255, int(245 * a)));
+        QRadialGradient c(k.p - QPointF(k.r * .3, k.r * .4), k.r * 1.6);
+        c.setColorAt(0, QColor(255, 255, 255, int(250 * a)));
+        c.setColorAt(1, QColor(kSnowLo.red(), kSnowLo.green(), kSnowLo.blue(), int(245 * a)));
+        p.setPen(QPen(QColor(kEdge.red(), kEdge.green(), kEdge.blue(), int(110 * a)), .6));
+        p.setBrush(c);
         p.drawEllipse(k.p, k.r, k.r * .88);
     }
     for (const Ball& b : m_balls) {
@@ -901,12 +1273,22 @@ void Snow::paint(QPainter& p, const QRectF& r, const Ground& g) const
         p.setBrush(bg);
         p.drawEllipse(c, b.r, b.r);
     }
+    for (const Glint& k : m_glints)
+        if (r.contains(k.p) || r.intersects(QRectF(k.p.x() - 7, k.p.y() - 7, 14, 14))) {
+            const double u = std::sin(kPi * k.t / k.life);
+            SnowPaint::glint(p, k.p, k.size * (.5 + .5 * u), u);
+        }
     for (const Flake& f : m_flakes) {
         if (f.last.isNull() || !r.intersects(f.last))
             continue;
-        // İnce, mavimsi kenarı sayesinde beyaz sayfanın üstünde de belli belirsiz seçilir
-        p.setPen(QPen(QColor(120, 152, 190, 90), .8));
-        p.setBrush(QColor(255, 255, 255, 215));
-        p.drawEllipse(f.last.center(), f.r, f.r);
+        const QPointF at = f.last.center();
+        if (f.depth == Depth::Crystal)
+            SnowPaint::crystal(p, at, f.r, f.alpha, f.ph * f.spin, .55 + .45 * std::abs(std::cos(f.ph * .8)), int(f.spin + 60));
+        else if (f.along.isNull())
+            SnowPaint::dot(p, at, f.r, f.alpha, f.depth == Depth::Front ? SnowPaint::Dot::Near : SnowPaint::Dot::Soft);
+        else if (f.depth == Depth::Front)
+            SnowPaint::puff(p, at, f.r * 1.6 + std::abs(f.along.x()) * .5, f.r * 1.5, f.alpha * 1.2);
+        else
+            SnowPaint::streak(p, at, f.along, f.r * 1.15, f.alpha);
     }
 }

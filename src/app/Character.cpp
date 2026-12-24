@@ -350,11 +350,11 @@ void Character::paintSanta(QPainter& p, const Look& v) const
     const double pop = 1 + (c1 + 1) * u * u * u + c1 * u * u; // easeOutBack
     const double sway = std::sin(v.t * 1.7) * 1.2 + v.antenna * 7; // derece
     p.save();
-    p.translate(0, -106);
-    p.rotate(-5 + sway);
+    p.translate(-3, -113);
+    p.rotate(-7 + sway);
     p.scale(pop, pop);
     p.setOpacity(std::min(1.0, k * 2));
-    static const QPointF tip(61, -25);
+    static const QPointF tip(Sculpt::kHatTip[0], Sculpt::kHatTip[1]);
     sculpt(p, Sculpt::Part::Santa);
     // Ponpon
     const double on = v.ledOn, pulse = .55 + .45 * std::sin(v.t * 7);

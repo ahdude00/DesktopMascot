@@ -3,15 +3,19 @@
 #include "Character.h"
 #include "Bubble.h"
 #include "ClaudeBridge.h"
+#include "DesktopIcons.h"
 #include "Mind.h"
 #include "PetWindow.h"
 #include "Play.h"
+#include "Snow.h"
 #include "Sound.h"
 #include "WinSys.h"
 #include "Wordle.h"
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QMenu>
 #include <QMouseEvent>
@@ -20,8 +24,15 @@
 #include <QSystemTrayIcon>
 #include <QTextStream>
 #include <QTimer>
+#include <cmath>
+#include <ctime>
 #include <map>
 #include <optional>
+#include <utility>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -587,6 +598,50 @@ int dreamTest(const QString& path)
     return sheet.save(path) ? 0 : 1;
 }
 
+// Geliştirici aracı: her havayı beşer saniye gerçek ekranda yağdırıp harcadığı işlemci süresini ölçer.
+//   Gardi.exe --snow-bench cikti.txt
+int snowBench(const QString& path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text))
+        return 1;
+    const auto cpu = [] { // bütün iş parçacıklarının harcadığı süre, saniye
+#ifdef _WIN32
+        FILETIME made, gone, kernel, user;
+        GetProcessTimes(GetCurrentProcess(), &made, &gone, &kernel, &user);
+        const auto sec = [](const FILETIME& t) { return double((quint64(t.dwHighDateTime) << 32) | t.dwLowDateTime) * 1e-7; };
+        return sec(kernel) + sec(user);
+#else
+        return double(std::clock()) / CLOCKS_PER_SEC;
+#endif
+    };
+    Snow snow;
+    snow.setWeather(Snow::Weather::Soft);
+    snow.setOn(true);
+    const QRect screen = QGuiApplication::primaryScreen()->availableGeometry();
+    const QVector<Snow::Window> windows{{7, QRectF(screen.left() + 120, screen.top() + 160, screen.width() * .55, screen.height() * .5)}};
+    f.write(QStringLiteral("ekran %1x%2, ölçek %3\n").arg(screen.width()).arg(screen.height()).arg(QGuiApplication::primaryScreen()->devicePixelRatio()).toUtf8());
+    const std::pair<Snow::Weather, const char*> all[] = {{Snow::Weather::Clear, "acik"}, {Snow::Weather::Soft, "dogal"}, {Snow::Weather::Fairy, "masalsi"}, {Snow::Weather::Storm, "tipi"}};
+    for (const auto& [weather, name] : all) {
+        snow.setWeather(weather);
+        snow.tick(.05, windows);
+        snow.fill(.9);
+        QTimer beat;
+        QElapsedTimer frame, total;
+        beat.setTimerType(Qt::PreciseTimer);
+        frame.start();
+        QObject::connect(&beat, &QTimer::timeout, [&] { snow.tick(double(frame.nsecsElapsed()) * 1e-9, windows); frame.restart(); });
+        beat.start(16);
+        const double before = cpu();
+        total.start();
+        QEventLoop loop;
+        QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+        loop.exec();
+        f.write(QStringLiteral("%1 %2\n").arg(QLatin1String(name)).arg((cpu() - before) / (double(total.nsecsElapsed()) * 1e-9) * 100, 0, 'f', 1).toUtf8());
+    }
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char* argv[])
@@ -621,10 +676,18 @@ int main(int argc, char* argv[])
         QFile f(args.at(i + 1));
         if (!f.open(QIODevice::WriteOnly | QIODevice::Text))
             return 1;
-        for (const QRect& r : DesktopIcons::read())
-            f.write(QStringLiteral("%1 %2 %3 %4\n").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()).toUtf8());
+        DesktopIcons::Shapes known;
+        for (const DesktopIcons::Icon& icon : DesktopIcons::read(&known)) { // yeri, sonra üst hattı (yüzde)
+            const QRect& r = icon.at;
+            QString line = QStringLiteral("%1 %2 %3 %4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height());
+            for (float v : icon.top)
+                line += QStringLiteral(" %1").arg(v < 0 ? -1 : int(std::lround(v * 100)));
+            f.write((line + QLatin1Char('\n')).toUtf8());
+        }
         return 0;
     }
+    if (const qsizetype i = args.indexOf(QStringLiteral("--snow-bench")); i >= 0 && i + 1 < args.size())
+        return snowBench(args.at(i + 1));
 
     if (!WinSys::acquireSingleInstance())
         return 0; // Gardi zaten çalışıyor
@@ -718,6 +781,19 @@ int main(int argc, char* argv[])
     snowA->setCheckable(true);
     snowA->setChecked(brain.snowing());
     QObject::connect(snowA, &QAction::toggled, &brain, &Brain::setSnowing);
+    QMenu* weather = newYear->addMenu(QStringLiteral("Hava"));
+    auto* weatherGroup = new QActionGroup(&menu);
+    const std::pair<int, QString> skies[] = {{-1, QStringLiteral("Kendiliğinden değişsin")}, {int(Snow::Weather::Clear), QStringLiteral("Açık")},
+                                             {int(Snow::Weather::Soft), QStringLiteral("Doğal kar")}, {int(Snow::Weather::Fairy), QStringLiteral("Masalsı kar")},
+                                             {int(Snow::Weather::Storm), QStringLiteral("Tipi")}};
+    for (const auto& [w, label] : skies) {
+        QAction* a = weather->addAction(label);
+        a->setCheckable(true);
+        a->setChecked(brain.weather() == w);
+        weatherGroup->addAction(a);
+        const int value = w;
+        QObject::connect(a, &QAction::triggered, &brain, [&brain, value] { brain.setWeather(value); });
+    }
     QAction* decorA = newYear->addAction(QStringLiteral("Süsler (ışıklar, kurabiye ev, geri sayım)"));
     decorA->setCheckable(true);
     decorA->setChecked(brain.decor());
