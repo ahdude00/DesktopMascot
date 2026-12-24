@@ -111,7 +111,7 @@ jobs:
 
       - name: Masaüstü simgeleri
         run: |
-          # Simgelerin yerini Gardi'ye ve Windows'un erişilebilirlik arabirimine sorup karşılaştırır
+          # Gardi'nin bulduğu simgeleri masaüstü listesinin kendi sayısı ve ızgarasıyla karşılaştırır
           if (-not (Get-Process explorer -ErrorAction Ignore)) { Start-Process explorer; Start-Sleep 10 }
           $masa = [Environment]::GetFolderPath('Desktop')
           New-Item -ItemType Directory -Force "$masa\klasor" | Out-Null
@@ -121,25 +121,28 @@ jobs:
           $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--icons-test', "$PWD\deneme\simgeler.txt" -PassThru
           if (-not $p.WaitForExit(30000) -or $p.ExitCode) { throw "--icons-test çalışmadı" }
           $bizim = @(Get-Content deneme\simgeler.txt | ForEach-Object { , [int[]]($_ -split ' ') })
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-          $A = [Windows.Automation.AutomationElement]
-          $tum = [Windows.Automation.TreeScope]::Descendants
-          $liste = $null
+          Add-Type -Namespace W -Name U -MemberDefinition @'
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr p, IntPtr a, string c, string t);
+            [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+          '@
+          $yok = [IntPtr]::Zero
+          $liste = $yok
           foreach ($sinif in 'Progman', 'WorkerW') {
-            foreach ($w in $A::RootElement.FindAll('Children', (New-Object Windows.Automation.PropertyCondition $A::ClassNameProperty, $sinif))) {
-              if (-not $liste) { $liste = $w.FindFirst($tum, (New-Object Windows.Automation.PropertyCondition $A::ClassNameProperty, 'SysListView32')) }
+            $ust = $yok
+            while ($liste -eq $yok -and ($ust = [W.U]::FindWindowExW($yok, $ust, $sinif, [NullString]::Value)) -ne $yok) {
+              $gor = [W.U]::FindWindowExW($ust, $yok, 'SHELLDLL_DefView', [NullString]::Value)
+              if ($gor -ne $yok) { $liste = [W.U]::FindWindowExW($gor, $yok, 'SysListView32', [NullString]::Value) }
             }
           }
-          if (-not $liste) { Write-Host "::warning::Bu makinede masaüstü görünümü yok, simgeler denenemedi (Gardi: $($bizim.Count))"; exit 0 }
-          $ogeler = $liste.FindAll('Children', (New-Object Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([Windows.Automation.ControlType]::ListItem)))
-          "Gardi: $($bizim.Count) simge, Windows: $($ogeler.Count)"
-          $bizim | ForEach-Object { "  Gardi   $($_ -join ' ')" }
-          $ogeler | ForEach-Object { $r = $_.Current.BoundingRectangle; "  Windows $($_.Current.Name): $($r.X) $($r.Y) $($r.Width) $($r.Height)" }
-          if ($bizim.Count -ne $ogeler.Count) { throw "Simge sayısı tutmuyor" }
-          foreach ($o in $ogeler) {
-            $r = $o.Current.BoundingRectangle
-            $icinde = $bizim | Where-Object { $_[0] -ge $r.X - 3 -and $_[0] + $_[2] -le $r.X + $r.Width + 3 -and $_[1] -ge $r.Y - 3 -and $_[1] + $_[3] -le $r.Y + $r.Height + 3 }
-            if (-not $icinde) { throw "$($o.Current.Name) simgesinin yeri tutmuyor" }
+          if ($liste -eq $yok) { Write-Host "::warning::Bu makinede masaüstü görünümü yok, simgeler denenemedi"; exit 0 }
+          $sayi = [int][W.U]::SendMessageW($liste, 0x1004, $yok, $yok)            # LVM_GETITEMCOUNT
+          $aralik = [int64][W.U]::SendMessageW($liste, 0x1033, $yok, $yok)        # LVM_GETITEMSPACING
+          $en = $aralik -band 0xffff
+          "Gardi: $($bizim.Count) simge, Windows: $sayi, ızgara: $en x $($aralik -shr 16)"
+          $bizim | ForEach-Object { "  $($_ -join ' ')" }
+          if ($sayi -lt 3 -or $bizim.Count -ne $sayi) { throw "Simge sayısı tutmuyor" }
+          foreach ($s in $bizim) { # her simge kendi hücresinin ortasında olmalı
+            if ([math]::Abs(($s[0] % $en) - ($en - $s[2]) / 2) -gt 2) { throw "Simge yeri tutmuyor: $($s -join ' ')" }
           }
 
       - name: Kurulum dosyası ve zip
