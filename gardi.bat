@@ -34,6 +34,8 @@ if /i "%~1"=="temiz" if exist "build\CMakeCache.txt" (
 rem ---- Ilk kurulum: Qt'yi bul, projeyi hazirla
 if exist "build\CMakeCache.txt" goto derle
 set "QT=%QT_KLASOR%"
+rem Qt dogrudan bir klasore kurulmus olabilir (C:\Qt6 gibi) ya da surum klasorleri icinde durur (C:\Qt\6.x)
+if not defined QT for %%D in (C D) do if exist "%%D:\Qt6\lib\cmake\Qt6Multimedia\Qt6MultimediaConfig.cmake" set "QT=%%D:\Qt6"
 if not defined QT call :qtbul "%USERPROFILE%\Qt"
 if not defined QT call :qtbul "D:\Qt"
 if not defined QT call :qtbul "C:\Qt"

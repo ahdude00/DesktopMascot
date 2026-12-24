@@ -203,27 +203,30 @@ Hit mitt(V3 p, bool) // bileğin 24 birim altı merkez; başparmak -x yönünde
     return {d, Orange};
 }
 
+// Şapkanın omurgası: kübik bir Bezier boyunca incelen on iki parça
+constexpr int kSpineN = 12;
+struct Spine {
+    V3 at[kSpineN + 1];
+    float r[kSpineN + 1];
+};
+Spine makeSpine()
+{
+    Spine o{};
+    for (int i = 0; i <= kSpineN; ++i) {
+        const float u = float(i) / float(kSpineN), v = 1 - u;
+        const float a = v * v * v, b = 3 * v * v * u, c = 3 * v * u * u, e = u * u * u;
+        o.at[i] = {a * 0 + b * -8 + c * 44 + e * 60, a * 4 + b * -50 + c * -66 + e * -27, 0};
+        o.r[i] = 45 * std::pow(1 - u, .92f) + 5.5f * u + 7 * u * v;
+    }
+    return o;
+}
+
 Hit santa(V3 p, bool fine) // tabanın ortası (0,0)
 {
-    // Pürüzsüz bir omurga boyunca incelen kumaş
-    constexpr int kN = 12;
-    struct Spine {
-        V3 at[kN + 1];
-        float r[kN + 1];
-    };
-    static const Spine s = [] {
-        Spine o{};
-        for (int i = 0; i <= kN; ++i) {
-            const float u = float(i) / kN, v = 1 - u; // kübik Bezier
-            const float a = v * v * v, b = 3 * v * v * u, c = 3 * v * u * u, e = u * u * u;
-            o.at[i] = {a * 0 + b * -8 + c * 44 + e * 60, a * 4 + b * -50 + c * -66 + e * -27, 0};
-            o.r[i] = 45 * std::pow(1 - u, .92f) + 5.5f * u + 7 * u * v;
-        }
-        return o;
-    }();
+    static const Spine s = makeSpine();
     const V3 q{p.x, p.y, p.z * 1.05f};
     float d = 1e9f;
-    for (int i = 0; i < kN; ++i)
+    for (int i = 0; i < kSpineN; ++i)
         d = smin(d, capsule(q, s.at[i], s.at[i + 1], s.r[i], s.r[i + 1]), 5);
     d = std::max(d, p.y - 5);
     if (d > 6 && std::abs(p.y - 2) > 24)
@@ -586,8 +589,9 @@ QImage render(Part part, double res, bool background)
         for (int x = 0; x < w; ++x) {
             Sample s = grid[size_t(y) * size_t(w) + size_t(x)];
             bool edge = false;
-            for (const auto& [dx, dy] : {std::pair{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) {
-                const int u = x + dx, v = y + dy;
+            static const int around[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+            for (const auto& a : around) {
+                const int u = x + a[0], v = y + a[1];
                 if (u < 0 || v < 0 || u >= w || v >= h)
                     continue;
                 const Sample& o = grid[size_t(v) * size_t(w) + size_t(u)];

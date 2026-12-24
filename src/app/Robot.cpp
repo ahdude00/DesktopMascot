@@ -15,16 +15,11 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
-const QColor kShell(0xF4, 0xF7, 0xFB);
-const QColor kShellLo(0xC3, 0xCF, 0xDD); // gölgede kalan yüzler hafif mavi
 const QColor kOutline(0x25, 0x30, 0x3A);
 const QColor kJoint(0x3B, 0x47, 0x52);
-const QColor kScreenHi(0x1A, 0x25, 0x40);
-const QColor kScreenLo(0x0A, 0x10, 0x1C);
 const QColor kAccent(0xFF, 0xB0, 0x2E);
 const QColor kAccentLo(0xE5, 0x8A, 0x00);
 const RGB kBlush{255, 134, 174};
-const RGB kAcc{255, 176, 46};
 const RGB kLedOff{62, 98, 110};
 
 QPainterPath roundRect(double x, double y, double w, double h, double r)
