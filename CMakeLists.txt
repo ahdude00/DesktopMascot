@@ -1,6 +1,16 @@
 cmake_minimum_required(VERSION 3.21)
 project(myGuard VERSION 0.1.0 LANGUAGES CXX)
 
+# Yayın alırken etiketten gelir: -DGARDI_VERSION=1.2.3 (ya da 1.2.3-beta1)
+if(NOT GARDI_VERSION)
+    set(GARDI_VERSION ${PROJECT_VERSION})
+endif()
+string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" GARDI_VERSION_NUMBER "${GARDI_VERSION}")
+if(NOT GARDI_VERSION_NUMBER)
+    message(FATAL_ERROR "GARDI_VERSION 1.2.3 biciminde olmali: ${GARDI_VERSION}")
+endif()
+string(REPLACE "." "," GARDI_VERSION_COMMAS "${GARDI_VERSION_NUMBER},0")
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
@@ -42,6 +52,10 @@ add_executable(Gardi WIN32
     src/app/WindowShaker.h src/app/WindowShaker.cpp
     src/app/Wordle.h src/app/Wordle.cpp
 )
+if(WIN32)
+    configure_file(src/app/gardi.rc.in gardi.rc @ONLY)
+    target_sources(Gardi PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gardi.rc)
+endif()
 target_link_libraries(Gardi PRIVATE Qt6::Widgets Qt6::Network Qt6::Multimedia user32 shell32 dwmapi)
 
 # gardi-notify: Claude Code hook'larının çağırdığı, Qt'siz küçük istemci
