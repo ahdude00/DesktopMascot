@@ -633,6 +633,9 @@ int main(int argc, char* argv[])
     if (!bridge.listen())
         qWarning("Claude köprüsü açılamadı: %s", qPrintable(ClaudeBridge::serverName()));
     QObject::connect(&bridge, &ClaudeBridge::eventReceived, &brain, &Brain::onClaudeEvent);
+    QObject::connect(&bridge, &ClaudeBridge::askReceived, &brain, &Brain::onAsk);
+    QObject::connect(&bridge, &ClaudeBridge::askGone, &brain, &Brain::onAskGone);
+    QObject::connect(&brain, &Brain::askAnswered, &bridge, &ClaudeBridge::answer);
 
     // Sağ tık menüsünde yalnızca ayarlar var; komutlar Gardi'nin üstünde (Brain::openRing).
     QMenu menu;
@@ -681,6 +684,7 @@ int main(int argc, char* argv[])
     dev->addAction(QStringLiteral("Claude hata aldı"), &brain, [&brain] { brain.simulate(ClaudeEvent::Error); });
     dev->addAction(QStringLiteral("Claude işini bitirdi"), &brain, [&brain] { brain.simulate(ClaudeEvent::Stop); });
     dev->addAction(QStringLiteral("Claude izin istiyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Permission); });
+    dev->addAction(QStringLiteral("İzin kartı"), &brain, &Brain::simulateAsk);
     dev->addAction(QStringLiteral("Claude soru soruyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Question); });
     QAction* fastA = dev->addAction(QStringLiteral("Hızlı mod (seviyeler 4 sn)"));
     fastA->setCheckable(true);

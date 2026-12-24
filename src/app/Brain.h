@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AskCard.h"
 #include "ClaudeBridge.h"
 #include "Mind.h"
 #include "Play.h"
@@ -37,6 +38,7 @@ public:
     void play(Playground::Kind k); // menüden: futbol, çiçek, deniz
     Playground& playground() { return m_play; }
     void simulate(ClaudeEvent::Kind kind);
+    void simulateAsk();  // sahte bir izin kartı
     void simulateWork(); // 20 saniyelik sahte bir Claude çalışması
     bool claudeWorking() const { return m_working; }
     void dismissAlerts();
@@ -48,6 +50,11 @@ public:
 
 public slots:
     void onClaudeEvent(const ClaudeEvent& e);
+    void onAsk(const PermissionAsk& a);
+    void onAskGone(quint64 id);
+
+signals:
+    void askAnswered(quint64 id, PermissionAsk::Decision d);
 
 private:
     struct Alert {
@@ -73,6 +80,11 @@ private:
     Mind::Context context() const;
 
     void addAlert(const ClaudeEvent& e, bool allowSoft);
+    void updateAsks(double dt);
+    void showAsk();                         // sıradaki isteği karta koyar, yoksa kartı kapatır
+    void onAskChoice(AskCard::Choice c);
+    void releaseAsks(const QString& session, const QString& toolHash = {}); // karar vermeden bırakır; boş: hepsi
+    bool hasAsk(const QString& session) const;
     void removeAlerts(const QString& sessionId, bool onlyWaiting);
     void updateAlerts(double dt);
     void onLevel(int level);
@@ -114,6 +126,7 @@ private:
     Bubble* m_bubble;
     Playground m_play;
     Ring m_ring;
+    AskCard m_card;
     QTimer m_timer, m_bubbleTimer;
     QElapsedTimer m_frame, m_clock;
 
@@ -141,6 +154,12 @@ private:
     qint64 m_lastFailFace = -10000000;
     int m_level = 0;
     double m_actT = 0;
+    struct Ask {
+        PermissionAsk a;
+        double age = 0, present = 0; // toplam bekleme; bunun sen buradayken geçeni
+    };
+    QList<Ask> m_asks;
+    quint64 m_shownAsk = 0;
     QList<qint64> m_clicks;
     qint64 m_sulkUntil = 0;         // çok tıklandı, kızgın: bir süre tıklamaya bakmaz
     int m_streak = 0;               // çift tıklama hızında art arda tıklama

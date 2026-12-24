@@ -135,6 +135,8 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
             QTimer::singleShot(400, this, [this, next] { startPlay(next); });
     });
 
+    m_card.onChoice = [this](AskCard::Choice c) { onAskChoice(c); };
+
     m_bubbleTimer.setSingleShot(true);
     connect(&m_bubbleTimer, &QTimer::timeout, this, &Brain::restoreBubble);
 
@@ -201,6 +203,8 @@ void Brain::setTemp(Mood m, double sec)
 
 void Brain::say(const QString& text, int ms, bool always)
 {
+    if (m_card.isVisible())
+        return; // izin kartı açıkken üstüne konuşmaz
     if (m_busy || (quiet() && !always))
         return; // tam ekran uygulama, sunum ya da sessizlik: balon da görünmez
     if (m_ring.isOpen())
@@ -215,7 +219,7 @@ void Brain::say(const QString& text, int ms, bool always)
 
 void Brain::restoreBubble()
 {
-    if (!m_busy && !quiet() && !m_alerts.isEmpty() && m_level > 0)
+    if (!m_busy && !quiet() && !m_card.isVisible() && !m_alerts.isEmpty() && m_level > 0)
         m_bubble->say(alertText());
     else
         m_bubble->hideBubble();
@@ -311,6 +315,7 @@ void Brain::tick()
                 m_pet->hide();
                 m_ring.dismiss();
                 m_ring.hide();
+                releaseAsks({}); // görünmeyen kart Claude'u bekletmesin
                 m_bubble->hide();
             } else {
                 m_pet->show();
@@ -363,6 +368,7 @@ void Brain::tick()
 
     updateAlerts(dt);
     updateWork(dt);
+    updateAsks(dt);
     {
         Mind::Context c;
         c.user = m_mind.user();
@@ -408,7 +414,7 @@ void Brain::tick()
     m_pet->robot().setMood(mood);
     sounds(mood, dt);
     // Uyarı ya da açık düğmeler varken kenardaki Gardi başını uzatır
-    m_pet->setPeek(!m_alerts.isEmpty() || m_ring.isOpen() || m_bubble->isVisible());
+    m_pet->setPeek(!m_alerts.isEmpty() || m_ring.isOpen() || m_card.isVisible() || m_bubble->isVisible());
     if (m_ring.isOpen())
         m_pet->stopWalking();
     m_pet->step(dt);
@@ -416,6 +422,9 @@ void Brain::tick()
         m_ring.dismiss();
     m_ring.follow(m_pet->feet() + QPointF(0, -143 * m_pet->scale()), m_pet->screenArea());
     m_ring.tick(dt);
+    m_card.place(m_pet->feet(), m_pet->scale(), m_pet->screenArea(),
+                 m_pet->mode() == PetWindow::Mode::Ground || m_pet->atEdge());
+    m_card.tick(dt);
     m_bubble->follow(m_pet->feet(), m_pet->scale(), m_pet->screenArea());
     m_bubble->tick(dt);
 }
@@ -535,6 +544,142 @@ void Brain::autoAct()
         break;
     }
     }
+}
+
+// ---------------------------------------------------------------- izin kartı
+
+// Şüphede kalınca karar vermez: gösterilemeyen, görülmeyen ya da cevapsız kalan her istek terminale bırakılır.
+void Brain::onAsk(const PermissionAsk& a)
+{
+    ClaudeEvent e;
+    e.kind = ClaudeEvent::Permission;
+    e.sessionId = a.sessionId;
+    e.project = a.project;
+    // Soru ve plan onayı evet/hayır değildir, terminalde cevaplanır
+    const bool simple = a.tool != QLatin1String("AskUserQuestion") && a.tool != QLatin1String("ExitPlanMode");
+    if (!simple || m_busy || quiet() || describeAsk(a.tool, a.input).tooLong) {
+        emit askAnswered(a.id, PermissionAsk::None);
+        if (simple)
+            onClaudeEvent(e);
+        return;
+    }
+    trackWork(e);
+    const bool known = hasAsk(a.sessionId);
+    m_asks.append({a});
+    showAsk();
+    if (!known)
+        addAlert(e, true);
+}
+
+void Brain::onAskGone(quint64 id)
+{
+    for (int i = 0; i < m_asks.size(); ++i) {
+        if (m_asks[i].a.id != id)
+            continue;
+        const QString session = m_asks[i].a.sessionId;
+        m_asks.removeAt(i);
+        showAsk();
+        if (!hasAsk(session))
+            removeAlerts(session, true);
+        return;
+    }
+}
+
+bool Brain::hasAsk(const QString& session) const
+{
+    return std::any_of(m_asks.begin(), m_asks.end(), [&](const Ask& k) { return k.a.sessionId == session; });
+}
+
+void Brain::releaseAsks(const QString& session, const QString& toolHash)
+{
+    bool changed = false;
+    for (int i = int(m_asks.size()) - 1; i >= 0; --i) {
+        const PermissionAsk a = m_asks[i].a;
+        if ((!session.isEmpty() && a.sessionId != session) || (!toolHash.isEmpty() && !a.toolHash.isEmpty() && a.toolHash != toolHash))
+            continue;
+        m_asks.removeAt(i);
+        changed = true;
+        emit askAnswered(a.id, PermissionAsk::None);
+    }
+    if (changed)
+        showAsk();
+}
+
+void Brain::showAsk()
+{
+    if (m_asks.isEmpty()) {
+        m_shownAsk = 0;
+        m_card.hide();
+        return;
+    }
+    const PermissionAsk& a = m_asks.first().a;
+    if (a.id != m_shownAsk) {
+        m_shownAsk = a.id;
+        m_ring.dismiss();
+        m_bubbleTimer.stop();
+        m_bubble->hideBubble();
+        m_card.present(a.project, describeAsk(a.tool, a.input), int(m_asks.size()) - 1);
+    } else {
+        m_card.setWaiting(int(m_asks.size()) - 1);
+    }
+}
+
+void Brain::onAskChoice(AskCard::Choice c)
+{
+    if (m_asks.isEmpty() || m_asks.first().a.id != m_shownAsk)
+        return;
+    const PermissionAsk a = m_asks.takeFirst().a;
+    touched();
+    emit askAnswered(a.id, c == AskCard::Choice::Allow ? PermissionAsk::Allow
+                         : c == AskCard::Choice::Deny  ? PermissionAsk::Deny
+                                                       : PermissionAsk::None);
+    showAsk();
+    if (c == AskCard::Choice::Terminal) {
+        releaseAsks(a.sessionId);
+        m_lastSession = a.sessionId;
+        goToTerminal();
+    }
+    if (hasAsk(a.sessionId))
+        return;
+    removeAlerts(a.sessionId, true);
+    if (c != AskCard::Choice::Terminal) {
+        ClaudeEvent e; // cevabı aldı, işine dönüyor
+        e.kind = ClaudeEvent::Prompt;
+        e.sessionId = a.sessionId;
+        trackWork(e);
+        sfx(Sound::Fx::Chirp);
+    }
+}
+
+void Brain::updateAsks(double dt)
+{
+    // Sen buradayken iki dakika cevapsız kalan isteği bırakır. Başında değilsen dönmeni bekler, ama Claude
+    // Code'un on dakikalık sınırından önce.
+    constexpr double kPresent = 120, kTotal = 540;
+    for (int i = int(m_asks.size()) - 1; i >= 0; --i) {
+        Ask& k = m_asks[i];
+        k.age += dt;
+        k.present += m_away ? 0 : dt;
+        if (k.present < kPresent && k.age < kTotal)
+            continue;
+        const quint64 id = k.a.id;
+        m_asks.removeAt(i);
+        emit askAnswered(id, PermissionAsk::None); // uyarı kalır: soru hâlâ terminalde
+        showAsk();
+    }
+}
+
+void Brain::simulateAsk()
+{
+    static quint64 fake = ~quint64(0); // köprünün verdiği kimliklerle çakışmasın
+    PermissionAsk a;
+    a.id = fake--;
+    a.sessionId = QStringLiteral("test");
+    a.project = QStringLiteral("Test");
+    a.tool = QStringLiteral("Bash");
+    a.input = {{QStringLiteral("command"), QStringLiteral("echo \"Bu yalnızca bir deneme, hiçbir şey çalışmaz\"")},
+               {QStringLiteral("description"), QStringLiteral("Örnek komut")}};
+    onAsk(a);
 }
 
 // ---------------------------------------------------------------- Claude çalışırken
@@ -722,6 +867,17 @@ void Brain::onRiding()
 
 void Brain::onClaudeEvent(const ClaudeEvent& e)
 {
+    // Kart zaten soruyor; aynı isteğin ayrıca gelen bildirimi ikinci bir uyarı olmasın
+    if ((e.kind == ClaudeEvent::Permission || e.kind == ClaudeEvent::Waiting) && hasAsk(e.sessionId))
+        return;
+    if (e.kind == ClaudeEvent::Resume || e.kind == ClaudeEvent::ToolFail) {
+        // Terminalde izin verilmiş. Paralel çalışan başka bir aracın bitmesi ise kartı kapatmaz.
+        releaseAsks(e.sessionId, e.toolHash);
+        if (hasAsk(e.sessionId))
+            return;
+    } else {
+        releaseAsks(e.sessionId);
+    }
     trackWork(e);
     switch (e.kind) {
     case ClaudeEvent::ToolFail:
@@ -763,6 +919,7 @@ void Brain::dismissAlerts()
 {
     if (m_alerts.isEmpty())
         return;
+    releaseAsks({});
     const int prev = m_level;
     m_alerts.clear();
     onAllResolved(prev);
@@ -1005,7 +1162,12 @@ void Brain::onPoked()
         const Alert top = m_alerts.last();
         if (top.hwnd)
             WinSys::activateWindow(top.hwnd);
+        releaseAsks(top.sessionId);
         removeAlerts(top.sessionId, false);
+        return;
+    }
+    if (!m_asks.isEmpty()) { // uyarı kapandı ama kart duruyor
+        onAskChoice(AskCard::Choice::Terminal);
         return;
     }
     if (n == 1 && m_clock.elapsed() < m_inviteUntil) {
@@ -1130,6 +1292,7 @@ void Brain::setQuiet(bool on)
     }
     say(QStringLiteral("Tamam, bir saat sessizim 🤫"), 2200);
     m_quietUntil = m_clock.elapsed() + 60 * 60000;
+    releaseAsks({}); // kart da bir balondur
     Sound::setPurr(m_purr = 0);
     m_talkPending = false;
     for (Alert& a : m_alerts)
