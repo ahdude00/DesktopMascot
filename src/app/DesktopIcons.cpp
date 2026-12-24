@@ -1,10 +1,13 @@
 #include "DesktopIcons.h"
 
 #include <windows.h>
+// WIN32_LEAN_AND_MEAN bunu getirmez; kabuk başlıkları ondan sonra gelmeli
+#include <ole2.h>
 
 #include <exdisp.h>
+#include <servprov.h>
 #include <shlobj.h>
-#include <shlwapi.h>
+#include <shobjidl.h>
 
 #include <algorithm>
 #include <chrono>
