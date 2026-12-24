@@ -674,6 +674,11 @@ int main(int argc, char* argv[])
     breakA->setChecked(brain.pomodoro());
     QObject::connect(breakA, &QAction::toggled, &brain, &Brain::setPomodoro);
 
+    QAction* shakeA = menu.addAction(QStringLiteral("Claude beklerken penceresini salla"));
+    shakeA->setCheckable(true);
+    shakeA->setChecked(brain.shakeWindow());
+    QObject::connect(shakeA, &QAction::toggled, &brain, &Brain::setShakeWindow);
+
     QMenu* newYear = menu.addMenu(QStringLiteral("Yılbaşı teması"));
     QAction* newYearA = newYear->addAction(QStringLiteral("Açık"));
     newYearA->setCheckable(true);
@@ -705,6 +710,8 @@ int main(int argc, char* argv[])
     dev->addAction(QStringLiteral("Claude izin istiyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Permission); });
     dev->addAction(QStringLiteral("İzin kartı"), &brain, &Brain::simulateAsk);
     dev->addAction(QStringLiteral("Claude soru soruyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Question); });
+    // Menü kapanıp önceki pencere öne dönsün diye kısa bir gecikmeyle
+    dev->addAction(QStringLiteral("Pencereyi salla"), &brain, [&brain] { QTimer::singleShot(600, &brain, &Brain::tryShake); });
     dev->addAction(QStringLiteral("Mola başlat"), &brain, &Brain::takeBreak);
     dev->addAction(QStringLiteral("Yeni yıl kutlaması"), &brain, &Brain::celebrate);
     QAction* fastA = dev->addAction(QStringLiteral("Hızlı mod (uyarı 4 sn, mola 25 sn)"));

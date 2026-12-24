@@ -142,6 +142,7 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     connect(&m_bubbleTimer, &QTimer::timeout, this, &Brain::restoreBubble);
 
     m_mind.setSpeed(m_fast ? 10 : 1);
+    m_shake = s.value(QStringLiteral("shake"), true).toBool();
     m_pomodoro = s.value(QStringLiteral("pomodoro"), true).toBool();
     m_pomo.setSpeed(m_fast ? 60 : 1);
     m_greetedYear = s.value(QStringLiteral("newyear/greeted"), 0).toInt();
@@ -339,6 +340,7 @@ void Brain::tick()
             }
         }
     }
+    m_shaker.tick(real);
     if (m_busy) {
         updateBreak(real); // tam ekranda çalışırken de süre işler, hatırlatma çıkınca gelir
         if (m_purr > 0)
@@ -570,6 +572,51 @@ void Brain::autoAct()
         break;
     }
     }
+}
+
+// ---------------------------------------------------------------- pencere sallama
+
+void Brain::setShakeWindow(bool on)
+{
+    m_shake = on;
+    if (!on)
+        m_shaker.finish();
+    QSettings().setValue(QStringLiteral("shake"), on);
+}
+
+bool Brain::startShake(quintptr hwnd)
+{
+    if (!m_shaker.start(hwnd))
+        return false;
+    // Pencere öne geldi; Gardi, balonu ve izin kartı onun da önünde kalsın
+    const std::initializer_list<QWidget*> ours{&m_tree, m_pet, m_bubble, &m_ring, &m_card};
+    for (QWidget* w : ours)
+        if (w->isVisible())
+            w->raise();
+    return true;
+}
+
+void Brain::callToWindow(quintptr hwnd)
+{
+    constexpr qint64 kAgain = 10000; // aynı pencere peş peşe sallanmasın
+    if (!m_shake || !hwnd || quiet() || m_away)
+        return; // başında değilsen dönünce sallar
+    if (m_busy && WinSys::foregroundWindow() != hwnd)
+        return; // tam ekran bir şey izliyor ya da sunum yapıyorsun
+    const qint64 now = m_clock.elapsed();
+    if (m_shookAt.contains(hwnd) && now - m_shookAt.value(hwnd) < kAgain)
+        return;
+    m_shookAt.insert(hwnd, now);
+    startShake(hwnd);
+}
+
+void Brain::tryShake()
+{
+    quintptr hwnd = m_sessionWindows.value(m_lastSession, 0);
+    if (!hwnd)
+        hwnd = WinSys::foregroundWindow();
+    if (!hwnd || WinSys::isOwnWindow(hwnd) || !startShake(hwnd))
+        say(QStringLiteral("Bu pencereyi sallayamadım 😅"), 2200, true);
 }
 
 // ---------------------------------------------------------------- mola
@@ -1013,6 +1060,8 @@ void Brain::onHideEnded(bool found)
 
 void Brain::onRiding()
 {
+    if (m_shaker.running())
+        return; // pencereyi kendisi sallıyor
     setTemp(Mood::Happy, 1.6);
     sfx(Sound::Fx::Whee);
     say(pick({QStringLiteral("Vııı! 🎢"), QStringLiteral("Hızlı gidiyoruz!")}), 1500);
@@ -1097,6 +1146,7 @@ void Brain::addAlert(const ClaudeEvent& e, bool allowSoft)
         if (!e.project.isEmpty())
             a.project = e.project;
         a.shownFor = 0;
+        callToWindow(a.hwnd);
         sfx(e.kind == ClaudeEvent::Stop ? Sound::Fx::Done : Sound::Fx::Alert);
         if (m_level > 0)
             say(alertText());
@@ -1118,6 +1168,7 @@ void Brain::addAlert(const ClaudeEvent& e, bool allowSoft)
     a.project = e.project;
     a.hwnd = hwnd;
     m_alerts.append(a);
+    callToWindow(hwnd);
     m_sleeping = false;
     m_dozeUntil = 0;
     m_temp.reset();
@@ -1658,5 +1709,6 @@ void Brain::onUserBack()
     if (m_alerts.isEmpty())
         return;
     m_welcomeUntil = m_clock.elapsed() + 3400;
+    callToWindow(m_alerts.last().hwnd); // sen yokken sallamadı, şimdi göstersin
     say(QStringLiteral("Sen yokken Claude seni bekledi (%1)").arg(m_alerts.size()), 3500);
 }

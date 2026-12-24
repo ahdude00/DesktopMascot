@@ -33,6 +33,7 @@ add_executable(Gardi WIN32
     src/app/Tree.h src/app/Tree.cpp
     src/app/ClaudeBridge.h src/app/ClaudeBridge.cpp
     src/app/WinSys.h src/app/WinSys.cpp
+    src/app/WindowShaker.h src/app/WindowShaker.cpp
     src/app/Wordle.h src/app/Wordle.cpp
 )
 target_link_libraries(Gardi PRIVATE Qt6::Widgets Qt6::Network Qt6::Multimedia user32 shell32 dwmapi)

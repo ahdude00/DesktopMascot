@@ -10,6 +10,8 @@
 #include "Sound.h"
 #include "Tree.h"
 
+#include "WindowShaker.h"
+
 #include <QElapsedTimer>
 #include <QHash>
 #include <QList>
@@ -56,6 +58,9 @@ public:
     bool pomodoro() const { return m_pomodoro; } // 25/5 mola hatırlatıcısı
     void setPomodoro(bool on);
     void takeBreak();
+    bool shakeWindow() const { return m_shake; } // Claude beklerken penceresini salla
+    void setShakeWindow(bool on);
+    void tryShake(); // denemek için: Claude'un son penceresini, bilinmiyorsa öndekini
     void goToTerminal(); // Claude'un en son çalıştığı pencere
 
 public slots:
@@ -89,6 +94,8 @@ private:
     void updateBreak(double dt);
     void updateCoffee(double dt);
     void updateNewYear(double dt);
+    void callToWindow(quintptr hwnd); // seni bekleyen pencereyi sallar
+    bool startShake(quintptr hwnd);
     void onToolFail();
     Mind::Context context() const;
 
@@ -141,6 +148,9 @@ private:
     Ring m_ring;
     AskCard m_card;
     Tree m_tree;
+    WindowShaker m_shaker;
+    bool m_shake = true;
+    QHash<quintptr, qint64> m_shookAt;
     bool m_newYear = true, m_treeVisit = false;
     int m_greetedYear = 0; // yeni yılı en son hangi yıl kutladı
 
