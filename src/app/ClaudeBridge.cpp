@@ -107,6 +107,12 @@ void ClaudeBridge::handleLine(const QByteArray& line)
         e.kind = ClaudeEvent::Resume;
     } else if (ev == QLatin1String("question")) {
         e.kind = ClaudeEvent::Question;
+    } else if (ev == QLatin1String("fail")) {
+        e.kind = ClaudeEvent::ToolFail;
+    } else if (ev == QLatin1String("error")) {
+        e.kind = ClaudeEvent::Error;
+    } else if (ev == QLatin1String("end")) {
+        e.kind = ClaudeEvent::End;
     } else if (ev == QLatin1String("notify")) {
         const QString type = pl.value(QStringLiteral("notification_type")).toString();
         if (type == QLatin1String("auth_success"))

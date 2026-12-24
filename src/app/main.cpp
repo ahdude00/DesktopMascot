@@ -2,6 +2,7 @@
 #include "Brain.h"
 #include "Bubble.h"
 #include "ClaudeBridge.h"
+#include "Mind.h"
 #include "PetWindow.h"
 #include "Play.h"
 #include "Sound.h"
@@ -18,6 +19,7 @@
 #include <QSystemTrayIcon>
 #include <QTextStream>
 #include <QTimer>
+#include <map>
 #include <optional>
 
 namespace {
@@ -132,6 +134,69 @@ int wordleTest(const QString& path)
             ts << " " << Wordle::upper(t.word) << (t.wild ? "*" : "") << "/" << Wordle::upper(t.second) << "("
                << qRound(t.coverage) << ")";
         }
+        ts << "\n";
+    }
+    return 0;
+}
+
+// Geliştirici aracı: davranış seçimini her durum için dört saat hızlandırılmış zamanda dener ve neyi ne
+// kadar yaptığını yazar.  Gardi.exe --mind-test sonuc.txt
+int mindTest(const QString& path)
+{
+    QFile out(path);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Text))
+        return 1;
+    QTextStream ts(&out);
+    struct Case {
+        const char* name;
+        double active, rest; // sırayla kaç saniye klavye başında, kaç saniye duruyor
+        bool working;
+        int hour;
+    };
+    const Case cases[] = {{"durmadan yaziyor", 60, 3, false, 14},     {"yaziyor, Claude calisiyor", 60, 3, true, 14},
+                          {"ara sira dokunuyor", 2, 9, false, 14},    {"calisip mola veriyor", 300, 55, false, 14},
+                          {"Claude'u bekliyor", 10, 50, true, 14},    {"gece, ara sira", 2, 9, false, 2},
+                          {"basinda degil", 0, 1e9, false, 14}};
+    for (const Case& k : cases) {
+        Mind m;
+        std::map<Mind::Act, int> n;
+        double next = 10, sleep = 0, play = 0, played = 0, idle = 0, dozed = 0;
+        int repeats = 0, inFocus = 0;
+        Mind::Act last = Mind::Act::Rest;
+        const double dt = .1, total = 4 * 3600;
+        for (double t = 0; t < total; t += dt) {
+            idle = std::fmod(t, k.active + k.rest) < k.active ? 0 : idle + dt;
+            m.observe(idle, 60, dt);
+            Mind::Context c{m.user(), k.working, int(t / 600) % 2 == 1, true, k.hour};
+            sleep = std::max(0.0, sleep - dt);
+            m.tick(dt, c, sleep > 0);
+            dozed += sleep > 0 ? dt : 0;
+            if (play > 0) {
+                play -= dt;
+                played += dt;
+                if (play <= 0 || c.user == Mind::User::Focused) {
+                    m.played(70 - std::max(0.0, play));
+                    play = 0;
+                }
+                continue;
+            }
+            if (sleep > 0 || (next -= dt) > 0)
+                continue;
+            const Mind::Act a = m.choose(c);
+            next = m.pause(c);
+            ++n[a];
+            repeats += a == last && a != Mind::Act::Rest && a != Mind::Act::Look;
+            last = a;
+            inFocus += c.user == Mind::User::Focused && a > Mind::Act::Doze;
+            if (a == Mind::Act::Game)
+                play = 70;
+            if (a == Mind::Act::Doze)
+                sleep = 60;
+        }
+        ts << k.name << ": oyun %" << qRound(100 * played / total) << ", kestirme %" << qRound(100 * dozed / total)
+           << ", art arda tekrar " << repeats << ", mesgulken hareket " << inFocus << "\n   saatte:";
+        for (const auto& [a, count] : n)
+            ts << " " << Mind::name(a) << " " << QString::number(count / 4.0, 'f', 1);
         ts << "\n";
     }
     return 0;
@@ -538,6 +603,8 @@ int main(int argc, char* argv[])
         return bedTest(args.at(i + 1));
     if (const qsizetype i = args.indexOf(QStringLiteral("--wordle-test")); i >= 0 && i + 1 < args.size())
         return wordleTest(args.at(i + 1));
+    if (const qsizetype i = args.indexOf(QStringLiteral("--mind-test")); i >= 0 && i + 1 < args.size())
+        return mindTest(args.at(i + 1));
 
     if (!WinSys::acquireSingleInstance())
         return 0; // Gardi zaten çalışıyor
@@ -593,6 +660,8 @@ int main(int argc, char* argv[])
     menu.addSeparator();
 
     QMenu* test = menu.addMenu(QStringLiteral("Test bildirimi"));
+    test->addAction(QStringLiteral("Çalışıyor (20 sn)"), &brain, &Brain::simulateWork);
+    test->addAction(QStringLiteral("Hata aldı"), &brain, [&brain] { brain.simulate(ClaudeEvent::Error); });
     test->addAction(QStringLiteral("Görev bitti"), &brain, [&brain] { brain.simulate(ClaudeEvent::Stop); });
     test->addAction(QStringLiteral("İzin istiyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Permission); });
     test->addAction(QStringLiteral("Soru soruyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Question); });

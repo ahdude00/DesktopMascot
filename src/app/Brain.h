@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ClaudeBridge.h"
+#include "Mind.h"
 #include "Play.h"
 #include "Robot.h"
 #include "Sound.h"
@@ -39,6 +40,8 @@ public:
     void play(Playground::Kind k); // menüden: futbol, çiçek, deniz
     Playground& playground() { return m_play; }
     void simulate(ClaudeEvent::Kind kind);
+    void simulateWork(); // 20 saniyelik sahte bir Claude çalışması
+    bool claudeWorking() const { return m_working; }
     void dismissAlerts();
 
 public slots:
@@ -62,6 +65,10 @@ private:
     void pauseAuto(double sec);
     void autoAct();
     void tellJoke();
+    void trackWork(const ClaudeEvent& e);
+    void updateWork(double dt);
+    void onToolFail();
+    Mind::Context context() const;
 
     void addAlert(const ClaudeEvent& e, bool allowSoft);
     void removeAlerts(const QString& sessionId, bool onlyWaiting);
@@ -79,7 +86,6 @@ private:
     void onRiding();
     void onCaught();
     void onChaseEnded(PetWindow::ChaseEnd how);
-    void boredPlay();
     void onBedPoked();
     bool grumbleInBed(); // "Uyuyor" seçiliyken yataktan kalkmak istemez
     void onUserBack();
@@ -104,15 +110,29 @@ private:
     bool m_auto = true, m_fast = false;
     bool m_sleeping = false, m_away = false, m_busy = false;
     double m_idle = 0, m_nextAuto = 10;
+    Mind m_mind;
     qint64 m_autoPauseUntil = 0, m_lastPoll = -1000, m_softUntil = 0;
 
     QList<Alert> m_alerts;
     QHash<QString, quintptr> m_sessionWindows;
+
+    // Claude'un şu an çalıştığı oturumlar
+    struct Work {
+        bool on = false;
+        qint64 last = 0;      // son olay
+        qint64 stopped = -100000;
+    };
+    QHash<QString, Work> m_work;
+    bool m_working = false;       // en az bir oturum çalışıyor
+    double m_lookUpT = 0;         // masadayken başını kaldırıp bakıyor
+    QList<qint64> m_fails;
+    qint64 m_lastFailFace = -10000000;
     int m_level = 0;
     double m_actT = 0;
     QList<qint64> m_clicks;
     bool m_edgePeek = false; // kenara yürüyor, varınca aşağı bakacak
-    qint64 m_lastAutoChase = -10000000;
+    qint64 m_inviteUntil = 0; // kovalamaca daveti geçerli: tıklarsan başlar
+    qint64 m_dozeUntil = 0;
     qint64 m_welcomeUntil = 0;   // "sen yokken…" balonu okunana kadar uyarılar kendiliğinden kapanmaz
     qint64 m_bedLingerUntil = 0; // uyandıktan sonra yatakta biraz daha gerinir
 
@@ -123,8 +143,8 @@ private:
     int m_soundDream = -1;
     double m_purr = 0;
 
-    qint64 m_lastInteract = 0;    // en son ne zaman Gardi'yle ilgilendin
-    qint64 m_playReadyAt = 0;     // iki oyun arasında biraz ara
+    qint64 m_playStarted = 0;
+    bool m_selfPlay = false;      // oyunu kendi başlattı; sen işe dönünce toplar
     Playground::Kind m_lastPlay = Playground::Kind::None, m_pendingPlay = Playground::Kind::None;
     bool m_pendingChase = false;  // oyun toplanınca imleci kovalayacak
     double m_snoreT = 3;

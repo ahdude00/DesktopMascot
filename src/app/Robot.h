@@ -90,6 +90,8 @@ public:
     int kickSide = 1;
     double shades = 0;           // 0..1: güneş gözlüğü yukarıdan iner
     double earCup = 0;           // 0..1: kolları uzayıp iki elini kulaklarına götürür (Icardi sevinci)
+    double desk = 0;             // 0..1: önünde küçük bir masa ve dizüstü bilgisayar, yazı yazar
+    double deskGaze = 0;         // 0..1: gözleri ekranda (başını kaldırınca 0)
     double hat = 0;              // 0..1: cadı şapkası (süpürgeyle uçarken) zıplayarak belirir
     RGB led{95, 243, 231};
     double ledTarget = 0;
@@ -113,6 +115,7 @@ private:
     void paintFx(QPainter& p) const;
     void paintHeld(QPainter& p, QPointF hand) const;
     void paintHat(QPainter& p) const;
+    void paintDesk(QPainter& p) const;
 
     Mood m_mood = Mood::Calm;
     FaceParams m_p, m_target;

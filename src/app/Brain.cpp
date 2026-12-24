@@ -29,6 +29,7 @@ QString kindText(ClaudeEvent::Kind k)
     case ClaudeEvent::Stop: return QStringLiteral("Claude işini bitirdi ✅");
     case ClaudeEvent::Permission: return QStringLiteral("Claude izin istiyor 🔐");
     case ClaudeEvent::Question: return QStringLiteral("Claude sana soru soruyor 💬");
+    case ClaudeEvent::Error: return QStringLiteral("Claude hata alıp durdu ⚠️");
     default: return QStringLiteral("Claude seni bekliyor ⏳");
     }
 }
@@ -38,6 +39,7 @@ RGB kindColor(ClaudeEvent::Kind k)
     switch (k) {
     case ClaudeEvent::Stop: return {63, 185, 80};
     case ClaudeEvent::Permission: return {217, 119, 87};
+    case ClaudeEvent::Error: return {235, 70, 70};
     default: return {88, 166, 255};
     }
 }
@@ -116,7 +118,8 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     connect(&m_play, &Playground::moodFor, this, [this](Mood m, double sec) { setTemp(m, sec); });
     connect(&m_play, &Playground::poked, this, &Brain::onPlayPoked);
     connect(&m_play, &Playground::finished, this, [this](Playground::Kind) {
-        m_playReadyAt = m_clock.elapsed() + (m_fast ? 10000 : 60000);
+        m_mind.played((m_clock.elapsed() - m_playStarted) / 1000.0);
+        m_selfPlay = false;
         pauseAuto(5);
         const Playground::Kind next = std::exchange(m_pendingPlay, Playground::Kind::None);
         if (std::exchange(m_pendingChase, false)) {
@@ -133,6 +136,7 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     m_bubbleTimer.setSingleShot(true);
     connect(&m_bubbleTimer, &QTimer::timeout, this, &Brain::restoreBubble);
 
+    m_mind.setSpeed(m_fast ? 10 : 1);
     m_clock.start();
     m_frame.start();
     m_timer.setTimerType(Qt::PreciseTimer);
@@ -169,6 +173,7 @@ void Brain::setAutoMode(bool on, bool persist)
 void Brain::setFastMode(bool on)
 {
     m_fast = on;
+    m_mind.setSpeed(on ? 10 : 1);
     saveSettings();
 }
 
@@ -204,7 +209,8 @@ void Brain::restoreBubble()
 
 void Brain::touched()
 {
-    m_lastInteract = m_clock.elapsed();
+    m_mind.interacted();
+    m_dozeUntil = 0;
 }
 
 void Brain::jump() { touched(); m_play.stop(); if (grumbleInBed()) return; pauseAuto(8); m_sleeping = false; m_pet->popOut(false, false); m_pet->jump(1); }
@@ -288,8 +294,10 @@ void Brain::tick()
     const qint64 now = m_clock.elapsed();
 
     if (now - m_lastPoll > 500) {
+        const double since = clampd((now - m_lastPoll) / 1000.0, 0, 2);
         m_lastPoll = now;
         m_idle = WinSys::idleSeconds();
+        m_mind.observe(m_idle, m_fast ? 15 : 60, since);
         const bool busy = WinSys::userBusy();
         if (busy != m_busy) {
             // Tam ekran uygulama ya da sunum: Gardi tamamen gizlenir.
@@ -317,7 +325,7 @@ void Brain::tick()
         if (!away)
             onUserBack();
     }
-    if (!m_sleeping && m_idle > sleepAfter && m_alerts.isEmpty() && m_pet->mode() == PetWindow::Mode::Ground) {
+    if (!m_sleeping && !m_working && m_idle > sleepAfter && m_alerts.isEmpty() && m_pet->mode() == PetWindow::Mode::Ground) {
         m_sleeping = true;
         m_pet->stopWalking();
         m_bubble->hideBubble();
@@ -347,6 +355,16 @@ void Brain::tick()
     }
 
     updateAlerts(dt);
+    updateWork(dt);
+    {
+        Mind::Context c;
+        c.user = m_mind.user();
+        c.working = m_working;
+        c.hour = QTime::currentTime().hour();
+        m_mind.tick(dt, c, m_sleeping || now < m_dozeUntil || m_pet->bedState() == PetWindow::Bed::Lying);
+    }
+    if (m_play.active() && m_selfPlay && m_mind.user() == Mind::User::Focused)
+        m_play.stop(); // işe döndün: kendi başlattığı oyunu sessizce toplar
 
     if (m_edgePeek && m_pet->isIdle()) {
         // Pencerenin kenarına vardı: aşağı bakar.
@@ -366,8 +384,8 @@ void Brain::tick()
         && now > m_autoPauseUntil) {
         m_nextAuto -= dt;
         if (m_nextAuto <= 0) {
-            m_nextAuto = rnd(5, 12);
             autoAct();
+            m_nextAuto = m_mind.pause(context());
         }
     }
 
@@ -412,80 +430,177 @@ Mood Brain::resolveMood()
     return m_base;
 }
 
+Mind::Context Brain::context() const
+{
+    Mind::Context c;
+    c.user = m_mind.user();
+    c.working = m_working;
+    c.onWindow = m_pet->onWindow();
+    c.canHop = m_pet->pickJumpTarget(false).has_value();
+    c.hour = QTime::currentTime().hour();
+    return c;
+}
+
+// Ne yapacağını Mind seçer, burada yaptırılır.
 void Brain::autoAct()
 {
-    const double r = rnd01();
-    const QTime now = QTime::currentTime();
-    const qint64 ms = m_clock.elapsed();
-    const bool neglected = ms - m_lastInteract > (m_fast ? 20000 : 150000);
-    if (neglected && !m_away && ms > m_playReadyAt && r < .45) {
+    switch (m_mind.choose(context())) {
+    case Mind::Act::Rest:
+    case Mind::Act::Count:
+        break;
+    case Mind::Act::Look:
+        if (m_working)
+            m_lookUpT = rnd(1.5, 3); // işten başını kaldırıp sana bakar
+        else
+            m_pet->glance(QPointF(rnd(-1, 1), rnd(-.6, .3)), rnd(1.5, 3));
+        break;
+    case Mind::Act::Stretch:
+        m_pet->robot().antennaKick(rnd01() < .5 ? -2.5 : 2.5);
+        m_pet->robot().squashImpulse(-2);
+        break;
+    case Mind::Act::Yawn:
+        setTemp(Mood::Sleepy, 3);
+        break;
+    case Mind::Act::Doze: {
+        const double sec = m_fast ? 8 : rnd(40, 80);
+        m_dozeUntil = m_clock.elapsed() + qint64(sec * 1000);
+        setTemp(Mood::Asleep, sec);
+        break;
+    }
+    case Mind::Act::Stroll:
+        m_pet->walkRandom();
+        break;
+    case Mind::Act::Hop:
+        if (const std::optional<QPointF> t = m_pet->pickJumpTarget(false))
+            m_pet->jumpTo(*t);
+        break;
+    case Mind::Act::Hide:
+        m_pet->hideBehind();
+        break;
+    case Mind::Act::Peek:
+        m_pet->walkToEdge();
+        m_edgePeek = true;
+        break;
+    case Mind::Act::Wave:
+        m_pet->robot().wave(1.4);
+        if (m_mind.user() == Mind::User::Free)
+            sfx(Sound::Fx::Hi);
+        break;
+    case Mind::Act::Joke:
+        tellJoke(); // kendi şakası, onunla ilgilendiğin anlamına gelmez
+        break;
+    case Mind::Act::NightHint:
+        setTemp(Mood::Sleepy, 5);
+        say(QStringLiteral("Saat %1… yatsana artık 🥱").arg(QTime::currentTime().toString(QStringLiteral("HH:mm"))), 3500);
+        break;
+    case Mind::Act::Invite:
+        // İmleci kendiliğinden kovalamaz: davet eder, tıklarsan başlar.
+        m_inviteUntil = m_clock.elapsed() + 9000;
+        setTemp(Mood::Wink, 3);
+        say(pick({QStringLiteral("Kovalamaca? Tıkla, başlayalım 😼"), QStringLiteral("Canım sıkıldı… imleci kovalayayım mı? Tıkla 👀"),
+                  QStringLiteral("Bir tur kovalamaca? Bana tıkla 😏")}),
+            6000);
+        break;
+    case Mind::Act::Game: {
         // Futbol, çiçek, deniz ya da süpürge; bir öncekinin aynısı olmasın
         QList<Playground::Kind> kinds{Playground::Kind::Football, Playground::Kind::Flowers, Playground::Kind::Beach,
                                       Playground::Kind::Broom};
         kinds.removeAll(m_lastPlay);
         if (startPlay(kinds.at(int(rnd01() * kinds.size()) % kinds.size())))
-            return;
+            m_selfPlay = true;
+        break;
     }
-    if (now.hour() < 5 && r < .3) {
-        setTemp(Mood::Sleepy, 5);
-        say(QStringLiteral("Saat %1… yatsana artık 🥱").arg(now.toString(QStringLiteral("HH:mm"))), 3500);
-        return;
-    }
-    if (r < .22) {
-        m_pet->walkRandom();
-    } else if (r < .46) {
-        // Başka bir pencerenin üstüne (ya da aşağı) zıpla
-        if (const std::optional<QPointF> t = m_pet->pickJumpTarget(false))
-            m_pet->jumpTo(*t);
-        else
-            m_pet->walkRandom();
-    } else if (r < .58) {
-        // Saklambaç: pencere üstündeyse arkasına saklan, değilse önce bir pencereye çık
-        if (m_pet->onWindow())
-            m_pet->hideBehind();
-        else if (const std::optional<QPointF> t = m_pet->pickJumpTarget(true))
-            m_pet->jumpTo(*t);
-    } else if (r < .65) {
-        if (m_pet->onWindow()) {
-            m_pet->walkToEdge();
-            m_edgePeek = true;
-        } else {
-            m_pet->jump(.8);
-        }
-    } else if (r < .71) {
-        boredPlay();
-    } else if (r < .77) {
-        m_pet->jump(.8);
-    } else if (r < .83) {
-        m_pet->robot().wave(1.4);
-        sfx(Sound::Fx::Hi);
-    } else if (r < .87) {
-        tellJoke(); // kendi şakası, onunla ilgilendiğin anlamına gelmez
-    } else if (r < .95) {
-        setTemp(Mood::Curious, 2.4);
-    } else {
-        boredPlay();
     }
 }
 
-// Canı sıkılınca arada bir imleci kovalar. İşini çok bölmesin diye otomatik kovalamaca seyrek.
-void Brain::boredPlay()
+// ---------------------------------------------------------------- Claude çalışırken
+
+// Hangi oturumda Claude'un çalıştığını olaylardan izler.
+void Brain::trackWork(const ClaudeEvent& e)
 {
     const qint64 now = m_clock.elapsed();
-    const qint64 cooldown = m_fast ? 30000 : 8 * 60000;
-    setTemp(Mood::Bored, 1.8);
-    if (now - m_lastAutoChase < cooldown || m_idle > 20) {
-        say(QStringLiteral("Sıkıldım… biraz oynayalım mı?"), 2600);
+    if (e.kind == ClaudeEvent::End) {
+        m_work.remove(e.sessionId);
         return;
     }
-    m_lastAutoChase = now;
-    say(pick({QStringLiteral("Sıkıldım… kovalamaca oynayalım mı? 😼"), QStringLiteral("O fare çok güzel duruyor… 👀"),
-              QStringLiteral("Hmm, imlecin bana göz kırptı sanki 😏")}),
-        1700);
-    pauseAuto(3);
-    QTimer::singleShot(1700, this, [this] {
-        if (m_alerts.isEmpty() && !m_sleeping && !m_busy)
-            chase();
+    Work& w = m_work[e.sessionId];
+    w.last = now;
+    switch (e.kind) {
+    case ClaudeEvent::Prompt:
+        w.on = true;
+        break;
+    case ClaudeEvent::Resume:
+    case ClaudeEvent::ToolFail:
+        // Her olay ayrı bir süreçten gelir; son aracın olayı "bitti"den sonra varabilir.
+        if (now - w.stopped > 3000)
+            w.on = true;
+        break;
+    default: // bitti, hata, izin, soru ya da bekleme
+        w.on = false;
+        w.stopped = now;
+        break;
+    }
+    m_working = m_working || w.on; // kapanmasına updateWork bakar
+}
+
+void Brain::updateWork(double dt)
+{
+    // Esc ile durdurulan oturumdan olay gelmez: uzun süre ses çıkmazsa çalışmıyor sayılır.
+    constexpr qint64 kStale = 5 * 60000;
+    const qint64 now = m_clock.elapsed();
+    m_working = false;
+    for (auto it = m_work.begin(); it != m_work.end();) {
+        if (now - it->last > kStale) {
+            it = m_work.erase(it);
+            continue;
+        }
+        m_working = m_working || it->on;
+        ++it;
+    }
+
+    // Masa, Gardi yerinde ve uyanıkken durur; kalkması gerekince hemen toplanır.
+    Robot& r = m_pet->robot();
+    const bool atDesk = m_working && m_alerts.isEmpty() && !m_sleeping && !m_play.active() && m_base != Mood::Asleep
+                     && m_pet->mode() == PetWindow::Mode::Ground && m_pet->bedState() == PetWindow::Bed::None && !m_pet->walking()
+                     && !m_pet->chasing() && !m_pet->holding() && !m_pet->puppet();
+    if (atDesk && now < m_dozeUntil) { // iş çıktı, uyanır
+        m_dozeUntil = 0;
+        m_temp.reset();
+    }
+    m_lookUpT = std::max(0.0, m_lookUpT - dt);
+    r.desk = atDesk ? std::min(1.0, r.desk + dt / .5) : std::max(0.0, r.desk - dt / .2);
+    const double gaze = atDesk && m_lookUpT <= 0 && !m_pet->petting() ? 1 : 0;
+    r.deskGaze += (gaze - r.deskGaze) * (1 - std::exp(-dt * 6));
+}
+
+// Bir araç hata verdi: olağan bir şey, bu yüzden yalnızca kırmızı bir ışık ve irkilme. Üst üste gelirse kaşını kaldırır.
+void Brain::onToolFail()
+{
+    const qint64 now = m_clock.elapsed();
+    m_fails.append(now);
+    while (!m_fails.isEmpty() && now - m_fails.first() > 60000)
+        m_fails.removeFirst();
+    if (!m_alerts.isEmpty())
+        return;
+    m_softUntil = now + 1500;
+    m_pet->robot().led = kindColor(ClaudeEvent::Error);
+    m_pet->robot().antennaKick(3);
+    if (m_fails.size() >= 3 && now - m_lastFailFace > 120000) {
+        m_lastFailFace = now;
+        m_lookUpT = 2.5;
+        setTemp(Mood::Curious, 2.5);
+    }
+}
+
+void Brain::simulateWork()
+{
+    ClaudeEvent e;
+    e.sessionId = QStringLiteral("test");
+    e.kind = ClaudeEvent::Prompt;
+    trackWork(e);
+    QTimer::singleShot(20000, this, [this, e]() mutable {
+        e.kind = ClaudeEvent::End;
+        trackWork(e);
     });
 }
 
@@ -582,7 +697,16 @@ void Brain::onRiding()
 
 void Brain::onClaudeEvent(const ClaudeEvent& e)
 {
+    trackWork(e);
     switch (e.kind) {
+    case ClaudeEvent::ToolFail:
+        removeAlerts(e.sessionId, true); // araç çalıştı, yani izin beklemesi bitti
+        onToolFail();
+        break;
+    case ClaudeEvent::End:
+        m_sessionWindows.remove(e.sessionId);
+        removeAlerts(e.sessionId, false);
+        break;
     case ClaudeEvent::Prompt: {
         // Mesajı yazdığın pencere, o oturumun terminalidir.
         const quintptr fg = WinSys::foregroundWindow();
@@ -656,6 +780,7 @@ void Brain::addAlert(const ClaudeEvent& e, bool allowSoft)
     a.hwnd = hwnd;
     m_alerts.append(a);
     m_sleeping = false;
+    m_dozeUntil = 0;
     m_temp.reset();
     sfx(e.kind == ClaudeEvent::Stop ? Sound::Fx::Done : Sound::Fx::Alert);
     if (m_level > 0)
@@ -799,6 +924,7 @@ void Brain::softNotice(ClaudeEvent::Kind kind)
     switch (kind) {
     case ClaudeEvent::Permission: say(QStringLiteral("İzin istiyor 🔐"), 2200); break;
     case ClaudeEvent::Question: say(QStringLiteral("Sana bir soru var 💬"), 2200); break;
+    case ClaudeEvent::Error: say(QStringLiteral("Claude hata aldı ⚠️"), 2200); break;
     default: say(QStringLiteral("Seni bekliyor ⏳"), 2200); break;
     }
 }
@@ -840,6 +966,18 @@ void Brain::onPoked()
         return;
     }
     const qint64 now = m_clock.elapsed();
+    if (now < m_inviteUntil) {
+        // Daveti kabul ettin. İmleç şu an tam üstünde; kaçman için biraz süre verir.
+        m_inviteUntil = 0;
+        setTemp(Mood::Laugh, 1.6);
+        say(pick({QStringLiteral("Kaç bakalım! 3… 2… 1…"), QStringLiteral("Üçe kadar sayıyorum, kaç! 🏃")}), 2400);
+        pauseAuto(6);
+        QTimer::singleShot(2600, this, [this] {
+            if (m_alerts.isEmpty() && !m_sleeping && !m_busy && !m_play.active())
+                chase();
+        });
+        return;
+    }
     while (!m_clicks.isEmpty() && now - m_clicks.first() > 2000)
         m_clicks.removeFirst();
     m_clicks.append(now);
@@ -997,6 +1135,8 @@ bool Brain::startPlay(Playground::Kind k)
     if (!m_play.start(k))
         return false;
     m_lastPlay = k;
+    m_selfPlay = false;
+    m_playStarted = m_clock.elapsed();
     m_bubble->raise();
     pauseAuto(5);
     return true;

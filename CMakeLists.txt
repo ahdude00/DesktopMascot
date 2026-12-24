@@ -26,6 +26,7 @@ add_executable(Gardi WIN32
     src/app/Sound.h src/app/Sound.cpp
     src/app/Play.h src/app/Play.cpp
     src/app/Brain.h src/app/Brain.cpp
+    src/app/Mind.h src/app/Mind.cpp
     src/app/ClaudeBridge.h src/app/ClaudeBridge.cpp
     src/app/WinSys.h src/app/WinSys.cpp
     src/app/Wordle.h src/app/Wordle.cpp

@@ -219,6 +219,11 @@ void Robot::update(double dt)
         target.blush = std::max(target.blush, .9 * pet);
         target.mouthCurve = std::max(target.mouthCurve, pet);
     }
+    if (deskGaze > .01) {
+        target.lookX += (std::sin(m_time * 1.1) * .25 - target.lookX) * deskGaze; // satır satır okur
+        target.lookY += (.85 - target.lookY) * deskGaze;
+        target.lookLock = std::max(target.lookLock, .9 * deskGaze);
+    }
     approach(m_p, target, 1 - std::exp(-dt * 9));
 
     if (!d.noBlink) {
@@ -330,12 +335,19 @@ void Robot::paint(QPainter& p, QPointF feet, double S) const
         }
     }
     const bool armsFront = earCup > .5; // eller kulaktayken kollar kafanın önünden geçer
-    if (!armsFront) {
+    const bool atDesk = desk > .5 && !armsFront; // yazarken kollar gövdenin önünde, ekranın arkasında
+    if (!armsFront && !atDesk) {
         paintArm(p, -1, aL, lenL);
         paintArm(p, 1, aR, lenR);
     }
     paintBody(p);
     p.fillPath(roundRect(-15, -92, 30, 16, 6), kJoint); // boyun
+    if (atDesk) {
+        paintArm(p, -1, aL, lenL);
+        paintArm(p, 1, aR, lenR);
+    }
+    if (desk > .01)
+        paintDesk(p);
 
     p.save();
     p.translate(0, headY);
@@ -373,6 +385,25 @@ void Robot::paint(QPainter& p, QPointF feet, double S) const
     }
     if (fx)
         paintFx(p);
+    p.restore();
+}
+
+// Ayaklarının önünde alçak bir masa; dizüstünün arkası sana, ekranı Gardi'ye dönük
+void Robot::paintDesk(QPainter& p) const
+{
+    const double k = clampd(desk, 0, 1), c1 = 1.70158, u = k - 1;
+    const double pop = 1 + (c1 + 1) * u * u * u + c1 * u * u; // easeOutBack
+    p.save();
+    p.scale(pop, pop);
+    p.setOpacity(std::min(1.0, k * 2));
+    for (int s : {-1, 1})
+        fillStroke(p, roundRect(s * 40 - 4, -14, 8, 14, 3), QColor(0x9C, 0x65, 0x3D), 2.5);
+    fillStroke(p, roundRect(-52, -20, 104, 9, 4), vgrad(-20, -11, QColor(0xD9, 0xA0, 0x6E), QColor(0xC9, 0x8B, 0x5B)), 2.8);
+    // Ekranın ışığı gövdeye vurur
+    radialGlow(p, QPointF(0, -50), 34, RGB{95, 243, 231}, .22 + .05 * std::sin(m_time * 5));
+    fillStroke(p, roundRect(-31, -51, 62, 32, 5), vgrad(-51, -19, QColor(0x6B, 0x7A, 0x8A), QColor(0x46, 0x52, 0x60)), 2.8);
+    const double on = .65 + .35 * std::sin(m_time * 2.2);
+    p.fillPath(heartPath(0, -35, 5.5), RGB{95, 243, 231}.toColor(on));
     p.restore();
 }
 
@@ -494,6 +525,12 @@ void Robot::armAngles(double& aL, double& aR) const
     const double swing = std::sin(walkPh) * 14 * walking, up = air * 38;
     aL = f.armL + up + swing;
     aR = f.armR + up - swing;
+    if (desk > 0) {
+        // Eller klavyede: kısa yazma patlamaları, aralarda düşünme
+        const double burst = std::sin(m_time * .9) + std::sin(m_time * 2.3) * .6 > -.35 ? 1 : 0;
+        aL += (-38 + std::sin(m_time * 17) * 5 * burst - aL) * desk;
+        aR += (-38 + std::sin(m_time * 14 + 1) * 5 * burst - aR) * desk;
+    }
     if (m_waveT > 0) {
         const double k = clampd(m_waveT * 4, 0, 1);
         aR += (150 + std::sin(m_time * 13) * 24 - aR) * k;

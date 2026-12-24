@@ -1,6 +1,6 @@
 // gardi-notify: Claude Code hook'larından çağrılır, olayı Gardi'ye iletir.
 //
-//   gardi-notify.exe <stop|notify|question|prompt|resume>
+//   gardi-notify.exe <stop|notify|question|prompt|resume|fail|error|end>
 //
 // Hook'un stdin'den verdiği JSON'u okur, gereken alanlarını \\.\pipe\gardi-<kullanıcı> borusuna tek satır olarak yazar.
 // Gardi çalışmıyorsa sessizce çıkar. Claude'u asla bekletmez ve hiçbir şey yazdırmaz,
