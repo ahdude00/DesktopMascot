@@ -384,6 +384,18 @@ void Festive::paintCorner(QPainter& p) const
 
 // ---------------------------------------------------------------- Noel Baba
 
+bool Festive::sleighReady(double k) const
+{
+    QImage probe(4, 4, QImage::Format_ARGB32_Premultiplied);
+    probe.setDevicePixelRatio(QGuiApplication::primaryScreen()->devicePixelRatio());
+    QPainter p(&probe);
+    p.scale(k, k);
+    bool ready = true;
+    for (const Part part : {Part::Sleigh, Part::Deer, Part::DeerLeg, Part::Present})
+        ready = sculptLater(p, part) && ready;
+    return ready;
+}
+
 void Festive::flyNow()
 {
     if (m_santa && !m_flying)
@@ -395,7 +407,10 @@ void Festive::tickSanta(double dt, bool calm)
     const double k = m_S * kFly;
     if (!m_flying) {
         m_next -= dt;
-        if (m_next > 0 || calm || m_area.isEmpty())
+        if (m_next > 15 || calm || m_area.isEmpty())
+            return;
+        // Parçalar arka planda yontulur; hepsi hazır olmadan yola çıkmaz
+        if (!sleighReady(k) || m_next > 0)
             return;
         m_flying = true;
         m_next = rnd(600, 1080);

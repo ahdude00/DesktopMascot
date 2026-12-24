@@ -45,6 +45,7 @@ private:
 
     void syncLights(const QVector<Snow::Window>& windows);
     void tickSanta(double dt, bool calm);
+    bool sleighReady(double k) const;
     void tickGift(double dt);
     void paintLights(QPainter& p, Lights& l) const;
     void paintCorner(QPainter& p) const;
