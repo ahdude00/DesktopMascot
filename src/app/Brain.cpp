@@ -1,4 +1,5 @@
 #include "Brain.h"
+#include "Character.h"
 #include "BedWindow.h"
 #include "Bubble.h"
 #include "PetWindow.h"
@@ -46,25 +47,6 @@ RGB kindColor(ClaudeEvent::Kind k)
     }
 }
 
-// Duyguya girerken çıkardığı ses
-std::optional<Sound::Fx> moodSound(Mood m)
-{
-    switch (m) {
-    case Mood::Laugh: return Sound::Fx::Laugh;
-    case Mood::Wink: return Sound::Fx::Giggle;
-    case Mood::Sad: return Sound::Fx::Cry;
-    case Mood::Surprised: return Sound::Fx::Oh;
-    case Mood::Dizzy: return Sound::Fx::Dizzy;
-    case Mood::Angry: return Sound::Fx::Grumble;
-    case Mood::Love: return Sound::Fx::Aww;
-    case Mood::Sleepy: return Sound::Fx::Yawn;
-    case Mood::Happy: return Sound::Fx::Chirp;
-    case Mood::Curious: return Sound::Fx::Hmm;
-    case Mood::Bored: return Sound::Fx::Sigh;
-    default: return std::nullopt;
-    }
-}
-
 // Konuşurken sesinin perdesi duygusuna göre
 double talkPitch(Mood m)
 {
@@ -86,15 +68,6 @@ QString pick(const QStringList& list)
     return list.at(int(rnd01() * list.size()) % list.size());
 }
 
-const QStringList kJokes = {
-    QStringLiteral("Bugün kaçıncı kahve? ☕"),
-    QStringLiteral("Ekranında bir leke var. Ah, benmişim."),
-    QStringLiteral("Mola versek mi? Ben de pilimi şarj ederim."),
-    QStringLiteral("Claude kod yazıyor, ben nöbet tutuyorum."),
-    QStringLiteral("Bip bop! Şaka şaka, Türkçe biliyorum."),
-    QStringLiteral("Ctrl+Z hayatta da olsa ne güzel olurdu."),
-};
-
 } // namespace
 
 Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
@@ -104,6 +77,8 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     m_auto = s.value(QStringLiteral("auto"), true).toBool();
     m_fast = s.value(QStringLiteral("fast"), false).toBool();
     m_base = moodFromKey(s.value(QStringLiteral("mood"), QStringLiteral("sakin")).toString()).value_or(Mood::Calm);
+
+    m_pet->robot().setCharacter(Character::byId(s.value(QStringLiteral("character")).toString()));
 
     connect(m_pet, &PetWindow::poked, this, &Brain::onPoked);
     connect(m_pet, &PetWindow::petted, this, &Brain::onPetted);
@@ -266,7 +241,7 @@ void Brain::touched()
 void Brain::tellJoke()
 {
     setTemp(Mood::Wink, 3);
-    say(pick(kJokes), 3200);
+    say(pick(m_pet->robot().character().jokes()), 3200);
     m_pet->jump(.4);
 }
 
@@ -587,17 +562,12 @@ void Brain::autoAct()
             6000);
         break;
     case Mind::Act::Game: {
-        // Futbol, çiçek, deniz ya da süpürge; bir öncekinin aynısı olmasın
-        QList<Playground::Kind> kinds{Playground::Kind::Football, Playground::Kind::Flowers, Playground::Kind::Beach,
-                                      Playground::Kind::Broom};
-        if (m_snow.on()) { // kar yağarken en çok karla oynar; şezlong ve çiçek yazı bekler
-            kinds.removeAll(Playground::Kind::Beach);
-            kinds.removeAll(Playground::Kind::Flowers);
-            for (int i = 0; i < 3; ++i)
-                kinds << Playground::Kind::Snowball << Playground::Kind::Snowman << Playground::Kind::Sled << Playground::Kind::Angel;
-        }
+        // Karakterin sevdiği oyunlardan biri; son ikisinin aynısı olmasın
+        QList<Playground::Kind> kinds = m_pet->robot().character().games(m_snow.on());
         kinds.removeAll(m_lastPlay);
         kinds.removeAll(m_playBefore);
+        if (kinds.isEmpty())
+            break;
         m_selfStart = true;
         m_selfPlay = startPlay(kinds.at(int(rnd01() * kinds.size()) % kinds.size()));
         m_selfStart = false;
@@ -742,6 +712,30 @@ void Brain::updateCoffee(double dt)
     m_sipT = std::fmod(m_sipT + dt, 9);
     const double up = m_sipT < 6 ? 0 : std::sin((m_sipT - 6) / 3 * 3.14159265); // dokuz saniyede bir yudum
     r.armAngle = 62 + 78 * up;
+}
+
+// ---------------------------------------------------------------- karakter
+
+const Character& Brain::character() const
+{
+    return m_pet->robot().character();
+}
+
+void Brain::setCharacter(const Character& c)
+{
+    if (&c == &character())
+        return;
+    m_pet->robot().setCharacter(c);
+    QSettings().setValue(QStringLiteral("character"), c.id());
+    touched();
+    if (m_pet->bedState() != PetWindow::Bed::None)
+        return; // uykusu bölünmesin, yatakta sessizce değişir
+    m_pet->robot().squashImpulse(6);
+    sfx(Sound::Fx::Pop);
+    if (m_alerts.isEmpty()) {
+        setTemp(Mood::Happy, 2.5);
+        say(c.hello(), 2600);
+    }
 }
 
 // ---------------------------------------------------------------- yılbaşı
@@ -1668,9 +1662,7 @@ void Brain::onPetted()
         return;
     }
     setTemp(Mood::Love, 3.6);
-    say(pick({QStringLiteral("Hıı, çok iyi geldi 💛"), QStringLiteral("Biraz daha sağa… evet, orası!"),
-              QStringLiteral("Mırr… pardon, robotlar mırlamaz.")}),
-        2400);
+    say(pick(m_pet->robot().character().petLines()), 2400);
     pauseAuto(6);
 }
 
@@ -1711,7 +1703,7 @@ bool Brain::sfx(Sound::Fx fx, double pitch, double gain)
     const bool important = fx == Sound::Fx::Alert || fx == Sound::Fx::Done || fx == Sound::Fx::Nag;
     if (m_away && !important)
         return false;
-    if (!Sound::play(fx, pitch, gain))
+    if (!Sound::play(fx, pitch * m_pet->robot().character().voice(fx), gain))
         return false;
     m_sfxAt = m_clock.elapsed();
     return true;
@@ -1724,7 +1716,7 @@ void Brain::sounds(Mood mood, double dt)
     if (mood != m_soundMood) {
         const bool first = m_soundMood == Mood::Count;
         m_soundMood = mood;
-        if (const std::optional<Sound::Fx> fx = moodSound(mood); fx && !first && now - m_sfxAt > 300)
+        if (const std::optional<Sound::Fx> fx = m_pet->robot().character().moodSound(mood); fx && !first && now - m_sfxAt > 300)
             sfx(*fx, rnd(.93, 1.08));
     }
     if (m_pet->holding() && now - m_sfxAt > 1700)

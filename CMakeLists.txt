@@ -19,6 +19,8 @@ add_executable(Gardi WIN32
     src/app/Util.h
     src/app/Robot.h src/app/Robot.cpp
     src/app/Moods.cpp
+    src/app/PaintKit.h
+    src/app/Character.h src/app/Character.cpp
     src/app/Sculpt.h src/app/Sculpt.cpp
     src/app/PetWindow.h src/app/PetWindow.cpp
     src/app/Bubble.h src/app/Bubble.cpp

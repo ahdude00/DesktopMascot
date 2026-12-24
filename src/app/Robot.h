@@ -10,6 +10,7 @@
 
 class QPainter;
 class QPainterPath;
+class Character;
 
 struct RGB {
     double r = 0, g = 0, b = 0;
@@ -54,11 +55,35 @@ struct MoodDef {
 const MoodDef& moodDef(Mood m);
 std::optional<Mood> moodFromKey(const QString& key);
 
-// Gardi'nin görünümü: duygu parametreleri, göz kırpma, bakış, anten yayı, ezilme-uzama ve çizim.
+struct Particle { // z, kalp ya da gözyaşı
+    Emit type;
+    double x, y, vx, vy, life, max, size;
+    int side;
+};
+
+// Karakterin bir kareyi çizerken baktığı anlık durum
+struct Look {
+    const FaceParams& f;
+    double t;       // saniye; kendi kendine salınan şeyler için
+    QPointF gaze;   // baktığı yön, -1..1
+    double blink;   // 0 açık .. 1 kapalı
+    EyeShape eyeL, eyeR;
+    double antenna; // yayın açısı, radyan; anten, kuyruk, ponpon gibi sallananlar için
+    RGB led;        // bildirim ışığı ve parlaklığı
+    double ledOn;
+    double santa, shades;
+    const std::vector<Particle>& particles;
+};
+
+// Masaüstündeki karakterin kuklası: duygu parametreleri, göz kırpma, bakış, anten yayı, ezilme-uzama ve çizim.
+// Görünümünü ve kişiliğini Character verir; duruş ve hareketler bütün karakterlerde ortaktır.
 // Koordinatlar ayak ortası (0,0) olan yerel birimlerdedir; robot yaklaşık 235 birim boyundadır.
 class Robot {
 public:
     explicit Robot(Mood mood = Mood::Calm);
+
+    void setCharacter(const Character& c); // c program boyunca yaşamalı
+    const Character& character() const { return *m_char; }
 
     void setMood(Mood mood, bool instant = false);
     Mood mood() const { return m_mood; }
@@ -71,7 +96,7 @@ public:
     void squashImpulse(double v) { m_sqV += v; }
     void antennaKick(double v) { m_antV += v; }
 
-    static QPixmap renderIcon(int size, bool santaHat = false);
+    static QPixmap renderIcon(int size, const Character& c, bool santaHat = false);
 
     // Tutan elin ucu, ayak ortasına göre ve ölçeksiz (grabSide tarafındaki el)
     QPointF handLocal() const;
@@ -99,27 +124,18 @@ public:
     double ledTarget = 0;
 
 private:
-    struct Particle {
-        Emit type;
-        double x, y, vx, vy, life, max, size;
-        int side;
-    };
-
     double blinkAmount() const;
     void armAngles(double& aL, double& aR) const;
     void spawn(Emit type);
-    void paintFeet(QPainter& p, double liftL, double liftR) const;
-    void paintArm(QPainter& p, int side, double angle, double len = 30) const;
-    void paintBody(QPainter& p) const;
-    void paintHead(QPainter& p) const;
-    void paintEye(QPainter& p, double cx, double cy, const EyeParams& e, int side, EyeShape shape) const;
-    void paintMouth(QPainter& p, double mx, double my) const;
+    Look look() const;
+    void paintFeet(QPainter& p, const Look& v, double liftL, double liftR) const;
+    void paintArm(QPainter& p, const Look& v, int side, double angle, double len) const;
     void paintFx(QPainter& p) const;
     void paintHeld(QPainter& p, QPointF hand) const;
     void paintHat(QPainter& p) const;
     void paintDesk(QPainter& p) const;
-    void paintSanta(QPainter& p) const;
 
+    const Character* m_char;
     Mood m_mood = Mood::Calm;
     FaceParams m_p, m_target;
     double m_time = 0;

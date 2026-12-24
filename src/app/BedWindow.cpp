@@ -299,6 +299,7 @@ void BedWindow::startDream()
     m_bag.pop_back();
     m_dreamT = 0;
     m_dreamOn = true;
+    m_dreamBot.setCharacter(m_robot->character());
     m_dreamBot.setMood(Dreams::mood(m_dream), true);
 }
 

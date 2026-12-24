@@ -1,5 +1,6 @@
 #include "BedWindow.h"
 #include "Brain.h"
+#include "Character.h"
 #include "Bubble.h"
 #include "ClaudeBridge.h"
 #include "Mind.h"
@@ -667,6 +668,17 @@ int main(int argc, char* argv[])
         });
     }
 
+    // Birden çok karakter olunca görünür
+    QMenu* characters = menu.addMenu(QStringLiteral("Karakter"));
+    characters->menuAction()->setVisible(Character::all().size() > 1);
+    auto* characterGroup = new QActionGroup(&menu);
+    for (const Character* c : Character::all()) {
+        QAction* a = characters->addAction(QIcon(Robot::renderIcon(32, *c)), c->name());
+        a->setCheckable(true);
+        a->setChecked(c == &brain.character());
+        characterGroup->addAction(a);
+    }
+
     QMenu* moods = menu.addMenu(QStringLiteral("Ruh hâli"));
     auto* moodGroup = new QActionGroup(&menu);
     for (int i = 0; i < int(Mood::Count); ++i) {
@@ -754,9 +766,9 @@ int main(int argc, char* argv[])
     menu.addSeparator();
     menu.addAction(QStringLiteral("Çıkış"), &app, &QCoreApplication::quit);
 
-    // Tepsi menüsü: Gardi'ye ulaşamadığında gerekenler, sonra aynı ayarlar
+    // Tepsi menüsü: ona ulaşamadığında gerekenler, sonra aynı ayarlar
     QMenu trayMenu;
-    trayMenu.addAction(QStringLiteral("Gardi'yi buraya çağır"), &pet, &PetWindow::recall);
+    trayMenu.addAction(QStringLiteral("Buraya çağır"), &pet, &PetWindow::recall);
     QAction* quietA = trayMenu.addAction(QStringLiteral("Bir saat sessiz kal"));
     quietA->setCheckable(true);
     QObject::connect(quietA, &QAction::triggered, &brain, [&brain](bool on) { brain.setQuiet(on); });
@@ -775,10 +787,18 @@ int main(int argc, char* argv[])
     QObject::connect(&menu, &QMenu::aboutToShow, &brain, refresh);
     QObject::connect(&trayMenu, &QMenu::aboutToShow, &brain, refresh);
 
-    QSystemTrayIcon tray(QIcon(Robot::renderIcon(64, brain.newYear())));
+    auto trayIcon = [&brain] { return QIcon(Robot::renderIcon(64, brain.character(), brain.newYear())); };
+    QSystemTrayIcon tray(trayIcon());
+    for (qsizetype i = 0; i < characterGroup->actions().size(); ++i) {
+        const Character* c = Character::all()[size_t(i)];
+        QObject::connect(characterGroup->actions().at(i), &QAction::triggered, &brain, [&, c] {
+            brain.setCharacter(*c);
+            tray.setIcon(trayIcon());
+        });
+    }
     QObject::connect(newYearA, &QAction::toggled, &brain, [&](bool on) {
         brain.setNewYear(on);
-        tray.setIcon(QIcon(Robot::renderIcon(64, on)));
+        tray.setIcon(trayIcon());
     });
     tray.setToolTip(QStringLiteral("Gardi"));
     tray.setContextMenu(&trayMenu);

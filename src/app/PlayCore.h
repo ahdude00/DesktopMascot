@@ -3,6 +3,7 @@
 // Play.cpp ile SnowPlay.cpp'nin ortak temeli: çizim yardımcıları, sahne penceresi ve oyunların taban sınıfı.
 
 #include "Play.h"
+#include "Character.h"
 #include "PetWindow.h"
 #include "Util.h"
 

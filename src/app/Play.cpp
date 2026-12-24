@@ -69,7 +69,7 @@ public:
         if (m_t > m_total && !m_closing) {
             m_closing = true;
             say(pick({QStringLiteral("Maç bitti! 🏁 %1 gol attım.").arg(m_goals), QStringLiteral("Yoruldum, bu kadar yeter 😅"),
-                      QStringLiteral("Düdük çaldı! Skor: Gardi %1 - 0 Kale").arg(m_goals)}),
+                      QStringLiteral("Düdük çaldı! Skor: %1 %2 - 0 Kale").arg(pet->robot().character().name()).arg(m_goals)}),
                 2600);
         }
 
@@ -168,7 +168,7 @@ private:
         sfx(Sound::Fx::Goal);
         feel(Mood::Laugh, 1.2);
         say(pick({QStringLiteral("GOOOL! ⚽"), QStringLiteral("Ve top ağlarda! 🥅"), QStringLiteral("Muhteşem bir gol! 🎉"),
-                  QStringLiteral("Gardi'den harika bir vuruş!"), QStringLiteral("Kaleci nerede? Ha, yok 😄")}),
+                  QStringLiteral("Harika bir vuruş, %1!").arg(pet->robot().character().name()), QStringLiteral("Kaleci nerede? Ha, yok 😄")}),
             1200);
     }
 
@@ -1244,7 +1244,7 @@ public:
                 m_v = QPointF(m_face * 80, -420);
                 sfx(Sound::Fx::Whee);
                 feel(Mood::Laugh, 1.2);
-                say(pick({QStringLiteral("Vıııın! 🧹"), QStringLiteral("Cadı Gardi havalanıyor! 🧙"), QStringLiteral("Uçuyorum! ✨")}),
+                say(pick({QStringLiteral("Vıııın! 🧹"), QStringLiteral("Cadı %1 havalanıyor! 🧙").arg(pet->robot().character().name()), QStringLiteral("Uçuyorum! ✨")}),
                     1800);
             }
             break;
@@ -1267,7 +1267,7 @@ public:
                 pet->place(m_p - QPointF(0, 30 * S), QPointF(-m_face * 140, -420));
                 burst(m_p + QPointF(0, -25 * S), 3);
                 sfx(Sound::Fx::Pop);
-                say(pick({QStringLiteral("Ne güzel uçuştu! ✨"), QStringLiteral("Pilot Gardi iniş yaptı 🛬"),
+                say(pick({QStringLiteral("Ne güzel uçuştu! ✨"), QStringLiteral("Pilot %1 iniş yaptı 🛬").arg(pet->robot().character().name()),
                           QStringLiteral("Başım biraz döndü ama değdi 😵‍💫")}),
                     2200);
             }
@@ -1440,7 +1440,7 @@ private:
                 }
             } else if (m_nextLine <= 0) {
                 m_nextLine = rnd(7, 12);
-                say(pick({QStringLiteral("Aşağısı ne kadar küçük! 👀"), QStringLiteral("Cadı Gardi göreve! 🧙"), QStringLiteral("Wiii! ✨"),
+                say(pick({QStringLiteral("Aşağısı ne kadar küçük! 👀"), QStringLiteral("Cadı %1 göreve! 🧙").arg(pet->robot().character().name()), QStringLiteral("Wiii! ✨"),
                           QStringLiteral("Süpürge şarjı: %100 🔋"), QStringLiteral("Pencerelerin üstünden uçuyorum!")}),
                     2000);
             }

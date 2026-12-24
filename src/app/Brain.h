@@ -51,6 +51,8 @@ public:
     bool quiet() const { return m_clock.elapsed() < m_quietUntil; }
     void setQuiet(bool on); // bir saat: ses ve balon yok, uyarı yalnızca ışıkla
     void closeRing() { m_ring.dismiss(); }
+    const Character& character() const;
+    void setCharacter(const Character& c); // hemen değişir ve hatırlanır
     bool newYear() const { return m_newYear; } // yılbaşı teması: köşede ağaç, Gardi'de şapka
     void setNewYear(bool on);
     int treeSide() const { return m_tree.side(); }

@@ -746,7 +746,7 @@ public:
                     pet->setPuppetFeet({m_x, m_area.bottom() + 1.0});
                     pet->setPuppet(false);
                     pet->place({m_x, m_area.bottom() + 1.0 - 20 * S}, {0, -330});
-                    say(pick({QStringLiteral("Süperdi! Yine isterim 🤩"), QStringLiteral("Başım döndü ama değdi 😄"), QStringLiteral("Kızak şampiyonu Gardi! 🏆")}), 2000);
+                    say(pick({QStringLiteral("Süperdi! Yine isterim 🤩"), QStringLiteral("Başım döndü ama değdi 😄"), QStringLiteral("Kızak şampiyonu %1! 🏆").arg(pet->robot().character().name())}), 2000);
                 }
                 enter(St::Fade);
             }
