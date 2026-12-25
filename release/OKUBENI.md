@@ -16,7 +16,7 @@ Dosyalar imzalı olmadığı için Windows ilk açılışta "Windows bilgisayar�
 ## Kullanım
 
 - **Açılışta** karakter yumurtasından çıkar. 15 saniye bekle ya da üç kez tıklayıp kabuğu sen kır.
-- **Tıkla:** düğmeleri açılır (Oyna, Uyu, Sessiz…). 
+- **Tıkla:** düğmeleri açılır (Oyna, Uyu, Sessiz…).
 - **Sağ tıkla:** ayarlar. **Karakter** menüsünden Gardi ya da Porsuk'u seç.
 - **Hava** kendiliğinden döner: açık, doğal kar, masalsı kar ve kısa süren tipi. Birinde kalmasını istersen
   **Yılbaşı teması > Hava** menüsünden seç.
