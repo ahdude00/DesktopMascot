@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Snow.h"
 
 #include <QDate>
 #include <QImage>
@@ -23,8 +22,14 @@ public:
     void setShown(bool on); // tam ekran uygulamada gizlenir
     void raise();
     // treeX: ağacın ortası; side: ağacın köşesi. calm: "Sessiz"ken Noel Baba geçmez
-    void tick(double dt, double S, const QRect& area, double treeX, int side, const QVector<Snow::Window>& windows, bool calm);
+    void tick(double dt, double S, const QRect& area, double treeX, int side, bool calm);
     void flyNow(); // denemek için
+    // Kurabiye evin ve tabelanın ağaca uzaklığı, birim; artı ağacın köşesinden ekranın ortasına doğru
+    void setSpots(double house, double sign);
+    double spotX(double units) const; // ekrandaki yeri; ağaç nereye giderse gitsin ekranda kalır
+    double house() const { return m_house; }
+    double sign() const { return m_sign; }
+    static constexpr double kHouse = 188, kSign = 328;
 
     std::optional<double> giftX() const; // yere inmiş, açılmayı bekleyen hediye
     QString openGift();                  // açar; içinden ne çıktığını söyler
@@ -37,18 +42,19 @@ private:
     struct Lights {
         QRect area;
         std::unique_ptr<Pane> pane;
-        QVector<QPair<double, double>> open; // pencerelerin örtmediği parçalar
         QImage still;                        // tel ve sönük ampuller
         QVector<QImage> lit;
     };
     enum class Gift { None, Falling, Landed, Opening };
 
-    void syncLights(const QVector<Snow::Window>& windows);
+    void syncLights();
     void tickSanta(double dt, bool calm);
     bool sleighReady(double k) const;
     void tickGift(double dt);
     void paintLights(QPainter& p, Lights& l) const;
-    void paintCorner(QPainter& p) const;
+    void paintHouse(QPainter& p) const;
+    void paintSign(QPainter& p) const;
+
     void paintSanta(QPainter& p) const;
     void paintGift(QPainter& p) const;
 
@@ -57,7 +63,9 @@ private:
     QRect m_area;
     int m_side = -1;
     std::vector<Lights> m_lights;
-    std::unique_ptr<Pane> m_corner;
+    std::unique_ptr<Pane> m_houseWin, m_signWin;
+    double m_house = kHouse, m_sign = kSign;
+    bool m_moved = true;
 
     std::unique_ptr<Pane> m_sky;
     bool m_flying = false;

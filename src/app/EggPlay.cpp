@@ -50,8 +50,7 @@ public:
             return false;
         m_area = pet->screenArea();
         m_G = m_area.bottom() + 1;
-        m_x = clampd(fx(), m_area.left() + 200 * S, m_area.right() - 200 * S);
-        m_dir = m_x < m_area.center().x() ? 1 : -1;
+        m_x = m_area.left() + m_area.width() / 2.0; // ekranın tam ortasına düşer
         pet->setPuppet(true);
         pet->setPuppetFeet({m_x, m_G});
         m_win = makeWindow();
@@ -112,7 +111,10 @@ public:
             if (!m_landed && m_t > .5) {
                 m_landed = true;
                 sfx(Sound::Fx::Bop, buried() ? .7 : 1.1, .7);
-                puff(8, -4, 38, 14);
+                if (buried())
+                    dirt(18, 210); // yarısına kadar gömülür
+                else
+                    puff(8, -4, 38, 14);
             }
             if (m_t > .95)
                 enter(St::Wait);
@@ -419,9 +421,9 @@ private:
         if (m_st == St::Enter && !buried()) {
             y = m_t < .5 ? -360 * (1 - m_t * m_t * 4) : m_t < .8 ? -110 * ((m_t - .5) / .3) * (1 - (m_t - .5) / .3) : 0;
             squash = m_t > .5 && m_t < .62 ? .12 * (1 - (m_t - .5) / .12) : 0;
-        } else if (buried()) { // yerden yükselir, uyandıkça biraz daha çıkar
-            const double grown = m_st == St::Enter ? smooth(m_t / .6) : 1;
-            y = 150 * (1 - grown) + (m_st <= St::Wait ? 50 - 30 * m_wake : 20 * (1 - smooth(m_t / .3)) * (m_st == St::Open ? 1 : 0));
+        } else if (buried()) { // düşüp saplanır, uyandıkça biraz daha çıkar
+            const double fall = m_st == St::Enter ? std::min(1.0, m_t * m_t * 4) : 1, grown = m_st == St::Enter ? smooth((m_t - .46) / .16) : 1;
+            y = -400 * (1 - fall) + (m_st <= St::Wait ? 50 - 30 * m_wake : 20 * (1 - smooth(m_t / .3)) * (m_st == St::Open ? 1 : 0));
             heap = m_st <= St::Wait ? grown : m_st == St::Open ? 1 - .55 * smooth(m_t / .5) : .45;
         }
         if (m_st == St::Wait) {

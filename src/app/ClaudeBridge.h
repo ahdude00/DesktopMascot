@@ -49,6 +49,8 @@ public:
     explicit ClaudeBridge(QObject* parent = nullptr);
     ~ClaudeBridge() override;
     bool listen();
+    void close();
+    static bool everUsed(); // daha önce bir olay gelmiş mi (hook'u proje ayarında olanlar için)
     static QString serverName();
     void answer(quint64 id, PermissionAsk::Decision d);
 

@@ -11,6 +11,7 @@
 #include <QCursor>
 #include <QDate>
 #include <QGuiApplication>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStringList>
 #include <QStyleHints>
@@ -139,9 +140,12 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     m_pomo.setSpeed(m_fast ? 60 : 1);
     m_greetedYear = s.value(QStringLiteral("newyear/greeted"), 0).toInt();
     m_tree.setCorner(s.value(QStringLiteral("newyear/side"), -1).toInt());
+    m_tree.setMargin(s.value(QStringLiteral("newyear/margin"), Tree::kMargin).toDouble());
+    m_festive.setSpots(s.value(QStringLiteral("newyear/house"), Festive::kHouse).toDouble(), s.value(QStringLiteral("newyear/sign"), Festive::kSign).toDouble());
     m_newYear = s.value(QStringLiteral("newyear/on"), true).toBool();
     m_snowWanted = s.value(QStringLiteral("newyear/snow"), true).toBool();
     m_play.setSnow(&m_snow);
+    loadInbox();
     m_weather = std::clamp(s.value(QStringLiteral("newyear/weather"), -1).toInt(), -1, 3);
     if (m_weather >= 0)
         m_snow.setWeather(Snow::Weather(m_weather));
@@ -179,7 +183,9 @@ void Brain::giveHint()
     if (m_busy || !m_alerts.isEmpty() || QSettings().value(QStringLiteral("hint/ring")).toBool())
         return; // bir sonraki açılışta söyler; düğmeleri kendin bulduysan hiç söylemez
     QSettings().setValue(QStringLiteral("hint/ring"), true);
-    say(QStringLiteral("Bana tıkla, düğmelerim açılsın. Çift tıklarsan Claude'a götürürüm; ekranın kenarına sürüklersen saklanırım 👀"), 9000);
+    say(m_claude ? QStringLiteral("Bana tıkla, düğmelerim açılsın. Çift tıklarsan Claude'a götürürüm; ekranın kenarına sürüklersen saklanırım 👀")
+                 : QStringLiteral("Bana tıkla, düğmelerim açılsın. Ayarlar sağ tıkta; ekranın kenarına sürüklersen saklanırım 👀"),
+        9000);
 }
 
 void Brain::hatch()
@@ -268,7 +274,10 @@ void Brain::touched()
 void Brain::tellJoke()
 {
     setTemp(Mood::Wink, 3);
-    say(pick(m_pet->robot().character().jokes()), 3200);
+    QStringList jokes = m_pet->robot().character().jokes();
+    if (!m_claude) // onu tanımayan bu şakayı anlamaz
+        jokes = jokes.filter(QRegularExpression(QStringLiteral("^(?!.*Claude)")));
+    say(pick(jokes), 3200);
     m_pet->jump(.4);
 }
 
@@ -437,6 +446,7 @@ void Brain::tick()
 
     updateBreak(real);
     updateCoffee(dt);
+    updateInbox(dt);
     updateNewYear(dt);
     if (QVector<DesktopIcons::Icon> icons; m_icons.changed(&icons)) {
         QVector<Snow::Icon> at;
@@ -875,6 +885,74 @@ void Brain::setTreeSide(int side)
     QSettings().setValue(QStringLiteral("newyear/side"), m_tree.side());
 }
 
+void Brain::arrangeDecor()
+{
+    if (!m_newYear || m_busy)
+        return;
+    m_arrange.things = [this] {
+        const double S = m_pet->scale(), t = m_tree.feetX();
+        QVector<Arrange::Thing> all{{QStringLiteral("Ağaç"), t, 92 * S, 318 * S}};
+        if (m_decor)
+            all << Arrange::Thing{QStringLiteral("Ev"), m_festive.spotX(m_festive.house()), 90 * S, 152 * S}
+                << Arrange::Thing{QStringLiteral("Tabela"), m_festive.spotX(m_festive.sign()), 66 * S, 146 * S};
+        return all;
+    };
+    m_arrange.move = [this](int which, double x) { moveDecor(which, x); };
+    m_arrange.reset = [this] {
+        m_tree.setMargin(Tree::kMargin);
+        m_tree.place(m_pet->scale());
+        m_festive.setSpots(Festive::kHouse, Festive::kSign);
+        saveDecor();
+    };
+    m_arrange.done = [this] {
+        saveDecor();
+        m_pet->moveBed(); // ağacın dibinde uyuyorsa o da gelir
+        m_tree.sparkle(2);
+    };
+    m_arrange.open(m_tree.area());
+}
+
+void Brain::moveDecor(int which, double x)
+{
+    const QRect a = m_tree.area();
+    const double S = m_pet->scale();
+    x = clampd(x, a.left() + 60 * S, a.right() - 60 * S);
+    if (which == 0) { // ekranın öbür yarısına geçince köşesi de değişir; ev ve tabela hep ortaya bakan yanındadır
+        const int side = x < a.center().x() ? -1 : 1;
+        if (side != m_tree.side())
+            m_tree.setCorner(side);
+        m_tree.setMargin((side < 0 ? x - a.left() : a.right() + 1 - x) - 125 * S);
+        m_tree.place(S);
+        return;
+    }
+    const double units = clampd((m_tree.feetX() - x) * m_tree.side() / S, -a.width() / S, a.width() / S);
+    m_festive.setSpots(which == 1 ? units : m_festive.house(), which == 2 ? units : m_festive.sign());
+}
+
+void Brain::saveDecor()
+{
+    QSettings s;
+    s.setValue(QStringLiteral("newyear/side"), m_tree.side());
+    s.setValue(QStringLiteral("newyear/margin"), m_tree.margin());
+    s.setValue(QStringLiteral("newyear/house"), m_festive.house());
+    s.setValue(QStringLiteral("newyear/sign"), m_festive.sign());
+}
+
+void Brain::setClaude(bool on)
+{
+    if (on == m_claude)
+        return;
+    m_claude = on;
+    if (on)
+        return;
+    releaseAsks({});
+    dismissAlerts();
+    m_work.clear();
+    m_working = false;
+    m_sessionWindows.clear();
+    m_shaker.finish();
+}
+
 void Brain::setSnowing(bool on)
 {
     m_snowWanted = on;
@@ -987,7 +1065,7 @@ void Brain::updateNewYear(double dt)
         return;
     }
     m_tree.tick(dt);
-    m_festive.tick(dt, m_pet->scale(), m_tree.area(), m_tree.feetX(), m_tree.side(), m_pet->windows(), quiet());
+    m_festive.tick(dt, m_pet->scale(), m_tree.area(), m_tree.feetX(), m_tree.side(), quiet());
     updateGift();
     if (m_treeVisit && m_pet->isIdle()) {
         m_treeVisit = false;
@@ -1636,6 +1714,10 @@ void Brain::onPoked()
 {
     touched();
     const int n = countClick();
+    if (m_noteOpen && m_alerts.isEmpty() && m_clock.elapsed() < m_noteOpenUntil) { // "mailin var" dedi, tıkladın
+        openNotes(*m_noteOpen);
+        return;
+    }
     if (m_play.active() && m_alerts.isEmpty()) {
         onPlayPoked();
         return;
@@ -1683,10 +1765,10 @@ void Brain::clicked(int n)
         m_pet->jump(.3);
         return;
     }
-    if (n == 2) {
+    if (n == 2 && m_claude) {
         m_ring.dismiss();
         goToTerminal();
-    } else if (n > 2) {
+    } else if (n >= 2) {
         setTemp(Mood::Laugh, 1.3);
         sfx(Sound::Fx::Giggle);
     } else if (m_ring.isOpen()) {
@@ -1706,6 +1788,10 @@ void Brain::openRing()
     m_bubbleTimer.stop();
     m_bubble->hideBubble();
     QList<Ring::Item> items;
+    if (const int count = waiting(Inbox::App::Mail))
+        items.append({QStringLiteral("📧"), QStringLiteral("%1 mail").arg(count), [this] { openNotes(Inbox::App::Mail); }});
+    if (const int count = waiting(Inbox::App::Teams))
+        items.append({QStringLiteral("💬"), QStringLiteral("%1 Teams").arg(count), [this] { openNotes(Inbox::App::Teams); }});
     if (wantsSleep()) {
         items.append({QStringLiteral("☀️"), QStringLiteral("Uyan"), [this] { wake(); }});
     } else {

@@ -47,6 +47,9 @@ add_executable(Gardi WIN32
     src/app/Pomodoro.h
     src/app/Tree.h src/app/Tree.cpp
     src/app/Snow.h src/app/Snow.cpp
+    src/app/Arrange.h src/app/Arrange.cpp
+    src/app/ClaudeSetup.h src/app/ClaudeSetup.cpp
+    src/app/BrainInbox.cpp src/app/Inbox.h src/app/Inbox.cpp src/app/InboxWin.cpp
     src/app/SnowPaint.h src/app/SnowPaint.cpp
     src/app/DesktopIcons.h src/app/DesktopIcons.cpp
     src/app/Festive.h src/app/Festive.cpp

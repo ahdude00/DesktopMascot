@@ -2,11 +2,14 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QSettings>
 
 #include <windows.h>
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <iterator>
+#include <string>
 
 namespace {
 const char* kRunKey = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -121,6 +124,45 @@ bool activateWindow(quintptr hwnd)
     if (IsIconic(h))
         ShowWindow(h, SW_RESTORE);
     return SetForegroundWindow(h) != FALSE;
+}
+
+QString programOf(quintptr hwnd)
+{
+    DWORD pid = 0;
+    GetWindowThreadProcessId(reinterpret_cast<HWND>(hwnd), &pid);
+    HANDLE p = pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr;
+    if (!p)
+        return {};
+    wchar_t path[1024];
+    DWORD n = DWORD(std::size(path));
+    const bool ok = QueryFullProcessImageNameW(p, 0, path, &n) != FALSE;
+    CloseHandle(p);
+    return ok ? QFileInfo(QDir::fromNativeSeparators(QString::fromWCharArray(path, int(n)))).fileName().toLower() : QString();
+}
+
+bool openApp(const QStringList& programs, const QString& launcher)
+{
+    struct Search {
+        const QStringList* programs;
+        HWND found = nullptr;
+    } search{&programs};
+    EnumWindows(
+        [](HWND h, LPARAM param) -> BOOL {
+            auto* s = reinterpret_cast<Search*>(param);
+            // Küçültülmüş olabilir; başlıksız yardımcı pencereler sayılmaz
+            if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER) || GetWindowTextLengthW(h) == 0 || (GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)
+                || !s->programs->contains(programOf(reinterpret_cast<quintptr>(h))))
+                return TRUE;
+            s->found = h;
+            return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&search));
+    if (search.found)
+        return activateWindow(reinterpret_cast<quintptr>(search.found));
+    if (launcher.isEmpty())
+        return false;
+    const std::wstring target = (QStringLiteral("shell:AppsFolder\\") + launcher).toStdWString();
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
 }
 
 double idleSeconds()

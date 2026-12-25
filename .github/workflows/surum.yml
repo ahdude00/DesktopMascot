@@ -170,6 +170,54 @@ jobs:
           # Zemine yakın renkli bir simge tek başına yanıltabilir: ortancaya bakılır
           if ($farklar.Count -ge 3 -and ($farklar | Sort-Object)[[int][math]::Floor($farklar.Count / 2)] -gt 2) { throw "Kar simgelerin üstüne oturmuyor" }
 
+      - name: Mail ve Teams bildirimleri
+        shell: powershell # Windows PowerShell: bildirim göstermek için
+        run: |
+          [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+          [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime] | Out-Null
+          function Goster($id, $kim, $ne) {
+            New-Item "HKCU:\Software\Classes\AppUserModelId\$id" -Force | Out-Null
+            Set-ItemProperty "HKCU:\Software\Classes\AppUserModelId\$id" DisplayName $id
+            $x = New-Object Windows.Data.Xml.Dom.XmlDocument
+            $x.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$kim</text><text>$ne</text></binding></visual></toast>")
+            [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show((New-Object Windows.UI.Notifications.ToastNotification $x))
+          }
+          function Oku {
+            $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--inbox-test', "$PWD\deneme\posta.txt" -PassThru
+            if (-not $p.WaitForExit(30000) -or $p.ExitCode) { throw "Bildirim kaydı okunamadı" }
+            Get-Content deneme\posta.txt -Encoding UTF8
+          }
+          Goster 'Microsoft.Office.OUTLOOK.EXE.15' 'Ali Veli' 'Rapor'
+          Goster 'MSTeams_deneme!MSTeams' 'Zeynep' 'selam'
+          Goster 'Baska.Uygulama' 'Kimse' 'gizli'
+          Start-Sleep 4
+          $s = @(Oku); $s | ForEach-Object { "$_" }
+          if ($s -notcontains 'mail|Ali Veli|Rapor|' -or $s -notcontains 'teams|Zeynep|selam|' -or ($s -join '') -match 'gizli') { throw "Bildirimler tutmuyor" }
+          [Windows.UI.Notifications.ToastNotificationManager]::History.Clear('Microsoft.Office.OUTLOOK.EXE.15'); Start-Sleep 3
+          $s = @(Oku); "kapatılınca: $($s -join ' / ')"
+          if ($s -match '^mail') { throw "Kapatılan bildirim listeden düşmedi" }
+
+      - name: Claude ayarına ekleme ve çıkarma
+        run: |
+          $env:CLAUDE_CONFIG_DIR = "$PWD\deneme\claude"
+          New-Item -ItemType Directory -Force $env:CLAUDE_CONFIG_DIR | Out-Null
+          $ayar = "$env:CLAUDE_CONFIG_DIR\settings.json"
+          $once = "{`r`n  `"model`": `"opus`",`r`n  `"hooks`": {`r`n    `"Stop`": [{ `"hooks`": [{ `"type`": `"command`", `"command`": `"say hi`" }] }]`r`n  }`r`n}`r`n"
+          [IO.File]::WriteAllText($ayar, $once)
+          $gardi = "$env:RUNNER_TEMP\Gardi\Gardi.exe"
+          $p = Start-Process $gardi '--claude-connect' -PassThru -Wait; if ($p.ExitCode) { throw "Eklenemedi: $($p.ExitCode)" }
+          $h = (Get-Content $ayar -Raw | ConvertFrom-Json).hooks
+          "olay: $(($h.PSObject.Properties.Name) -join ', ')"
+          $komut = $h.Notification[0].hooks[0]
+          if ($h.Stop.Count -ne 2 -or @($h.PSObject.Properties).Count -ne 9) { throw "Satırlar eksik" }
+          '{"session_id":"deneme"}' | & $komut.command @($komut.args); if ($LASTEXITCODE) { throw "Yazılan komut çalışmıyor" }
+          $p = Start-Process $gardi '--claude-disconnect' -PassThru -Wait; if ($p.ExitCode) { throw "Çıkarılamadı: $($p.ExitCode)" }
+          if ([IO.File]::ReadAllText($ayar) -cne $once) { throw "Ayar dosyası eski hâline dönmedi" }
+          if (-not (Test-Path "$ayar.gardi-yedek")) { throw "Yedek yok" }
+          [IO.File]::WriteAllText($ayar, "{ // yorum`n}")
+          $p = Start-Process $gardi '--claude-connect' -PassThru -Wait
+          if (-not $p.ExitCode -or [IO.File]::ReadAllText($ayar) -cne "{ // yorum`n}") { throw "Anlamadığı dosyaya dokundu" }
+
       - name: Karın işlemci yükü
         run: |
           $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--snow-bench', "$PWD\deneme\kar.txt" -PassThru
@@ -211,9 +259,13 @@ jobs:
           Start-Process "$yer\Gardi.exe"; Start-Sleep 4
           $p = Start-Process $kur.FullName '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
           if ($p.ExitCode) { throw "Güncelleme hata verdi: $($p.ExitCode)" }
+          $env:CLAUDE_CONFIG_DIR = "$PWD\deneme\claude2" # kaldırınca Claude ayarında satırı kalmamalı
+          $p = Start-Process "$yer\Gardi.exe" '--claude-connect' -PassThru -Wait
+          if ($p.ExitCode -or -not (Select-String -Quiet 'gardi-notify' "$env:CLAUDE_CONFIG_DIR\settings.json")) { throw "Claude ayarına eklenemedi" }
           $p = Start-Process "$yer\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
           Start-Sleep 5
           if (Test-Path "$yer\Gardi.exe") { throw "Kaldırma dosyaları bıraktı" }
+          if (Select-String -Quiet 'gardi-notify' "$env:CLAUDE_CONFIG_DIR\settings.json") { throw "Kaldırma Claude ayarında satır bıraktı" }
           if ((Get-ItemProperty $run).PSObject.Properties['Gardi']) { throw "Kaldırma başlangıç ayarını bıraktı" }
 
       - name: Özet değerleri

@@ -24,7 +24,7 @@ using Sculpt::sculptLater;
 namespace {
 
 constexpr double kLightH = 46;                    // ışık telinin penceresi, piksel
-constexpr double kCornerW = 330, kCornerH = 178;  // birim
+constexpr double kHouseW = 210, kSignW = 156, kCornerH = 186;  // birim
 constexpr double kDeerGap = 122, kFly = .92;      // geyikler arası, uçan kızağın ölçeği
 constexpr double kSkyW = 590, kSkyH = 232;
 constexpr double kGiftW = 130, kGiftH = 200;
@@ -114,7 +114,8 @@ void Festive::setOn(bool decor, bool santa)
     m_santa = santa;
     if (!decor) {
         m_lights.clear();
-        m_corner.reset();
+        m_houseWin.reset();
+        m_signWin.reset();
     }
     if (!santa) {
         m_flying = false;
@@ -129,9 +130,10 @@ void Festive::setShown(bool on)
 {
     m_shown = on;
     for (Lights& l : m_lights)
-        l.pane->setVisible(on && !l.open.isEmpty());
-    if (m_corner)
-        m_corner->setVisible(on);
+        l.pane->setVisible(on);
+    for (Pane* w : {m_houseWin.get(), m_signWin.get()})
+        if (w)
+            w->setVisible(on);
     if (m_sky)
         m_sky->setVisible(on && m_flying);
     if (m_box)
@@ -143,40 +145,46 @@ void Festive::raise()
     for (Lights& l : m_lights)
         if (l.pane->isVisible())
             l.pane->raise();
-    for (Pane* w : {m_corner.get(), m_box.get(), m_sky.get()})
+    for (Pane* w : {m_signWin.get(), m_houseWin.get(), m_box.get(), m_sky.get()})
         if (w && w->isVisible())
             w->raise();
 }
 
-void Festive::tick(double dt, double S, const QRect& area, double treeX, int side, const QVector<Snow::Window>& windows, bool calm)
+void Festive::tick(double dt, double S, const QRect& area, double treeX, int side, bool calm)
 {
     if (!m_shown || (!m_decor && !m_santa))
         return;
     m_t += dt;
     m_S = S;
     if (m_decor) {
-        const bool moved = area != m_area || side != m_side || std::abs(treeX - m_treeX) > 1;
+        const bool moved = std::exchange(m_moved, false) || area != m_area || side != m_side || std::abs(treeX - m_treeX) > .5;
         m_area = area;
         m_side = side;
         m_treeX = treeX;
-        if (!m_corner) {
-            m_corner = std::make_unique<Pane>();
-            m_corner->paintFn = [this](QPainter& p) { paintCorner(p); };
+        if (!m_houseWin) {
+            m_houseWin = std::make_unique<Pane>();
+            m_houseWin->paintFn = [this](QPainter& p) { paintHouse(p); };
+            m_signWin = std::make_unique<Pane>();
+            m_signWin->paintFn = [this](QPainter& p) { paintSign(p); };
         }
-        if (moved || !m_corner->isVisible()) {
-            const double w = kCornerW * S, x = m_side < 0 ? m_treeX + 84 * S : m_treeX - 84 * S - w;
-            m_corner->setGeometry(int(std::floor(x)), int(std::floor(m_area.bottom() + 1 - (kCornerH - 6) * S)), int(std::ceil(w)), int(std::ceil(kCornerH * S)));
-            m_corner->show();
+        if (moved || !m_houseWin->isVisible()) {
+            const auto put = [&](Pane& w, double x, double wide) {
+                w.setGeometry(int(std::floor(x - wide / 2 * S)), int(std::floor(m_area.bottom() + 1 - (kCornerH - 6) * S)), int(std::ceil(wide * S)), int(std::ceil(kCornerH * S)));
+                w.show();
+            };
+            put(*m_signWin, spotX(m_sign), kSignW);
+            put(*m_houseWin, spotX(m_house), kHouseW);
         }
         m_cornerT -= dt;
         if (m_cornerT <= 0) {
             m_cornerT = .1;
-            m_corner->update();
+            m_houseWin->update();
         }
         m_checkT -= dt;
         if (m_checkT <= 0) {
-            m_checkT = .1;
-            syncLights(windows);
+            m_checkT = 1;
+            m_signWin->update(); // kalan gün
+            syncLights();
         }
         m_lightT -= dt;
         if (m_lightT <= 0) {
@@ -198,8 +206,8 @@ void Festive::tick(double dt, double S, const QRect& area, double treeX, int sid
 
 // ---------------------------------------------------------------- ışık teli
 
-// Tel masaüstünün süsüdür: ekranın tepesine değen pencerelerin başlık çubuğunu kapatmaz.
-void Festive::syncLights(const QVector<Snow::Window>& windows)
+// Tel ekranın tepesinde, pencerelerin de önünde asılıdır; tıklamaları alttakine geçirir.
+void Festive::syncLights()
 {
     const QList<QScreen*> screens = QGuiApplication::screens();
     bool same = size_t(screens.size()) == m_lights.size();
@@ -220,32 +228,9 @@ void Festive::syncLights(const QVector<Snow::Window>& windows)
                     paintLights(p, m_lights[i]);
             };
     }
-    for (Lights& l : m_lights) {
-        QVector<QPair<double, double>> open{{double(l.area.left()), l.area.right() + 1.0}};
-        for (const Snow::Window& w : windows) {
-            if (w.rect.top() > l.area.top() + kLightH || w.rect.bottom() < l.area.top())
-                continue;
-            QVector<QPair<double, double>> next;
-            for (const auto& s : std::as_const(open)) {
-                if (w.rect.right() <= s.first || w.rect.left() >= s.second) {
-                    next.append(s);
-                    continue;
-                }
-                if (w.rect.left() > s.first)
-                    next.append({s.first, w.rect.left()});
-                if (w.rect.right() < s.second)
-                    next.append({w.rect.right(), s.second});
-            }
-            open = next;
-        }
-        if (open != l.open) {
-            l.open = open;
-            l.pane->update();
-        }
-        const bool show = m_shown && !l.open.isEmpty();
-        if (show != l.pane->isVisible())
-            l.pane->setVisible(show);
-    }
+    for (Lights& l : m_lights)
+        if (m_shown && !l.pane->isVisible())
+            l.pane->show();
 }
 
 namespace {
@@ -311,10 +296,6 @@ void Festive::paintLights(QPainter& p, Lights& l) const
             for (int k = 0; k < kPer; ++k)
                 s.drawImage(spot(i, k) + kBulbBox.topLeft(), bulbImage(kBulbs[(i * kPer + k) % 5], k, false, dpr));
     }
-    QRegion clip;
-    for (const auto& s : std::as_const(l.open))
-        clip += QRectF(s.first, l.area.top(), s.second - s.first, kLightH).toAlignedRect();
-    p.setClipRegion(clip);
     p.translate(l.area.topLeft());
     p.drawImage(QPointF(0, 0), l.still);
     for (int i = 0; i < spans; ++i)
@@ -339,15 +320,22 @@ QString Festive::countdown(const QDate& today, int hour, QString* small)
     return days <= 1 ? QStringLiteral("%1 saat").arg(24 - hour) : QStringLiteral("%1 gün").arg(days);
 }
 
-void Festive::paintCorner(QPainter& p) const
+void Festive::setSpots(double house, double sign)
 {
-    p.translate(m_corner->x() + (m_side < 0 ? 0 : m_corner->width()), m_area.bottom() + 1);
-    p.scale(m_S, m_S);
-    const double houseX = m_side < 0 ? 104 : -104, signX = m_side < 0 ? 244 : -244;
+    m_house = house;
+    m_sign = sign;
+    m_moved = true;
+}
 
-    p.save();
-    p.translate(signX, -2);
-    p.scale(1.4, 1.4);
+double Festive::spotX(double units) const
+{
+    return clampd(m_treeX - m_side * units * m_S, m_area.left() + 60 * m_S, std::max(m_area.left() + 60 * m_S, m_area.right() - 60 * m_S));
+}
+
+void Festive::paintSign(QPainter& p) const
+{
+    p.translate(spotX(m_sign), m_area.bottom() + 1 - 2 * m_S);
+    p.scale(1.4 * m_S, 1.4 * m_S);
     if (sculptLater(p, Part::Sign)) {
         QString small;
         const QString big = countdown(QDate::currentDate(), QTime::currentTime().hour(), &small);
@@ -361,11 +349,12 @@ void Festive::paintCorner(QPainter& p) const
         carve(small, QRectF(-36, -86, 78, 16), 10.5);
         carve(big, QRectF(-41, -72, 82, 26), big.size() > 6 ? 18 : 21);
     }
-    p.restore();
+}
 
-    p.save();
-    p.translate(houseX, -2);
-    p.scale(1.12, 1.12);
+void Festive::paintHouse(QPainter& p) const
+{
+    p.translate(spotX(m_house), m_area.bottom() + 1 - 2 * m_S);
+    p.scale(1.12 * m_S, 1.12 * m_S);
     if (sculptLater(p, Part::House)) {
         // Pencerelerde titreyen mum ışığı
         const double f = .75 + .15 * std::sin(m_t * 5.1) + .1 * std::sin(m_t * 13.7);
@@ -379,7 +368,6 @@ void Festive::paintCorner(QPainter& p) const
             p.drawEllipse(QPointF(28 + 9 * std::sin(u * 5 + i) + 10 * u, -118 - 34 * u), 3 + 7 * u, 3 + 6 * u);
         }
     }
-    p.restore();
 }
 
 // ---------------------------------------------------------------- Noel Baba
