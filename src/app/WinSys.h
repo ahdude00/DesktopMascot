@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QRect>
+#include <QString>
+#include <QStringList>
 #include <QVector>
 #include <optional>
 
@@ -21,6 +23,8 @@ bool acquireSingleInstance();
 quintptr foregroundWindow();          // öndeki üst düzey pencere
 bool isOwnWindow(quintptr hwnd);      // bu sürece mi ait?
 bool activateWindow(quintptr hwnd);   // pencereyi öne getirir
+QString programOf(quintptr hwnd);      // pencerenin programı, küçük harfle: "outlook.exe"
+bool openApp(const QStringList& programs, const QString& launcher); // açık penceresini öne getirir, yoksa uygulamayı başlatır
 double idleSeconds();                 // son klavye/fare girdisinden beri geçen süre
 bool userBusy();                      // tam ekran uygulama, sunum modu vb.
 bool mouseButtonDown();               // sol, sağ ya da orta tuş basılı mı?

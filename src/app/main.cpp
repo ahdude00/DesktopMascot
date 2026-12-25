@@ -3,6 +3,7 @@
 #include "Character.h"
 #include "Bubble.h"
 #include "ClaudeBridge.h"
+#include "ClaudeSetup.h"
 #include "DesktopIcons.h"
 #include "Mind.h"
 #include "PetWindow.h"
@@ -690,6 +691,24 @@ int main(int argc, char* argv[])
     if (const qsizetype i = args.indexOf(QStringLiteral("--snow-bench")); i >= 0 && i + 1 < args.size())
         return snowBench(args.at(i + 1));
 
+    //   Gardi.exe --inbox-test cikti.txt   (Outlook ve Teams bildirimlerini yazar)
+    if (const qsizetype i = args.indexOf(QStringLiteral("--inbox-test")); i >= 0 && i + 1 < args.size()) {
+        QFile f(args.at(i + 1));
+        QVector<Inbox::Note> notes;
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Text) || !Inbox::read(&notes))
+            return 1;
+        for (const Inbox::Note& n : notes)
+            f.write(QStringLiteral("%1|%2|%3|%4%5\n").arg(n.app == Inbox::App::Mail ? QStringLiteral("mail") : QStringLiteral("teams"), n.who, n.text,
+                                                         n.call ? QStringLiteral("arama") : QString(), n.meeting ? QStringLiteral("toplanti") : QString()).toUtf8());
+        return 0;
+    }
+    //   Gardi.exe --claude-connect | --claude-disconnect   (ikincisini kaldırma programı da çağırır)
+    for (const bool on : {true, false})
+        if (args.contains(on ? QStringLiteral("--claude-connect") : QStringLiteral("--claude-disconnect"))) {
+            const QString exe = QCoreApplication::applicationDirPath() + QStringLiteral("/gardi-notify.exe");
+            return int(on ? ClaudeSetup::connect(exe) : ClaudeSetup::disconnect(exe));
+        }
+
     if (!WinSys::acquireSingleInstance())
         return 0; // Gardi zaten çalışıyor
 
@@ -722,7 +741,8 @@ int main(int argc, char* argv[])
             bridge.close();
         brain.setClaude(on);
     };
-    connectClaude(QSettings().value(QStringLiteral("claude/on"), ClaudeBridge::hooked()).toBool());
+    const QString notifyExe = QCoreApplication::applicationDirPath() + QStringLiteral("/gardi-notify.exe");
+    connectClaude(QSettings().value(QStringLiteral("claude/on"), ClaudeSetup::connected() || ClaudeBridge::everUsed()).toBool());
     QObject::connect(&bridge, &ClaudeBridge::eventReceived, &brain, &Brain::onClaudeEvent);
     QObject::connect(&bridge, &ClaudeBridge::askReceived, &brain, &Brain::onAsk);
     QObject::connect(&bridge, &ClaudeBridge::askGone, &brain, &Brain::onAskGone);
@@ -785,13 +805,40 @@ int main(int argc, char* argv[])
     shakeA->setChecked(brain.shakeWindow());
     QObject::connect(shakeA, &QAction::toggled, &brain, &Brain::setShakeWindow);
     shakeA->setEnabled(brain.claude());
-    QObject::connect(claudeA, &QAction::toggled, &brain, [&, connectClaude, shakeA](bool on) {
+    // Açınca Claude Code'un ayar dosyasına kendini ekler, kapatınca çıkarır; dosyanın kalanına dokunmaz.
+    QObject::connect(claudeA, &QAction::toggled, &brain, [&, connectClaude, shakeA, notifyExe](bool on) {
+        using R = ClaudeSetup::Result;
         QSettings().setValue(QStringLiteral("claude/on"), on);
         connectClaude(on);
         shakeA->setEnabled(on);
-        if (on && !ClaudeBridge::hooked())
-            brain.tell(QStringLiteral("Hazırım! Beni Claude Code'a bağlama adımları OKUBENI dosyasında 📄"), 6000);
+        const bool can = QFile::exists(notifyExe);
+        const R r = !on ? ClaudeSetup::disconnect() : can && (!ClaudeSetup::connected() || ClaudeSetup::stale()) ? ClaudeSetup::connect(notifyExe) : R::Nothing;
+        if (r == R::Unreadable || r == R::Failed)
+            brain.tell(QStringLiteral("Claude'un ayar dosyasını değiştiremedim, hiç dokunmadım. Elle bağlama adımları OKUBENI dosyasında 📄"), 7000);
+        else if (on)
+            brain.tell(r == R::Done ? QStringLiteral("Claude Code'a bağlandım! Ayarının yedeğini aldım. Yeni açtığın oturumlarda haber veririm 🔔")
+                                    : QStringLiteral("Claude beklerken haber veririm 🔔"),
+                6000);
+        else if (r == R::Done)
+            brain.tell(QStringLiteral("Claude Code'dan ayrıldım, ayarından satırlarımı sildim 👋"), 4000);
     });
+    if (brain.claude() && QFile::exists(notifyExe) && ClaudeSetup::stale())
+        ClaudeSetup::connect(notifyExe); // Gardi'nin klasörü taşınmış
+
+    QMenu* inboxMenu = menu.addMenu(QStringLiteral("Mail ve mesajlar"));
+    const std::pair<Inbox::App, QString> inboxes[] = {{Inbox::App::Mail, QStringLiteral("Outlook maillerini hatırlat")}, {Inbox::App::Teams, QStringLiteral("Teams mesajlarını hatırlat")}};
+    for (const auto& [which, label] : inboxes) {
+        QAction* a = inboxMenu->addAction(label);
+        a->setCheckable(true);
+        a->setChecked(brain.reminders(which));
+        const Inbox::App app = which;
+        QObject::connect(a, &QAction::toggled, &brain, [&brain, app](bool on) { brain.setReminders(app, on); });
+    }
+    inboxMenu->addSeparator();
+    QAction* noteTextA = inboxMenu->addAction(QStringLiteral("Konusunu da göster"));
+    noteTextA->setCheckable(true);
+    noteTextA->setChecked(brain.noteText());
+    QObject::connect(noteTextA, &QAction::toggled, &brain, &Brain::setNoteText);
 
     QMenu* newYear = menu.addMenu(QStringLiteral("Yılbaşı teması"));
     QAction* newYearA = newYear->addAction(QStringLiteral("Açık"));
@@ -896,7 +943,7 @@ int main(int argc, char* argv[])
 
     // Durum düğmelerden de değişebilir; işaretler açılırken tazelenir
     auto refresh = [&] {
-        const bool known = brain.claude() || ClaudeBridge::installed(); // Claude Code yoksa menüde de adı geçmez
+        const bool known = brain.claude() || ClaudeSetup::installed(); // Claude Code yoksa menüde de adı geçmez
         claudeMenu->menuAction()->setVisible(known);
         for (QAction* a : claudeTries)
             a->setVisible(known);

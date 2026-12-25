@@ -41,25 +41,11 @@ void ClaudeBridge::close()
         answer(id, PermissionAsk::None); // sorular terminalde kalır
 }
 
-static QString claudeDir()
-{
-    const QString custom = qEnvironmentVariable("CLAUDE_CONFIG_DIR");
-    return custom.isEmpty() ? QDir::homePath() + QStringLiteral("/.claude") : custom;
-}
-
 static QString logPath() { return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/events.log"); }
 
-bool ClaudeBridge::installed()
+bool ClaudeBridge::everUsed()
 {
-    return QFileInfo(claudeDir()).isDir();
-}
-
-bool ClaudeBridge::hooked()
-{
-    QFile f(claudeDir() + QStringLiteral("/settings.json"));
-    if (f.size() < (1 << 22) && f.open(QIODevice::ReadOnly) && f.readAll().contains("gardi-notify"))
-        return true;
-    return QFileInfo(logPath()).size() > 0; // hook'u projenin ayarında olabilir: daha önce olay gelmiş
+    return QFileInfo(logPath()).size() > 0;
 }
 
 void ClaudeBridge::onNewConnection()

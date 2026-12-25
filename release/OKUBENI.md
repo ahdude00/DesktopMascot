@@ -24,13 +24,24 @@ Dosyalar imzalı olmadığı için Windows ilk açılışta "Windows bilgisayar�
   birini ayrı ayrı kapatabilirsin. **Süslerin yerini ayarla…** ile ağacı, evi ve tabelayı fareyle kaydırırsın.
 - **Sürükle bırak:** fırlat, pencerelerin üstüne koy ya da ekranın kenarına bırak, saklansın.
 
+## Mail ve Teams hatırlatmaları (isteğe bağlı)
+
+Sağ tık menüsünde **Mail ve mesajlar** altından Outlook'u, Teams'i ya da ikisini de aç. Bildirim gelince Gardi kimden
+geldiğini söyler; bakmazsan 5 ve 15 dakika sonra yine hatırlatır. O sırada Gardi'ye tıklarsan uygulamayı açar.
+Bildirimi kapatınca ya da uygulamayı açınca susar.
+
+Hesabına girmez. Windows'un bu bilgisayarda tuttuğu bildirimleri okur, hiçbir şey kaydetmez ve hiçbir yere göndermez.
+Outlook ve Teams'in Windows bildirimleri açık olmalı. Ekranını paylaşıyorsan **Konusunu da göster**'i kapatabilirsin.
+
 ## Claude Code'a bağlama (isteğe bağlı)
 
 Claude Code kullanmıyorsan bu bölümü atla; Gardi ondan hiç söz etmez. Kullanıyorsan sağ tık menüsünde **Claude Code >
-Claude beklerken haber ver** seçeneğini aç. Bağlayınca Gardi'ye çift tıklamak seni Claude'un penceresine götürür.
+Claude beklerken haber ver** seçeneğini aç. Gardi, Claude Code'un ayar dosyasının yedeğini alıp yalnızca kendi
+satırlarını ekler; seçeneği kapatınca ya da Gardi'yi kaldırınca onları siler. Yeni açtığın oturumlarda haber vermeye
+başlar. Bağlıyken Gardi'ye çift tıklamak seni Claude'un penceresine götürür.
 
-Claude Code'un ayar dosyasını aç: `%USERPROFILE%\.claude\settings.json`. Aşağıdaki `hooks` bölümünü ekle ve her yerde
-`KULLANICI` yerine Windows kullanıcı adını yaz. Zip kullandıysan yolu kendi klasörüne göre değiştir. Dosyada zaten bir
+Dosyanda yorum satırı ya da hata varsa Gardi ona dokunmaz. O zaman elle ekle: `%USERPROFILE%\.claude\settings.json`
+dosyasına aşağıdaki `hooks` bölümünü koy, her yerde `KULLANICI` yerine Windows kullanıcı adını yaz. Dosyada zaten bir
 `hooks` bölümü varsa silme, içine ekle.
 
 ```json

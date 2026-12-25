@@ -5,6 +5,7 @@
 #include "ClaudeBridge.h"
 #include "DesktopIcons.h"
 #include "Festive.h"
+#include "Inbox.h"
 #include "Mind.h"
 #include "Play.h"
 #include "Pomodoro.h"
@@ -63,6 +64,11 @@ public:
     void arrangeDecor(); // ağacı, evi ve tabelayı sürükleyerek yerleştirme
     bool claude() const { return m_claude; } // Claude Code bağlantısı; kapalıyken adı hiçbir yerde geçmez
     void setClaude(bool on);
+    // Outlook ve Teams hatırlatmaları (BrainInbox.cpp); ikisi de istenmedikçe kapalıdır
+    bool reminders(Inbox::App a) const { return a == Inbox::App::Mail ? m_mailOn : m_teamsOn; }
+    void setReminders(Inbox::App a, bool on);
+    bool noteText() const { return m_noteText; } // konusunu da göster
+    void setNoteText(bool on);
     void tell(const QString& text, int ms) { say(text, ms, true); } // menüden gelen bir isteğin cevabı
     bool snowing() const { return m_snowWanted; } // temanın karı
     void setSnowing(bool on);
@@ -101,6 +107,18 @@ private:
         double age = 0;     // sen bilgisayarın başındayken geçen bekleme süresi
         double shownFor = 0;
     };
+
+    struct Pending {
+        Inbox::Note note;
+        double age = 0; // sen bilgisayarın başındayken geçen süre
+        int told = 0;   // kaç kez söylendi
+    };
+    void loadInbox();
+    void updateInbox(double dt);
+    void openNotes(Inbox::App a);
+    void dropNotes(Inbox::App a);
+    int waiting(Inbox::App a) const;
+    QString noteCount() const;
 
     void tick();
     Mood resolveMood();
@@ -232,6 +250,13 @@ private:
     double m_actT = 0;
     int m_weather = -1;
     bool m_claude = false;
+    Inbox m_inbox;
+    QVector<Pending> m_notes;
+    bool m_mailOn = false, m_teamsOn = false, m_noteText = true;
+    bool m_inboxReady = false, m_inboxWarned = false, m_noteBubble = false;
+    qint64 m_lastNote = 0, m_noteGap = 0, m_noteOpenUntil = 0;
+    std::optional<Inbox::App> m_noteOpen; // az önce söylediği; tıklayınca açılır
+    double m_noteCheckT = 0;
     double m_stepX = 0, m_stepGap = 0; // karda son ayak izinin yeri
     struct Ask {
         PermissionAsk a;

@@ -50,8 +50,7 @@ public:
     ~ClaudeBridge() override;
     bool listen();
     void close();
-    static bool installed(); // bu bilgisayarda Claude Code var mı
-    static bool hooked();    // Gardi ona daha önce bağlanmış mı
+    static bool everUsed(); // daha önce bir olay gelmiş mi (hook'u proje ayarında olanlar için)
     static QString serverName();
     void answer(quint64 id, PermissionAsk::Decision d);
 

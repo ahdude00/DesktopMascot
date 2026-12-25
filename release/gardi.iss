@@ -72,7 +72,13 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Sonuc: Integer;
 begin
   if CurUninstallStep = usUninstall then
+  begin
     GardiyiKapat;
+    // Claude Code artık olmayan bir programı çağırmasın: yalnızca bu kopyanın satırları silinir
+    Exec(ExpandConstant('{app}\Gardi.exe'), '--claude-disconnect', '', SW_HIDE, ewWaitUntilTerminated, Sonuc);
+  end;
 end;

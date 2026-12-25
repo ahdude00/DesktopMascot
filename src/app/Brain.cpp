@@ -145,6 +145,7 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     m_newYear = s.value(QStringLiteral("newyear/on"), true).toBool();
     m_snowWanted = s.value(QStringLiteral("newyear/snow"), true).toBool();
     m_play.setSnow(&m_snow);
+    loadInbox();
     m_weather = std::clamp(s.value(QStringLiteral("newyear/weather"), -1).toInt(), -1, 3);
     if (m_weather >= 0)
         m_snow.setWeather(Snow::Weather(m_weather));
@@ -445,6 +446,7 @@ void Brain::tick()
 
     updateBreak(real);
     updateCoffee(dt);
+    updateInbox(dt);
     updateNewYear(dt);
     if (QVector<DesktopIcons::Icon> icons; m_icons.changed(&icons)) {
         QVector<Snow::Icon> at;
@@ -1712,6 +1714,10 @@ void Brain::onPoked()
 {
     touched();
     const int n = countClick();
+    if (m_noteOpen && m_alerts.isEmpty() && m_clock.elapsed() < m_noteOpenUntil) { // "mailin var" dedi, tıkladın
+        openNotes(*m_noteOpen);
+        return;
+    }
     if (m_play.active() && m_alerts.isEmpty()) {
         onPlayPoked();
         return;
@@ -1782,6 +1788,10 @@ void Brain::openRing()
     m_bubbleTimer.stop();
     m_bubble->hideBubble();
     QList<Ring::Item> items;
+    if (const int count = waiting(Inbox::App::Mail))
+        items.append({QStringLiteral("📧"), QStringLiteral("%1 mail").arg(count), [this] { openNotes(Inbox::App::Mail); }});
+    if (const int count = waiting(Inbox::App::Teams))
+        items.append({QStringLiteral("💬"), QStringLiteral("%1 Teams").arg(count), [this] { openNotes(Inbox::App::Teams); }});
     if (wantsSleep()) {
         items.append({QStringLiteral("☀️"), QStringLiteral("Uyan"), [this] { wake(); }});
     } else {
