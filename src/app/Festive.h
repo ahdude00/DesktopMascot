@@ -32,8 +32,12 @@ public:
     static constexpr double kHouse = 188, kSign = 328;
 
     std::optional<double> giftX() const; // yere inmiş, açılmayı bekleyen hediye
-    QString openGift();                  // açar; içinden ne çıktığını söyler
+    // Açar; içinden sıradaki PDF çıkar, yoksa küçük bir sürpriz. Karakterin söyleyeceğini döndürür. PDF tıklanmazsa on
+    // saniye sonra ağır ağır solar.
+    QString openGift();
     std::function<void(const QString&)> onOpenedByUser;
+    std::function<QString()> nextPdf;           // sıradaki dosya; boşsa PDF yok
+    std::function<void(const QString&)> onPdf;  // PDF'e tıklandı
 
     static QString countdown(const QDate& today, int hour, QString* small); // tabelanın iki satırı
 
@@ -45,7 +49,7 @@ private:
         QImage still;                        // tel ve sönük ampuller
         QVector<QImage> lit;
     };
-    enum class Gift { None, Falling, Landed, Opening };
+    enum class Gift { None, Falling, Landed, Opening, Taken };
 
     void syncLights();
     void tickSanta(double dt, bool calm);
@@ -57,6 +61,9 @@ private:
 
     void paintSanta(QPainter& p) const;
     void paintGift(QPainter& p) const;
+    void paintPdf(QPainter& p) const;
+    void clickGift();
+    bool pdfReady() const; // tıklanabilir mi
 
     bool m_decor = false, m_santa = false, m_shown = true;
     double m_S = .62, m_t = 0, m_treeX = 0, m_lightT = 0, m_cornerT = 0, m_checkT = 0;
@@ -73,7 +80,8 @@ private:
     int m_dir = 1;
 
     std::unique_ptr<Pane> m_box;
+    QString m_pdf; // hediyeden çıkan dosya
+    int m_inside = 0;
     Gift m_gift = Gift::None;
     double m_gx = 0, m_gy = 0, m_gT = 0;
-    int m_inside = 0;
 };

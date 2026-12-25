@@ -61,6 +61,9 @@ public:
     void setNewYear(bool on);
     int treeSide() const { return m_tree.side(); }
     void setTreeSide(int side);
+    // Belgeler'deki "Noel Babanın Hediyeleri" klasörü: içindeki PDF'ler hediyelerden adlarına göre sırayla çıkar
+    static QString giftFolder();
+    void openGiftFolder();
     void arrangeDecor(); // ağacı, evi ve tabelayı sürükleyerek yerleştirme
     bool claude() const { return m_claude; } // Claude Code bağlantısı; kapalıyken adı hiçbir yerde geçmez
     void setClaude(bool on);
@@ -135,6 +138,8 @@ private:
     void updateNewYear(double dt);
     void updateGift();
     void openedGift(const QString& line);
+    QString nextGiftPdf();
+    void openGiftPdf(const QString& path);
     void applyFestive();
     void moveDecor(int which, double x);
     void saveDecor();

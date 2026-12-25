@@ -22,6 +22,9 @@ Dosyalar imzalı olmadığı için Windows ilk açılışta "Windows bilgisayar�
   **Yılbaşı teması > Hava** menüsünden seç.
 - **Yılbaşı teması** (sağ tık menüsünde): kar, ağaç, ışıklar, kurabiye ev, geri sayım ve ara ara geçen Noel Baba. Her
   birini ayrı ayrı kapatabilirsin. **Süslerin yerini ayarla…** ile ağacı, evi ve tabelayı fareyle kaydırırsın.
+- **Noel Babanın Hediyeleri:** Belgeler'deki bu klasöre PDF koy. Noel Baba'nın bıraktığı her hediyeden sıradaki çıkar;
+  10 saniye içinde tıklarsan açılır, yoksa solup gider. Sıra dosya adına göredir, sonuncudan sonra başa döner. Klasör
+  boşsa küçük sürprizler çıkar.
 - **Sürükle bırak:** fırlat, pencerelerin üstüne koy ya da ekranın kenarına bırak, saklansın.
 
 ## Mail ve Teams hatırlatmaları (isteğe bağlı)

@@ -869,6 +869,7 @@ int main(int argc, char* argv[])
     santaA->setCheckable(true);
     santaA->setChecked(brain.santaFlies());
     QObject::connect(santaA, &QAction::toggled, &brain, &Brain::setSantaFlies);
+    newYear->addAction(QStringLiteral("Noel Baba'nın hediye klasörünü aç"), &brain, &Brain::openGiftFolder);
     newYear->addSeparator();
     auto* sideGroup = new QActionGroup(&menu);
     QAction* arrangeA = newYear->addAction(QStringLiteral("Süslerin yerini ayarla…"), &brain, &Brain::arrangeDecor);
