@@ -906,6 +906,8 @@ int main(int argc, char* argv[])
     QObject::connect(&pet, &PetWindow::menuRequested, &menu, [&menu](const QPoint& pos) { menu.popup(pos); });
     QObject::connect(&brain.playground(), &Playground::menuRequested, &menu, [&menu](const QPoint& pos) { menu.popup(pos); });
 
+    if (!args.contains(QStringLiteral("--hide-test")) && args.filter(QStringLiteral("-demo")).isEmpty())
+        brain.hatch(); // son kullanılan karakter yumurtasından çıkar
     pet.show();
 
     // Geliştirici aracı: verilen noktadan bırakıp birkaç saniye sonra pencerenin arkasına saklanır.

@@ -63,6 +63,7 @@ public:
     void setSnowing(bool on);
     int weather() const { return m_weather; } // -1: kendiliğinden döner, yoksa Snow::Weather
     void setWeather(int w);
+    void hatch(); // açılışta karakter yumurtasından çıkar
     void fillSnow(); // denemek için: hemen biriktirir
     void celebrate(); // yeni yıl kutlaması
     bool decor() const { return m_decor; } // ışık teli, kurabiye ev, geri sayım
@@ -153,6 +154,7 @@ private:
     void onChaseEnded(PetWindow::ChaseEnd how);
     void onBedPoked();
     void leaveTracks();
+    void giveHint(); // ilk açılışta düğmeleri anlatır
     void shakeOff(); // hayvan silkelenir, üstündeki kar uçuşur
     void onWeather(Snow::Weather w);
     bool grumbleInBed(); // "Uyuyor" seçiliyken yataktan kalkmak istemez

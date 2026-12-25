@@ -111,8 +111,9 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     });
     connect(&m_play, &Playground::moodFor, this, [this](Mood m, double sec) { setTemp(m, sec); });
     connect(&m_play, &Playground::poked, this, &Brain::onPlayPoked);
-    connect(&m_play, &Playground::finished, this, [this](Playground::Kind) {
-        m_mind.played((m_clock.elapsed() - m_playStarted) / 1000.0);
+    connect(&m_play, &Playground::finished, this, [this](Playground::Kind k) {
+        if (k != Playground::Kind::Hatch)
+            m_mind.played((m_clock.elapsed() - m_playStarted) / 1000.0);
         m_selfPlay = false;
         pauseAuto(1.5);
         const Playground::Kind next = std::exchange(m_pendingPlay, Playground::Kind::None);
@@ -165,14 +166,28 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     connect(&m_timer, &QTimer::timeout, this, &Brain::tick);
     m_timer.start(16);
 
-    if (!s.value(QStringLiteral("hint/ring"), false).toBool()) {
-        QTimer::singleShot(4000, this, [this] {
-            if (m_busy || !m_alerts.isEmpty() || QSettings().value(QStringLiteral("hint/ring")).toBool())
-                return; // bir sonraki açılışta söyler; düğmeleri kendin bulduysan hiç söylemez
-            QSettings().setValue(QStringLiteral("hint/ring"), true);
-            say(QStringLiteral("Bana tıkla, düğmelerim açılsın. Çift tıklarsan Claude'a götürürüm; ekranın kenarına sürüklersen saklanırım 👀"), 9000);
-        });
+    if (!s.value(QStringLiteral("hint/ring"), false).toBool())
+        QTimer::singleShot(4000, this, &Brain::giveHint);
+}
+
+void Brain::giveHint()
+{
+    if (m_play.kind() == Playground::Kind::Hatch) { // önce yumurtadan çıksın
+        QTimer::singleShot(4000, this, &Brain::giveHint);
+        return;
     }
+    if (m_busy || !m_alerts.isEmpty() || QSettings().value(QStringLiteral("hint/ring")).toBool())
+        return; // bir sonraki açılışta söyler; düğmeleri kendin bulduysan hiç söylemez
+    QSettings().setValue(QStringLiteral("hint/ring"), true);
+    say(QStringLiteral("Bana tıkla, düğmelerim açılsın. Çift tıklarsan Claude'a götürürüm; ekranın kenarına sürüklersen saklanırım 👀"), 9000);
+}
+
+void Brain::hatch()
+{
+    if (!m_play.start(Playground::Kind::Hatch))
+        return;
+    m_selfPlay = false;
+    m_playStarted = m_clock.elapsed();
 }
 
 void Brain::saveSettings()
@@ -391,7 +406,9 @@ void Brain::tick()
 
     // Uyurken (ya da "Uyuyor" seçiliyken) ekranın köşesindeki yatağına gider; bildirim gelince kalkar.
     if ((m_sleeping || wantsSleep() || now < m_bedLingerUntil) && settled()) {
-        if (m_play.active())
+        if (m_play.kind() == Playground::Kind::Hatch)
+            ; // önce yumurtasından çıkar
+        else if (m_play.active())
             m_play.stop(); // oyunu toplayınca yatağa gider
         else
             m_pet->goToBed();
@@ -821,6 +838,8 @@ void Brain::setCharacter(const Character& c)
         m_pet->moveBed(); // uykusu bölünmesin, kendi yatağında sessizce değişir
         return;
     }
+    if (m_play.kind() == Playground::Kind::Hatch)
+        return; // yumurtası da değişti; kendini çıkınca tanıtır
     m_pet->robot().squashImpulse(6);
     sfx(Sound::Fx::Pop);
     if (m_alerts.isEmpty()) {

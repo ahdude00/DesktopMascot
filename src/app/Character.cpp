@@ -53,6 +53,21 @@ QStringList Character::jokes() const
     };
 }
 
+bool Character::plays(Playground::Kind k) const
+{
+    using K = Playground::Kind;
+    return k != K::Burrow && k != K::Roll && k != K::Dance && k != K::Slide && k != K::BigBall; // bunlar dört ayaklılara göre
+}
+
+QStringList Character::hatchLines() const
+{
+    return {
+        QStringLiteral("Günaydın dünya! 🐣"),
+        QStringLiteral("Sistemler hazır, ben de! 👋"),
+        QStringLiteral("Ne güzel uyumuşum… Merhaba! 😊"),
+    };
+}
+
 QStringList Character::petLines() const
 {
     return {

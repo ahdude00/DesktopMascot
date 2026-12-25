@@ -2,6 +2,7 @@
 
 #include "Play.h"
 #include "Robot.h"
+#include "Sculpt.h"
 #include "Sound.h"
 
 #include <QList>
@@ -43,7 +44,10 @@ public:
     virtual double voice(Sound::Fx) const { return 1; } // sesin perde çarpanı; kalın ses için < 1
     virtual QList<Playground::Kind> games(bool snowing) const;
 
-    virtual bool plays(Playground::Kind k) const { return k != Playground::Kind::Burrow; } // bu oyuna bedeni uygun mu
+    virtual QStringList hatchLines() const; // yumurtadan çıkınca
+    virtual Sculpt::Part egg() const { return Sculpt::Part::Capsule; }
+
+    virtual bool plays(Playground::Kind k) const; // bu oyuna bedeni uygun mu
 
     // ---- beden ölçüleri, ayak ortası (0,0)
     virtual bool animal() const { return false; } // dört ayaklı: bütün bedenini paintFigure ile kendisi çizer

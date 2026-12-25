@@ -167,7 +167,7 @@ struct Animal::Pose {
 bool Animal::plays(Playground::Kind k) const
 {
     using K = Playground::Kind;
-    return k == K::Burrow || k == K::Roll || k == K::Dance || k == K::Sled || k == K::Angel || k == K::Slide || k == K::BigBall;
+    return k == K::Hatch || k == K::Burrow || k == K::Roll || k == K::Dance || k == K::Sled || k == K::Angel || k == K::Slide || k == K::BigBall;
 }
 
 QList<Playground::Kind> Animal::games(bool snowing) const

@@ -10,6 +10,8 @@ public:
     QString hello() const override;
     QStringList jokes() const override;
     QStringList petLines() const override;
+    QStringList hatchLines() const override;
+    Sculpt::Part egg() const override { return Sculpt::Part::PawEgg; }
     std::optional<Sound::Fx> moodSound(Mood m) const override;
     double voice(Sound::Fx fx) const override;
 
