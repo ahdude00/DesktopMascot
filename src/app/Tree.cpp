@@ -144,9 +144,17 @@ void Tree::setCorner(int side)
     m_area = {};
 }
 
+void Tree::setMargin(double px)
+{
+    m_margin = px;
+    m_area = {};
+}
+
 double Tree::feetX() const
 {
-    return m_side < 0 ? m_area.left() + kW / 2 * m_S : m_area.right() + 1 - kW / 2 * m_S;
+    // Çok dar bir ekranda ya da ekran değişince dışarıda kalmasın
+    const double in = kW / 2 * m_S + clampd(m_margin, -kW * .22 * m_S, std::max(0.0, m_area.width() - kW * m_S));
+    return m_side < 0 ? m_area.left() + in : m_area.right() + 1 - in;
 }
 
 void Tree::place(double S)
@@ -161,7 +169,7 @@ void Tree::place(double S)
         m_sculpted = false;
         setFixedSize(int(std::ceil(kW * S)), int(std::ceil(kH * S)));
     }
-    move(m_side < 0 ? a.left() : a.right() + 1 - width(), a.bottom() + 1 - height() + int(kFoot * S * .5));
+    move(int(std::lround(feetX() - width() / 2.0)), a.bottom() + 1 - height() + int(kFoot * S * .5));
 }
 
 void Tree::tick(double dt)

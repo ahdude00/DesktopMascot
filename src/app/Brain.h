@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AskCard.h"
+#include "Arrange.h"
 #include "ClaudeBridge.h"
 #include "DesktopIcons.h"
 #include "Festive.h"
@@ -59,6 +60,10 @@ public:
     void setNewYear(bool on);
     int treeSide() const { return m_tree.side(); }
     void setTreeSide(int side);
+    void arrangeDecor(); // ağacı, evi ve tabelayı sürükleyerek yerleştirme
+    bool claude() const { return m_claude; } // Claude Code bağlantısı; kapalıyken adı hiçbir yerde geçmez
+    void setClaude(bool on);
+    void tell(const QString& text, int ms) { say(text, ms, true); } // menüden gelen bir isteğin cevabı
     bool snowing() const { return m_snowWanted; } // temanın karı
     void setSnowing(bool on);
     int weather() const { return m_weather; } // -1: kendiliğinden döner, yoksa Snow::Weather
@@ -113,6 +118,8 @@ private:
     void updateGift();
     void openedGift(const QString& line);
     void applyFestive();
+    void moveDecor(int which, double x);
+    void saveDecor();
     void callToWindow(quintptr hwnd); // seni bekleyen pencereye tırmanıp sallar
     bool startShake(quintptr hwnd, bool hold = false);
     void updateClimb();
@@ -175,6 +182,7 @@ private:
     Ring m_ring;
     AskCard m_card;
     Tree m_tree;
+    Arrange m_arrange;
     Snow m_snow;
     DesktopIcons m_icons; // masaüstündeki simgeler; onların da üstünde kar birikir
     Festive m_festive;
@@ -223,6 +231,7 @@ private:
     qint64 m_nagUntil = 0; // seviye arttı: bu ana kadar oyuna dönmez
     double m_actT = 0;
     int m_weather = -1;
+    bool m_claude = false;
     double m_stepX = 0, m_stepGap = 0; // karda son ayak izinin yeri
     struct Ask {
         PermissionAsk a;

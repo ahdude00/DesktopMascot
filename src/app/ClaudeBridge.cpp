@@ -34,6 +34,34 @@ bool ClaudeBridge::listen()
     return m_server.listen(serverName());
 }
 
+void ClaudeBridge::close()
+{
+    m_server.close();
+    for (const quint64 id : m_asks.keys())
+        answer(id, PermissionAsk::None); // sorular terminalde kalır
+}
+
+static QString claudeDir()
+{
+    const QString custom = qEnvironmentVariable("CLAUDE_CONFIG_DIR");
+    return custom.isEmpty() ? QDir::homePath() + QStringLiteral("/.claude") : custom;
+}
+
+static QString logPath() { return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/events.log"); }
+
+bool ClaudeBridge::installed()
+{
+    return QFileInfo(claudeDir()).isDir();
+}
+
+bool ClaudeBridge::hooked()
+{
+    QFile f(claudeDir() + QStringLiteral("/settings.json"));
+    if (f.size() < (1 << 22) && f.open(QIODevice::ReadOnly) && f.readAll().contains("gardi-notify"))
+        return true;
+    return QFileInfo(logPath()).size() > 0; // hook'u projenin ayarında olabilir: daha önce olay gelmiş
+}
+
 void ClaudeBridge::onNewConnection()
 {
     while (QLocalSocket* s = m_server.nextPendingConnection()) {
@@ -81,9 +109,8 @@ void ClaudeBridge::drain(QLocalSocket* s, bool final)
 // Gelen her olayı kısa bir satır olarak %LOCALAPPDATA%\myGuard\Gardi\events.log dosyasına yazar.
 static void logEvent(const QString& ev, const QJsonObject& pl)
 {
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    QDir().mkpath(dir);
-    QFile f(dir + QStringLiteral("/events.log"));
+    QDir().mkpath(QFileInfo(logPath()).path());
+    QFile f(logPath());
     if (f.size() > 512 * 1024)
         f.remove();
     if (!f.open(QIODevice::Append | QIODevice::Text))

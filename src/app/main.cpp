@@ -21,6 +21,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
+#include <QSettings>
 #include <QSystemTrayIcon>
 #include <QTextStream>
 #include <QTimer>
@@ -713,8 +714,15 @@ int main(int argc, char* argv[])
     Brain brain(&pet, &bubble);
 
     ClaudeBridge bridge;
-    if (!bridge.listen())
-        qWarning("Claude köprüsü açılamadı: %s", qPrintable(ClaudeBridge::serverName()));
+    // Claude Code kullanmayan biri bu özelliği hiç görmez. Önceden bağlamış olanda açık başlar; seçim yapılınca o geçerlidir.
+    const auto connectClaude = [&](bool on) {
+        if (on && !bridge.listen())
+            qWarning("Claude köprüsü açılamadı: %s", qPrintable(ClaudeBridge::serverName()));
+        if (!on)
+            bridge.close();
+        brain.setClaude(on);
+    };
+    connectClaude(QSettings().value(QStringLiteral("claude/on"), ClaudeBridge::hooked()).toBool());
     QObject::connect(&bridge, &ClaudeBridge::eventReceived, &brain, &Brain::onClaudeEvent);
     QObject::connect(&bridge, &ClaudeBridge::askReceived, &brain, &Brain::onAsk);
     QObject::connect(&bridge, &ClaudeBridge::askGone, &brain, &Brain::onAskGone);
@@ -768,10 +776,22 @@ int main(int argc, char* argv[])
     breakA->setChecked(brain.pomodoro());
     QObject::connect(breakA, &QAction::toggled, &brain, &Brain::setPomodoro);
 
-    QAction* shakeA = menu.addAction(QStringLiteral("Claude beklerken penceresini salla"));
+    QMenu* claudeMenu = menu.addMenu(QStringLiteral("Claude Code"));
+    QAction* claudeA = claudeMenu->addAction(QStringLiteral("Claude beklerken haber ver"));
+    claudeA->setCheckable(true);
+    claudeA->setChecked(brain.claude());
+    QAction* shakeA = claudeMenu->addAction(QStringLiteral("Claude beklerken penceresini salla"));
     shakeA->setCheckable(true);
     shakeA->setChecked(brain.shakeWindow());
     QObject::connect(shakeA, &QAction::toggled, &brain, &Brain::setShakeWindow);
+    shakeA->setEnabled(brain.claude());
+    QObject::connect(claudeA, &QAction::toggled, &brain, [&, connectClaude, shakeA](bool on) {
+        QSettings().setValue(QStringLiteral("claude/on"), on);
+        connectClaude(on);
+        shakeA->setEnabled(on);
+        if (on && !ClaudeBridge::hooked())
+            brain.tell(QStringLiteral("Hazırım! Beni Claude Code'a bağlama adımları OKUBENI dosyasında 📄"), 6000);
+    });
 
     QMenu* newYear = menu.addMenu(QStringLiteral("Yılbaşı teması"));
     QAction* newYearA = newYear->addAction(QStringLiteral("Açık"));
@@ -804,10 +824,12 @@ int main(int argc, char* argv[])
     QObject::connect(santaA, &QAction::toggled, &brain, &Brain::setSantaFlies);
     newYear->addSeparator();
     auto* sideGroup = new QActionGroup(&menu);
+    QAction* arrangeA = newYear->addAction(QStringLiteral("Süslerin yerini ayarla…"), &brain, &Brain::arrangeDecor);
     for (int side : {-1, 1}) {
         QAction* a = newYear->addAction(side < 0 ? QStringLiteral("Ağaç solda") : QStringLiteral("Ağaç sağda"));
         a->setCheckable(true);
         a->setChecked(brain.treeSide() == side);
+        a->setData(side);
         sideGroup->addAction(a);
         QObject::connect(a, &QAction::triggered, &brain, [&brain, side] { brain.setTreeSide(side); });
     }
@@ -823,12 +845,13 @@ int main(int argc, char* argv[])
     QObject::connect(startA, &QAction::toggled, [](bool on) { WinSys::setStartupEnabled(on); });
 
     QMenu* dev = menu.addMenu(QStringLiteral("Deneme"));
-    dev->addAction(QStringLiteral("Claude çalışıyor (20 sn)"), &brain, &Brain::simulateWork);
-    dev->addAction(QStringLiteral("Claude hata aldı"), &brain, [&brain] { brain.simulate(ClaudeEvent::Error); });
-    dev->addAction(QStringLiteral("Claude işini bitirdi"), &brain, [&brain] { brain.simulate(ClaudeEvent::Stop); });
-    dev->addAction(QStringLiteral("Claude izin istiyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Permission); });
-    dev->addAction(QStringLiteral("İzin kartı"), &brain, &Brain::simulateAsk);
-    dev->addAction(QStringLiteral("Claude soru soruyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Question); });
+    const QList<QAction*> claudeTries{
+        dev->addAction(QStringLiteral("Claude çalışıyor (20 sn)"), &brain, &Brain::simulateWork),
+        dev->addAction(QStringLiteral("Claude hata aldı"), &brain, [&brain] { brain.simulate(ClaudeEvent::Error); }),
+        dev->addAction(QStringLiteral("Claude işini bitirdi"), &brain, [&brain] { brain.simulate(ClaudeEvent::Stop); }),
+        dev->addAction(QStringLiteral("Claude izin istiyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Permission); }),
+        dev->addAction(QStringLiteral("İzin kartı"), &brain, &Brain::simulateAsk),
+        dev->addAction(QStringLiteral("Claude soru soruyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Question); })};
     // Menü kapanıp önceki pencere öne dönsün diye kısa bir gecikmeyle
     dev->addAction(QStringLiteral("Pencereyi salla"), &brain, [&brain] { QTimer::singleShot(600, &brain, &Brain::tryShake); });
     dev->addAction(QStringLiteral("Mola başlat"), &brain, &Brain::takeBreak);
@@ -873,6 +896,13 @@ int main(int argc, char* argv[])
 
     // Durum düğmelerden de değişebilir; işaretler açılırken tazelenir
     auto refresh = [&] {
+        const bool known = brain.claude() || ClaudeBridge::installed(); // Claude Code yoksa menüde de adı geçmez
+        claudeMenu->menuAction()->setVisible(known);
+        for (QAction* a : claudeTries)
+            a->setVisible(known);
+        arrangeA->setEnabled(brain.newYear());
+        for (QAction* a : sideGroup->actions())
+            a->setChecked(a->data().toInt() == brain.treeSide()); // sürükleyince köşe değişmiş olabilir
         brain.closeRing();
         dismissA->setVisible(brain.hasAlerts());
         soundOn->setChecked(Sound::enabled());

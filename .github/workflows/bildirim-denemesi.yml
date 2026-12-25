@@ -1,0 +1,60 @@
+name: Bildirim denemesi (geçici)
+on:
+  push:
+    branches: [claude/gallant-ritchie-alnm61]
+    paths: [.github/workflows/bildirim-denemesi.yml]
+permissions:
+  contents: read
+jobs:
+  dene:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          "SURUM $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').ProductName) $([Environment]::OSVersion.Version)"
+          Add-Type -AssemblyName System.Runtime.WindowsRuntime
+          $as = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+          function Bekle($op, $t) { $k = $as.MakeGenericMethod($t).Invoke($null, @($op)); if (-not $k.Wait(15000)) { throw 'zaman asimi' }; $k.Result }
+          [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+          [Windows.UI.Notifications.Management.UserNotificationListener, Windows.UI.Notifications.Management, ContentType = WindowsRuntime] | Out-Null
+          [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime] | Out-Null
+          Get-Service WpnService, WpnUserService* | ForEach-Object { "HIZMET $($_.Name) $($_.Status)" }
+          foreach ($id in 'Deneme.Outlook', 'Deneme.Teams') {
+            New-Item "HKCU:\Software\Classes\AppUserModelId\$id" -Force | Out-Null
+            Set-ItemProperty "HKCU:\Software\Classes\AppUserModelId\$id" DisplayName ($id -replace 'Deneme\.')
+            $x = New-Object Windows.Data.Xml.Dom.XmlDocument
+            $x.LoadXml("<toast><visual><binding template='ToastGeneric'><text>Ayse Yilmaz</text><text>Toplanti notlari ($id)</text></binding></visual></toast>")
+            try { [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show((New-Object Windows.UI.Notifications.ToastNotification $x)); "GOSTERILDI $id" } catch { "GOSTERILEMEDI $id $($_.Exception.Message)" }
+          }
+          Start-Sleep 4
+          try {
+            $l = [Windows.UI.Notifications.Management.UserNotificationListener]::Current
+            "IZIN once: $($l.GetAccessStatus())"
+            "IZIN istek: $(Bekle ($l.RequestAccessAsync()) ([Windows.UI.Notifications.Management.UserNotificationListenerAccessStatus]))"
+            $n = Bekle ($l.GetNotificationsAsync([Windows.UI.Notifications.NotificationKinds]::Toast)) ([System.Collections.Generic.IReadOnlyList[Windows.UI.Notifications.UserNotification]])
+            "DINLEYICI sayi: $($n.Count)"
+            foreach ($u in $n) { $b = $u.Notification.Visual.GetBinding('ToastGeneric'); "DINLEYICI $($u.AppInfo.DisplayInfo.DisplayName): $(($b.GetTextElements() | ForEach-Object { $_.Text }) -join ' | ')" }
+          } catch { "DINLEYICI HATA: $($_.Exception.Message) / $($_.Exception.InnerException.Message)" }
+          $d = "$env:LOCALAPPDATA\Microsoft\Windows\Notifications"
+          Get-ChildItem $d -ErrorAction Ignore | ForEach-Object { "DOSYA $($_.Name) $($_.Length)" }
+          $py = @'
+          import sqlite3, os, sys
+          p = os.path.join(os.environ['LOCALAPPDATA'], 'Microsoft', 'Windows', 'Notifications', 'wpndatabase.db')
+          try:
+              c = sqlite3.connect('file:' + p.replace('\\', '/') + '?mode=ro', uri=True)
+              for r in c.execute("select h.PrimaryId, n.Type, n.ArrivalTime, n.Payload from Notification n join NotificationHandler h on h.RecordId = n.HandlerId order by n.Id desc limit 8"):
+                  print('VERITABANI', r[0], r[1], r[2], (r[3] if isinstance(r[3], str) else (r[3] or b'').decode('utf8', 'replace'))[:200])
+              print('VERITABANI tamam')
+          except Exception as e:
+              print('VERITABANI HATA', e)
+          '@
+          $py -replace '(?m)^          ', '' | Set-Content db.py -Encoding utf8
+          python db.py
+          "WINSQLITE $(Test-Path $env:SystemRoot\System32\winsqlite3.dll)"
+          exit 0

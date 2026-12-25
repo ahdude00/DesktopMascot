@@ -49,6 +49,9 @@ public:
     explicit ClaudeBridge(QObject* parent = nullptr);
     ~ClaudeBridge() override;
     bool listen();
+    void close();
+    static bool installed(); // bu bilgisayarda Claude Code var mı
+    static bool hooked();    // Gardi ona daha önce bağlanmış mı
     static QString serverName();
     void answer(quint64 id, PermissionAsk::Decision d);
 
