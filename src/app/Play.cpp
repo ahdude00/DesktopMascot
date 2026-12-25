@@ -1614,6 +1614,7 @@ bool Playground::start(Kind k)
     case Kind::Dance:
     case Kind::Slide:
     case Kind::BigBall: m_act = makeRomp(this, k); break;
+    case Kind::Hatch: m_act = makeHatch(this); break;
     default: m_act = makeSnowActivity(this, k); break;
     }
     if (!m_act || !m_act->begin()) {
@@ -1669,6 +1670,7 @@ QString Playground::label(Kind k)
     case Kind::Burrow: return QStringLiteral("Tünel kaz 🕳️");
     case Kind::Roll: return QStringLiteral("Top olup yuvarlan 🌀");
     case Kind::Dance: return QStringLiteral("Dans et 💃");
+    case Kind::Hatch: return QStringLiteral("Yumurtadan çık 🐣");
     case Kind::Slide: return QStringLiteral("Karnının üstünde kay ⛸️");
     case Kind::BigBall: return QStringLiteral("Kartopu yuvarla ⚪");
     case Kind::Sweep: return QStringLiteral("Kar süpür 🧹");

@@ -314,6 +314,15 @@ QStringList Badger::jokes() const
     };
 }
 
+QStringList Badger::hatchLines() const
+{
+    return {
+        QStringLiteral("Kaza kaza çıktım! 🐾"),
+        QStringLiteral("Hiçbir kabuk beni tutamaz 😤"),
+        QStringLiteral("Uyandım. Bal nerede? 🍯"),
+    };
+}
+
 QStringList Badger::petLines() const
 {
     return {

@@ -98,7 +98,7 @@ inline float smax(float a, float b, float k) { return -smin(-a, -b, k); }
 // ---------------------------------------------------------------- malzemeler
 
 enum Mat { Shell, Orange, Joint, Screen, Red, Fur, White, Wood, Steel, MugRed, Coffee, SnowM, Leaf, Gold, Trunk, GiftR, GiftB, GiftY, RibbonY,
-           RibbonW, RibbonR, BallR, BallB, BallY, BallP, Ginger, Choco, Icing, CandyG, Skin, Hide, Antler, Sack, GlowY, Mane, Nose, Eye, Belt, Moss, MatCount };
+           RibbonW, RibbonR, BallR, BallB, BallY, BallP, Ginger, Choco, Icing, CandyG, Skin, Hide, Antler, Sack, GlowY, Mane, Nose, Eye, Belt, Moss, Navy, MatCount };
 struct Material {
     V3 col;
     float rough, spec, metal, sheen, soft; // soft: ışığın yüzeyin içine yayılması (kar, tüy, plastik)
@@ -145,6 +145,7 @@ const Material& material(int m)
         {rgb(0x140D0A), .08f, 1.0f, 0, 0, 0},      // Eye
         {rgb(0x1C1D24), .38f, .8f, 0, 0, 0},       // Belt
         {rgb(0x5C7A3A), .95f, .1f, 0, .5f, .25f},  // Moss
+        {rgb(0x1B2750), .30f, 1.0f, 0, .1f, .12f}, // Navy
     };
     return t[m];
 }
@@ -677,6 +678,44 @@ Hit present(V3 p, bool) // tabanın ortası (0,0)
     return h;
 }
 
+// Açılıştaki yumurtalar; dibi (0,0)
+float eggShape(V3 p)
+{
+    const V3 q = p - V3{0, -66, 0};
+    return ellipsoid(q, {57, q.y < 0 ? 86.f : 66.f, 57});
+}
+Hit capsuleEgg(V3 p, bool) // Gardi'ninki: panelli kabuk, ortasında ışık halkası, önünde lamba
+{
+    const float egg = eggShape(p), lamp = len2(p.x, p.y + 56);
+    float d = egg;
+    for (float seam : {-128.f, -22.f})
+        d += 1.1f * (1 - sstep(0, 1.1f, std::abs(p.y - seam)));
+    if (p.y > -90 && p.y < -22) // dikey ek yerleri
+        d += 1 - sstep(0, 1.1f, std::abs(std::fmod(std::atan2(p.x, p.z) + 7.33f, 1.047f) - .5235f) * 50);
+    Hit h{d, p.y < -128 || p.y > -22 ? int(Orange) : int(Shell)};
+    add(h, smax(std::abs(p.y + 96) - 5.5f, egg - 1.6f, 1), Joint);
+    add(h, smax(std::abs(p.y + 96) - 2.1f, egg - 2.4f, .5f), Screen);
+    if (p.z > 0) {
+        add(h, len2(std::abs(lamp - 13), egg) - 2, Steel);
+        add(h, std::max(lamp - 12, egg - .6f), Joint);
+    }
+    return h;
+}
+Hit pawEgg(V3 p, bool fine) // porsuğunki: tepesinde beyaz örtü, önünde pati izi
+{
+    const float d = eggShape(p) + (fine ? noise(p * .5f) * .10f : 0);
+    Hit h{d, p.y < -92 + 7 * std::sin(p.x * .075f + .6f) + p.x * .10f ? int(White) : int(Navy)};
+    if (p.z <= 0)
+        return h;
+    float paw = ellipsoid({p.x, p.y + 48, 0}, {12.5f, 10, 10});
+    for (int i = 0; i < 4; ++i) {
+        const float a = -.75f + float(i) * .5f;
+        paw = std::min(paw, ellipsoid({p.x - 21 * std::sin(a), p.y + 48 + 19 * std::cos(a), 0}, {4.6f, 6.2f, 5}));
+    }
+    add(h, smax(d - 1, paw, 1), White);
+    return h;
+}
+
 struct Def {
     Map map;
     QRectF bounds;
@@ -710,6 +749,8 @@ const Def& def(Part p)
         {deerHind, {-14, -14, 30, 46}, 30, 0},
         {deerShin, {-5, -5, 14, 35}, 30, 0},
         {present, {-26, -52, 52, 56}, 50, 1.4f},
+        {capsuleEgg, {-62, -156, 124, 160}, 80, 1.4f},
+        {pawEgg, {-62, -156, 124, 160}, 80, 1.4f},
     };
     return d[int(p)];
 }

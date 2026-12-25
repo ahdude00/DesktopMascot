@@ -12,7 +12,7 @@ class QPainter;
 namespace Sculpt {
 
 enum class Part { Head, Glass, Body, Boot, Arm, Mitt, Ball, Santa, Pompom, Desk, Laptop, Mug, Snowball, Tree, Pine,
-                  House, Sign, Sleigh, SantaArm, Deer, DeerFore, DeerHind, DeerShin, Present };
+                  House, Sign, Sleigh, SantaArm, Deer, DeerFore, DeerHind, DeerShin, Present, Capsule, PawEgg };
 
 // Yılbaşı şapkasının ponponunun yeri; şapkanın tabanı (0,0)
 inline constexpr double kHatTip[2] = {53, -12};

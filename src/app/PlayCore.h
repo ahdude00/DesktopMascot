@@ -210,6 +210,9 @@ private:
     std::vector<std::unique_ptr<PlayKit::PropWindow>> m_owned;
 };
 
+// EggPlay.cpp: açılışta yumurtadan çıkma
+std::unique_ptr<Playground::Activity> makeHatch(Playground* pg);
+
 // AnimalPlay.cpp. Tünel:
 std::unique_ptr<Playground::Activity> makeBurrow(Playground* pg);
 // Yuvarlanma, dans, karnının üstünde kayma, kartopu yuvarlama

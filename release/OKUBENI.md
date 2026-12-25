@@ -15,6 +15,7 @@ Dosyalar imzalı olmadığı için Windows ilk açılışta "Windows bilgisayar�
 
 ## Kullanım
 
+- **Açılışta** karakter yumurtasından çıkar. 15 saniye bekle ya da üç kez tıklayıp kabuğu sen kır.
 - **Tıkla:** düğmeleri açılır (Oyna, Uyu, Sessiz…). **Çift tıkla:** Claude'un penceresine götürür.
 - **Sağ tıkla:** ayarlar. **Karakter** menüsünden Gardi ya da Porsuk'u seç.
 - **Hava** kendiliğinden döner: açık, doğal kar, masalsı kar ve kısa süren tipi. Birinde kalmasını istersen

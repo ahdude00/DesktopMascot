@@ -21,7 +21,7 @@ class QWidget;
 class Playground : public QObject {
     Q_OBJECT
 public:
-    enum class Kind { None, Football, Flowers, Beach, Broom, Burrow, Roll, Dance, // sonrakiler karda
+    enum class Kind { None, Football, Flowers, Beach, Broom, Burrow, Roll, Dance, Hatch, // sonrakiler karda
                       Sweep, Snowball, Snowman, Sled, Angel, Slide, BigBall };
     class Activity;
 
