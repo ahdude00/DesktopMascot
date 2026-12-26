@@ -44,6 +44,7 @@ add_executable(Gardi WIN32
     src/app/Play.h src/app/PlayCore.h src/app/Play.cpp src/app/SnowPlay.cpp src/app/AnimalPlay.cpp src/app/EggPlay.cpp
     src/app/Brain.h src/app/Brain.cpp
     src/app/Mind.h src/app/Mind.cpp
+    src/app/Reflex.h src/app/Reflexes.h src/app/Reflexes.cpp src/app/ReflexList.cpp src/app/Job.h
     src/app/Pomodoro.h
     src/app/Tree.h src/app/Tree.cpp
     src/app/Snow.h src/app/Snow.cpp

@@ -55,6 +55,19 @@ struct MoodDef {
 const MoodDef& moodDef(Mood m);
 std::optional<Mood> moodFromKey(const QString& key);
 
+// Üstüne giydikleri ve hâli. Huylar hedefi verir (wearTo, condTo), Robot yumuşakça yaklaştırır; hepsi 0..1.
+struct Wear {
+    double phones = 0, nightcap = 0, party = 0; // kulaklık, gece başlığı, parti şapkası
+    double cap = 0;                             // kazandığı/seçilen şapka
+    int capKind = 0;                            // hangisi; numaralarını çizen belirler
+    double glasses = 0;
+};
+struct Cond {
+    double hunger = 0, sweat = 0, bloat = 0, tiptoe = 0; // acıkma, terleme, şişme, parmak ucunda durma
+};
+// Başında aynı anda tek şey durur
+enum class Head { Bare, Witch, Party, Phones, Nightcap, Santa, Cap };
+
 struct Particle { // z, kalp ya da gözyaşı
     Emit type;
     double x, y, vx, vy, life, max, size;
@@ -88,7 +101,9 @@ struct Look {
     double antenna; // yayın açısı, radyan; anten, kuyruk, ponpon gibi sallananlar için
     RGB led;        // bildirim ışığı ve parlaklığı
     double ledOn;
-    double santa, shades;
+    double santa, shades; // santa: başka bir şey örtüyorsa 0
+    const Wear& wear;     // başındakilerden yalnızca biri görünür; ötekiler kendiliğinden 0'a iner
+    const Cond& cond;
     const std::vector<Particle>& particles;
 };
 
@@ -137,6 +152,8 @@ public:
     double deskGaze = 0;         // 0..1: gözleri ekranda (başını kaldırınca 0)
     double santa = 0;            // 0..1: yılbaşı şapkası; ponponu bildirim ışığını taşır
     double hat = 0;              // 0..1: cadı şapkası (süpürgeyle uçarken) zıplayarak belirir
+    Wear wear, wearTo;           // şu anki ve hedef; hedefi Reflexes her karede yazar
+    Cond cond, condTo;
     int heading = 0;             // yürüdüğü yön; 0 duruyor
     double run = 1;              // hızı, yürüyüşün katı
     bool climbing = false, lying = false; // pencereye tutunuyor, yatakta yatıyor
@@ -146,8 +163,10 @@ public:
     double ledTarget = 0;
 
     Look look() const;
+    Head head() const; // başında ne durmalı
 
 private:
+    double santaNow() const; // örten şey geldikçe iner
     double blinkAmount() const;
     void armAngles(double& aL, double& aR) const;
     void spawn(Emit type);

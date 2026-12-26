@@ -10,6 +10,7 @@
 #include <QPainterPath>
 #include <QRadialGradient>
 #include <QTransform>
+#include <algorithm>
 #include <cmath>
 
 using namespace Kit;
@@ -34,6 +35,13 @@ void ap(EyeParams& a, const EyeParams& b, double k)
 {
     ap(a.lidT, b.lidT, k); ap(a.lidB, b.lidB, k); ap(a.curve, b.curve, k);
     ap(a.slant, b.slant, k); ap(a.s, b.s, k); ap(a.sy, b.sy, k);
+}
+
+void glide(double& a, double to, double k)
+{
+    ap(a, to, k);
+    if (std::abs(to - a) < .002)
+        a = to;
 }
 
 } // namespace
@@ -187,6 +195,21 @@ void Robot::update(double dt)
     m_sqV += (-260 * m_sq - 16 * m_sqV) * dt;
     m_sq = clampd(m_sq + m_sqV * dt, -.3, .4);
 
+    // Başındakilerden öncelikli olan gelir, ötekiler iner. Şapkanın çeşidi görünmezken değişir.
+    const Head top = head();
+    const double kw = 1 - std::exp(-dt * 7), kc = 1 - std::exp(-dt * 3);
+    glide(wear.phones, top == Head::Phones ? wearTo.phones : 0, kw);
+    glide(wear.nightcap, top == Head::Nightcap ? wearTo.nightcap : 0, kw);
+    glide(wear.party, top == Head::Party ? wearTo.party : 0, kw);
+    if (wear.cap <= 0)
+        wear.capKind = wearTo.capKind;
+    glide(wear.cap, top == Head::Cap && wear.capKind == wearTo.capKind ? wearTo.cap : 0, kw);
+    glide(wear.glasses, shades > 0 ? 0 : wearTo.glasses, kw);
+    glide(cond.hunger, condTo.hunger, kc);
+    glide(cond.sweat, condTo.sweat, kc);
+    glide(cond.bloat, condTo.bloat, kc);
+    glide(cond.tiptoe, condTo.tiptoe, kc);
+
     if (m_waveT > 0)
         m_waveT -= dt;
     m_ledOn += (ledTarget - m_ledOn) * (1 - std::exp(-dt * 6));
@@ -295,7 +318,7 @@ void Robot::paint(QPainter& p, QPointF feet, double S) const
     m_char->paintHead(p, v);
     if (hat > .01)
         paintHat(p);
-    else if (santa > .01)
+    else if (v.santa > .01)
         m_char->paintSanta(p, v);
     p.restore();
     if (armsFront) {
@@ -554,7 +577,29 @@ void Robot::paintArm(QPainter& p, const Look& v, int side, double angle, double 
 
 Look Robot::look() const
 {
-    return {m_p, m_time, m_look, blinkAmount(), m_shapeL, m_shapeR, m_antA, led, m_ledOn, santa, shades, m_parts};
+    return {m_p, m_time, m_look, blinkAmount(), m_shapeL, m_shapeR, m_antA, led, m_ledOn, santaNow(), shades, wear, cond, m_parts};
+}
+
+// Şapka önceliği yalnızca burada. O ana özgü olan kalıcıyı örter: oyunun cadı şapkası, kutlama, müzik, gece; sonra
+// yılbaşı teması, en sonda her gün taktığı şapka.
+Head Robot::head() const
+{
+    if (hat > .01)
+        return Head::Witch;
+    if (wearTo.party > 0)
+        return Head::Party;
+    if (wearTo.phones > 0)
+        return Head::Phones;
+    if (wearTo.nightcap > 0)
+        return Head::Nightcap;
+    if (santa > .01)
+        return Head::Santa;
+    return wearTo.cap > 0 ? Head::Cap : Head::Bare;
+}
+
+double Robot::santaNow() const
+{
+    return santa * (1 - std::max({wear.party, wear.phones, wear.nightcap}));
 }
 
 void Robot::setCharacter(const Character& c)
@@ -580,7 +625,7 @@ void Robot::paintFx(QPainter& p) const
     }
     if (m_p.glyphA > .02 && !m_glyph.isNull()) {
         const double gy = -226 + std::sin(m_time * 3.4) * 3;
-        const QPainterPath g = textPath(QString(m_glyph), 36, 64 + 32 * (hat > .01 ? 0 : santa), gy, true);
+        const QPainterPath g = textPath(QString(m_glyph), 36, 64 + 32 * (hat > .01 ? 0 : santaNow()), gy, true);
         p.setOpacity(std::min(1.0, m_p.glyphA));
         p.strokePath(g, roundPen(kOutline, 6));
         p.fillPath(g, kAccent);

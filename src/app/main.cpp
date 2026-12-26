@@ -702,6 +702,14 @@ int main(int argc, char* argv[])
                                                          n.call ? QStringLiteral("arama") : QString(), n.meeting ? QStringLiteral("toplanti") : QString()).toUtf8());
         return 0;
     }
+    //   Gardi.exe --reflex-test cikti.txt   (her huyun bir kez okuduğunu yazar)
+    if (const qsizetype i = args.indexOf(QStringLiteral("--reflex-test")); i >= 0 && i + 1 < args.size()) {
+        QFile f(args.at(i + 1));
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Text))
+            return 1;
+        f.write(Reflexes::selfTest().toUtf8());
+        return 0;
+    }
     //   Gardi.exe --claude-connect | --claude-disconnect   (ikincisini kaldırma programı da çağırır)
     for (const bool on : {true, false})
         if (args.contains(on ? QStringLiteral("--claude-connect") : QStringLiteral("--claude-disconnect"))) {
@@ -840,6 +848,8 @@ int main(int argc, char* argv[])
     noteTextA->setChecked(brain.noteText());
     QObject::connect(noteTextA, &QAction::toggled, &brain, &Brain::setNoteText);
 
+    QMenu* habits = menu.addMenu(QStringLiteral("Kendiliğinden yaptıkları"));
+
     QMenu* newYear = menu.addMenu(QStringLiteral("Yılbaşı teması"));
     QAction* newYearA = newYear->addAction(QStringLiteral("Açık"));
     newYearA->setCheckable(true);
@@ -900,6 +910,7 @@ int main(int argc, char* argv[])
         dev->addAction(QStringLiteral("Claude izin istiyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Permission); }),
         dev->addAction(QStringLiteral("İzin kartı"), &brain, &Brain::simulateAsk),
         dev->addAction(QStringLiteral("Claude soru soruyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Question); })};
+    QMenu* habitTries = dev->addMenu(QStringLiteral("Kendiliğinden yaptıkları"));
     // Menü kapanıp önceki pencere öne dönsün diye kısa bir gecikmeyle
     dev->addAction(QStringLiteral("Pencereyi salla"), &brain, [&brain] { QTimer::singleShot(600, &brain, &Brain::tryShake); });
     dev->addAction(QStringLiteral("Mola başlat"), &brain, &Brain::takeBreak);
@@ -948,6 +959,10 @@ int main(int argc, char* argv[])
         claudeMenu->menuAction()->setVisible(known);
         for (QAction* a : claudeTries)
             a->setVisible(known);
+        brain.reflexes().fillMenu(*habits);
+        habits->menuAction()->setVisible(!habits->isEmpty());
+        brain.reflexes().fillTrials(*habitTries);
+        habitTries->menuAction()->setVisible(!habitTries->isEmpty());
         arrangeA->setEnabled(brain.newYear());
         for (QAction* a : sideGroup->actions())
             a->setChecked(a->data().toInt() == brain.treeSide()); // sürükleyince köşe değişmiş olabilir

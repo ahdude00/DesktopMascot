@@ -584,7 +584,7 @@ void Animal::paintHeadAt(QPainter& p, const Robot& r, const Look& v, const Pose&
     } else { // kalp, sarmal, > biçimleri Gardi'deki gibi
         FaceParams g = f;
         g.eyeCol = col;
-        const Look w{g, v.t, v.gaze, v.blink, v.eyeL, v.eyeR, v.antenna, v.led, v.ledOn, v.santa, v.shades, v.particles};
+        const Look w{g, v.t, v.gaze, v.blink, v.eyeL, v.eyeR, v.antenna, v.led, v.ledOn, v.santa, v.shades, v.wear, v.cond, v.particles};
         p.save();
         p.translate(eye);
         p.scale(.56, .56);

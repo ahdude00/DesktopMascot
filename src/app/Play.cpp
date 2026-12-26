@@ -1605,18 +1605,30 @@ bool Playground::start(Kind k)
     if (m_act || !m_pet->robot().character().plays(k))
         return false;
     switch (k) {
-    case Kind::Football: m_act = std::make_unique<Football>(this); break;
-    case Kind::Flowers: m_act = std::make_unique<Flowers>(this); break;
-    case Kind::Beach: m_act = std::make_unique<Beach>(this); break;
-    case Kind::Broom: m_act = std::make_unique<Broom>(this); break;
-    case Kind::Burrow: m_act = makeBurrow(this); break;
+    case Kind::Football: return begin(std::make_unique<Football>(this));
+    case Kind::Flowers: return begin(std::make_unique<Flowers>(this));
+    case Kind::Beach: return begin(std::make_unique<Beach>(this));
+    case Kind::Broom: return begin(std::make_unique<Broom>(this));
+    case Kind::Burrow: return begin(makeBurrow(this));
     case Kind::Roll:
     case Kind::Dance:
     case Kind::Slide:
-    case Kind::BigBall: m_act = makeRomp(this, k); break;
-    case Kind::Hatch: m_act = makeHatch(this); break;
-    default: m_act = makeSnowActivity(this, k); break;
+    case Kind::BigBall: return begin(makeRomp(this, k));
+    case Kind::Hatch: return begin(makeHatch(this));
+    case Kind::Reflex: return false; // onu huy verir
+    default: return begin(makeSnowActivity(this, k));
     }
+}
+
+bool Playground::start(const std::function<std::unique_ptr<Activity>(Playground*)>& make)
+{
+    return !m_act && begin(make(this));
+}
+
+bool Playground::begin(std::unique_ptr<Activity> a)
+{
+    m_act = std::move(a);
+    m_cut = false;
     if (!m_act || !m_act->begin()) {
         m_act.reset();
         return false;
@@ -1627,8 +1639,18 @@ bool Playground::start(Kind k)
 
 void Playground::stop()
 {
-    if (m_act)
-        m_act->stop();
+    if (!m_act)
+        return;
+    m_cut = true;
+    m_act->stop();
+}
+
+void Playground::drop()
+{
+    if (!m_act)
+        return;
+    m_cut = true;
+    finish();
 }
 
 void Playground::step(double dt)
@@ -1636,11 +1658,15 @@ void Playground::step(double dt)
     if (!m_act)
         return;
     m_act->step(dt);
-    if (m_act->done()) {
-        const Kind k = m_act->kind();
-        m_act.reset();
-        emit finished(k);
-    }
+    if (m_act->done())
+        finish();
+}
+
+void Playground::finish()
+{
+    const Kind k = m_act->kind();
+    m_act.reset();
+    emit finished(k);
 }
 
 void Playground::setShown(bool on)

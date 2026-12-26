@@ -6,6 +6,7 @@
 #include <QList>
 #include <QObject>
 #include <QPoint>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -21,7 +22,7 @@ class QWidget;
 class Playground : public QObject {
     Q_OBJECT
 public:
-    enum class Kind { None, Football, Flowers, Beach, Broom, Burrow, Roll, Dance, Hatch, // sonrakiler karda
+    enum class Kind { None, Football, Flowers, Beach, Broom, Burrow, Roll, Dance, Hatch, Reflex, // Reflex: bir huyun kendi oyunu; sonrakiler karda
                       Sweep, Snowball, Snowman, Sled, Angel, Slide, BigBall };
     class Activity;
 
@@ -31,6 +32,9 @@ public:
     Kind kind() const;
     bool active() const { return bool(m_act); }
     bool start(Kind k); // Gardi müsait değilse false
+    bool start(const std::function<std::unique_ptr<Activity>(Playground*)>& make); // huyun oyunu
+    void drop();        // hemen, toplanmadan biter (görünmüyorken)
+    bool cut() const { return m_cut; } // şimdiki (ya da az önce biten) oyun yarıda kesildi
     void stop();        // nazikçe bitirir: sahne toplanır, şezlongdan kalkar
     void step(double dt);
     void setShown(bool on); // tam ekran uygulama açıkken sahne gizlenir
@@ -52,8 +56,11 @@ signals:
     void finished(Playground::Kind k);
 
 private:
+    bool begin(std::unique_ptr<Activity> a);
+    void finish();
+
     PetWindow* m_pet;
     Snow* m_snow = nullptr;
     std::unique_ptr<Activity> m_act;
-    bool m_shown = true;
+    bool m_shown = true, m_cut = false;
 };

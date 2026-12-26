@@ -108,6 +108,10 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     connect(m_pet, &PetWindow::chaseEnded, this, &Brain::onChaseEnded);
 
     connect(&m_play, &Playground::said, this, [this](const QString& text, int ms) {
+        if (m_play.kind() == Playground::Kind::Reflex) {
+            m_reflexes.sayInPlay(text, ms); // ortak konuşma bütçesinden
+            return;
+        }
         if ((m_selfPlay || m_selfStart) && m_mind.user() == Mind::User::Focused)
             return; // sen çalışırken oynar ama konuşarak bölmez
         say(text, ms);
@@ -122,6 +126,8 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
         if (k != Playground::Kind::Hatch)
             m_mind.played((m_clock.elapsed() - m_playStarted) / 1000.0);
         m_selfPlay = false;
+        if (k == Playground::Kind::Reflex)
+            m_reflexes.playEnded(!m_play.cut());
         pauseAuto(1.5);
         const Playground::Kind next = std::exchange(m_pendingPlay, Playground::Kind::None);
         if (std::exchange(m_pendingChase, false)) {
@@ -258,6 +264,7 @@ void Brain::say(const QString& text, int ms, bool always)
     if (m_ring.isOpen())
         m_ring.dismiss(); // üst üste binmesinler
     m_bubble->say(text);
+    ++m_saySerial;
     m_talkPending = true;
     if (ms > 0)
         m_bubbleTimer.start(ms);
@@ -389,6 +396,7 @@ void Brain::tick()
         updateClimb();
     if (m_busy) {
         updateBreak(real); // tam ekranda çalışırken de süre işler, hatırlatma çıkınca gelir
+        m_reflexes.tick(real); // durumları güncel kalsın; bir şey başlatamazlar
         if (m_purr > 0)
             Sound::setPurr(m_purr = 0);
         return;
@@ -455,6 +463,12 @@ void Brain::tick()
     updateBreak(real);
     updateCoffee(dt);
     updateInbox(dt);
+    m_reflexes.tick(real);
+    if (const bool q = quiet(); q != m_wasQuiet) { // bir huy da susturabilir (toplantı)
+        m_wasQuiet = q;
+        if (q)
+            goQuiet();
+    }
     updateNewYear(dt);
     if (QVector<DesktopIcons::Icon> icons; m_icons.changed(&icons)) {
         QVector<Snow::Icon> at;
@@ -500,7 +514,7 @@ void Brain::tick()
     m_pet->step(dt);
     if (m_pet->dragged() || (m_ring.isOpen() && WinSys::escapeDown()))
         m_ring.dismiss();
-    m_ring.follow(m_pet->speaker() + QPointF(0, -143 * m_pet->scale()), m_pet->screenArea());
+    m_ring.follow(ringCenter(), m_pet->screenArea(), m_bubble->isVisible() ? QRectF(m_bubble->geometry()) : QRectF());
     m_ring.tick(dt);
     m_card.place(m_pet->speaker(), m_pet->scale(), m_pet->screenArea(), m_pet->facesLeft(),
                  m_pet->mode() == PetWindow::Mode::Ground || m_pet->atEdge());
@@ -538,7 +552,14 @@ Mood Brain::resolveMood()
         return m_level >= 4 ? Mood::Angry : Mood::Alert;
     if (m_sleeping || m_bedtime)
         return Mood::Asleep;
+    if (const std::optional<Mood> m = m_reflexes.mood(); m && m_base == Mood::Calm)
+        return *m;
     return m_base;
+}
+
+QPointF Brain::ringCenter() const
+{
+    return m_pet->speaker() + QPointF(0, -143 * m_pet->scale());
 }
 
 Mind::Context Brain::context() const
@@ -849,6 +870,7 @@ void Brain::setCharacter(const Character& c)
         return;
     if (m_play.active() && !c.plays(m_play.kind()))
         m_play.stop();
+    m_reflexes.characterChanged();
     m_pet->setCharacter(c);
     QSettings().setValue(QStringLiteral("character"), c.id());
     touched();
@@ -1983,12 +2005,20 @@ void Brain::setQuiet(bool on)
         return;
     if (!on) {
         m_quietUntil = -1;
+        m_reflexes.liftHush();
         sfx(Sound::Fx::Hi);
         say(QStringLiteral("Buradayım! 👋"), 1600);
         return;
     }
     say(QStringLiteral("Tamam, bir saat sessizim 🤫"), 2200);
     m_quietUntil = m_clock.elapsed() + 60 * 60000;
+    goQuiet();
+}
+
+void Brain::goQuiet()
+{
+    if (!m_bubbleTimer.isActive())
+        m_bubble->hideBubble(); // duran uyarı; süreli söz kendisi kapanır
     releaseAsks({}); // kart da bir balondur
     Sound::setPurr(m_purr = 0);
     m_talkPending = false;

@@ -167,7 +167,7 @@ public:
         if (pet->puppet())
             pet->setPuppet(false);
     }
-    virtual Kind kind() const = 0;
+    virtual Kind kind() const { return Kind::Reflex; } // huyların oyunları bunu değiştirmez
     virtual bool begin() = 0;
     virtual void step(double dt) = 0;
     virtual void stop() = 0;
