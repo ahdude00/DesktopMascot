@@ -317,6 +317,63 @@ jobs:
             if ((Topla $d) -ne 1) { throw "Reddetmeliydi: $d" }
           }
 
+      - name: Verilen klasörü düzenleme
+        run: |
+          # Dört yol da tuzaklı bir klasörde: doğru dosya doğru yere, şüpheli yerinde, geri alınca birebir eski hâli
+          $gardi = "$env:RUNNER_TEMP\Gardi\Gardi.exe"
+          $k = "$env:RUNNER_TEMP\duzen\karisik"; $baska = "$env:RUNNER_TEMP\duzen\baska"
+          New-Item -ItemType Directory -Force "$k\Resimler", $baska | Out-Null
+          foreach ($f in 'Teklif_Acme_v1.docx', 'Teklif_Acme_v2.docx', 'Teklif Acme SON 🎉.docx', 'fatura.pdf', 'Resimler\a.jpg', 'a.jpg', 'IMG_20260412_101500.jpg', 'IMG_1.mov', 'IMG_1.aae', 'kisayol.lnk', 'gizli.jpg') { Set-Content -LiteralPath "$k\$f" $f }
+          Set-ItemProperty "$k\fatura.pdf" IsReadOnly $true
+          [IO.File]::SetAttributes("$k\gizli.jpg", 'Hidden')
+          # Çekim tarihi 2025-08-09 olan fotoğraf, yanında aynı adlı kısa filmi
+          Add-Type -AssemblyName System.Drawing
+          $b = New-Object Drawing.Bitmap 32, 32; $b.Save("$k\ham.jpg", [Drawing.Imaging.ImageFormat]::Jpeg)
+          $i = [Drawing.Image]::FromFile("$k\ham.jpg")
+          $o = [Runtime.Serialization.FormatterServices]::GetUninitializedObject([Drawing.Imaging.PropertyItem])
+          $o.Id = 0x9003; $o.Type = 2; $o.Value = [Text.Encoding]::ASCII.GetBytes("2025:08:09 10:11:12`0"); $o.Len = 20; $i.SetPropertyItem($o)
+          $i.Save("$k\IMG_1.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $i.Dispose(); Remove-Item "$k\ham.jpg"
+          # Kopyalar: biri gerçek kopya, biri bulutta, biri aynı dosyanın ikinci adı; aynı boyda ama içeriği farklı bir dosya
+          Set-Content "$k\rapor.pdf" ('x' * 40000); (Get-Item "$k\rapor.pdf").CreationTime = (Get-Date).AddDays(-9)
+          Copy-Item "$k\rapor.pdf" "$k\rapor (1).pdf"; Copy-Item "$k\rapor.pdf" "$k\bulut.pdf"; [IO.File]::SetAttributes("$k\bulut.pdf", 'Offline')
+          Set-Content "$k\baska.pdf" ('x' * 39999 + 'y')
+          Set-Content "$k\tek.zip" ('z' * 9000); cmd /c mklink /H "$k\ikinci-ad.zip" "$k\tek.zip" | Out-Null
+          cmd /c mklink /J "$k\Belgeler" $baska | Out-Null
+          Set-Content "$k\kilitli.png" ('k' * 5000); $kilit = [IO.File]::Open("$k\kilitli.png", 'Open', 'Read', 'None')
+
+          function Duzenle($klasor, $yol) {
+            $p = Start-Process $gardi '--sort-test', "`"$klasor`"", $yol, "`"$PWD\deneme\duzen-$yol.txt`"" -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "--sort-test bitmedi: $klasor" }
+            $script:cikti = @(Get-Content "deneme\duzen-$yol.txt"); $p.ExitCode
+          }
+          function Var($yol, [string[]]$kalip, [string[]]$yok = @()) {
+            foreach ($r in $kalip) { if (-not ($cikti -match $r)) { throw "${yol}: beklenen yok: $r" } }
+            foreach ($r in $yok) { if ($cikti -match $r) { throw "${yol}: olmamalıydı: $r" } }
+          }
+          foreach ($yol in 'tur', 'tarih', 'akraba', 'kopya') {
+            $kod = Duzenle $k $yol
+            Write-Host "duzen ${yol}:"; $cikti | Where-Object { $_ -match '^(plan|  .+/( \(var\))?: |duzenle|geri al|ayni|FARKLI)' } | Write-Host
+            if ($kod -ne 0 -or $cikti[-1] -ne 'ayni') { throw "$yol geri alınınca başa dönmedi: $kod" }
+            if (-not (Test-Path "$k\gizli.jpg") -or (Get-ChildItem $baska)) { throw "$yol dokunmaması gerekene dokundu" }
+            switch ($yol) {
+              'tur' { Var $yol 'Resimler/ \(var\): .*a\.jpg.*IMG_1\.aae.*IMG_1\.jpg.*IMG_1\.mov', '^duzenle: tamam=1' '^  Belgeler/' }
+              'tarih' { Var $yol '^  2025-08 Ağustos/: IMG_1\.aae \| IMG_1\.jpg \| IMG_1\.mov', '^  2026-04 Nisan/: IMG_20260412' '^  [^ ].*/.*kilitli' }
+              'akraba' { Var $yol '^  Teklif Acme/: .*SON 🎉.*v1.*v2' }
+              'kopya' { Var $yol '^  Kopyalar/: rapor \(1\)\.pdf$' '^  Kopyalar/.*(bulut|baska|tek|ikinci)' }
+            }
+          }
+          $kilit.Close()
+
+          # Düzenlenmemesi gereken yerler
+          $proje = "$env:RUNNER_TEMP\duzen\proje\resimler"; New-Item -ItemType Directory -Force $proje | Out-Null; Set-Content "$proje\..\package.json" '{}'; Set-Content "$proje\a.jpg" x
+          $prog = "$env:RUNNER_TEMP\duzen\prog"; New-Item -ItemType Directory -Force $prog, "$env:RUNNER_TEMP\duzen\bos" | Out-Null; Set-Content "$prog\a.exe" x; Set-Content "$prog\b.dll" x; Set-Content "$prog\c.jpg" x
+          $veri = "$env:LOCALAPPDATA\deneme-duzen"; New-Item -ItemType Directory -Force $veri | Out-Null; Set-Content "$veri\a.jpg" x
+          foreach ($x in @($proje, 'proje'), @($PWD.Path, 'proje'), @($prog, 'program'), @("$env:RUNNER_TEMP\duzen\bos", 'bos'), @($veri, 'yer'), @("$k\Belgeler", 'yer'), @("$env:ProgramFiles", 'yer'),
+                         @([Environment]::GetFolderPath('Desktop'), 'dokunulmaz'), @([Environment]::GetFolderPath('MyDocuments'), 'dokunulmaz'), @($env:USERPROFILE, 'dokunulmaz|yer'), @('C:/', 'dokunulmaz|yer')) {
+            if ((Duzenle $x[0] 'tur') -ne 1 -or -not ($cikti -match $x[1])) { throw "Reddetmeliydi ($($x[1])): $($x[0]) -> $cikti" }
+          }
+          "duzen: yasak yerler tamam"
+
       - name: Çöp kutusu ve bellek habercisi
         run: |
           # Boşaltmak geri alınamaz: izinsiz çalışmamalı, araya yeni bir şey atılırsa hiçbir şeye dokunmamalı
