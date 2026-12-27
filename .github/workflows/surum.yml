@@ -256,6 +256,7 @@ jobs:
           $yoran.Kill()
           Ara $s '^pil .*okundu=1 pil=0'
           Ara $s '^usb .*haberci=1 bellek=0'; Ara $s '^cop '
+          Ara $s '^pencere .*ekran=[1-9]'; Ara $s '^gece .*uygulama='; Ara $s '^pijama '
           Ara $s '^internet .*okundu=1 internet=1 baglanti=1 bagdastirici=1'
           Ara $s '^yorgun .*okundu=1 .*program=\d\d+ '
           $yuk = [double]::Parse(($s -match '^yorgun ' | Select-String 'bakilanlarin_yuku=([\d.]+)').Matches[0].Groups[1].Value, [cultureinfo]::InvariantCulture)
@@ -354,6 +355,56 @@ jobs:
           "select vdisk file=`"$vhd`"", 'detach vdisk' | Set-Content dp.txt; diskpart /s dp.txt | Out-Null
           $null = Bitir $p
           Satir 'usb.txt' '^haberci=1 haber=[1-9]\d*$'
+
+      - name: Pencere dizme ve gece görünümü
+        run: |
+          $gardi = "$env:RUNNER_TEMP\Gardi\Gardi.exe"
+          function Calis([string[]]$arg) { $p = Start-Process $gardi $arg -PassThru; if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "$arg bitmedi" }; $p.ExitCode }
+
+          # Başka bir süreçte gerçek pencereler: biri ekranı kaplar, birinin en küçük boyu var, biri boyutlanmaz, birinin iletişim kutusu açık
+          Set-Content pencereler.ps1 @'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $l = foreach ($i in 1..7) {
+            $f = New-Object Windows.Forms.Form; $f.Text = "Gardi deneme $i"; $f.StartPosition = 'Manual'
+            $f.SetBounds(60 + 40 * $i, 40 + 30 * $i, 480, 360)
+            if ($i -eq 2) { $f.MinimumSize = New-Object Drawing.Size 420, 300 }
+            if ($i -eq 3) { $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false }
+            $f.Show(); $f
+          }
+          $l[4].WindowState = 'Maximized'
+          $d = New-Object Windows.Forms.Form; $d.Text = 'iletisim'; $d.StartPosition = 'Manual'; $d.SetBounds(200, 200, 200, 120); $d.Show($l[0])
+          $b = New-Object Windows.Forms.Form; $b.Text = 'Baska pencere'; $b.StartPosition = 'Manual'; $b.SetBounds(333, 222, 444, 333); $b.Show()
+          $t = New-Object Windows.Forms.Timer; $t.Interval = 300; $t.add_Tick({ Set-Content baska.txt "$($b.Bounds)" }); $t.Start()
+          [Windows.Forms.Application]::Run($b)
+          '@
+          $w = Start-Process powershell.exe '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'pencereler.ps1' -PassThru
+          Start-Sleep 8
+          $once = Get-Content baska.txt
+          $kod = Calis '--windows-test', "$PWD\deneme\pencere.txt"
+          Start-Sleep 1
+          $sonra = Get-Content baska.txt
+          $w.Kill()
+          $s = Get-Content deneme\pencere.txt; Write-Host 'pencere denemesi:'; $s | Write-Host
+          if ($once -ne $sonra) { throw "Başka pencere oynadı: $once -> $sonra" }
+          if ($kod -ne 0 -or $s[-1] -ne 'hepsi tamam') { throw "Pencereler: $kod" }
+
+          # Gece: koyuya çevirip geri almalı; izinsiz dokunmamalı
+          $r = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          New-Item $r -Force -ErrorAction Ignore | Out-Null
+          function Yaz($a, $b) { Set-ItemProperty $r AppsUseLightTheme $a -Type DWord; Set-ItemProperty $r SystemUsesLightTheme $b -Type DWord }
+          function Hal { $x = Get-ItemProperty $r; "$($x.AppsUseLightTheme) $($x.SystemUsesLightTheme)" }
+          Yaz 1 1
+          if ((Calis '--night-test', "$PWD\deneme\gece0.txt") -ne 1 -or (Hal) -ne '1 1') { throw "İzinsiz değiştirdi" }
+          $env:GARDI_GECE_DENEME = '1'
+          $kod = Calis '--night-test', "$PWD\deneme\gece.txt"
+          Remove-Item Env:GARDI_GECE_DENEME
+          $s = Get-Content deneme\gece.txt; Write-Host 'gece denemesi:'; $s | Write-Host
+          if ($kod -ne 0 -or $s[-1] -ne 'ayni' -or (Hal) -ne '1 1') { throw "Gece görünümü: $kod, $(Hal)" }
+          # Gece kaldırılırsa Windows koyu kalmamalı
+          $q = 'HKCU:\Software\myGuard\Gardi\gece'; New-Item $q -Force | Out-Null
+          Set-ItemProperty $q degistirdim '1 1 0 0'; Yaz 0 0
+          $null = Calis '--claude-disconnect'
+          if ((Hal) -ne '1 1' -or (Get-ItemProperty $q -ErrorAction Ignore).degistirdim) { throw "Kaldırırken geri almadı: $(Hal)" }
 
       - name: Karın işlemci yükü
         run: |
