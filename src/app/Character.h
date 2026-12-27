@@ -72,8 +72,12 @@ public:
     virtual void paintHead(QPainter& p, const Look& v) const;                       // boyun (0,0)
     virtual void paintPalm(QPainter& p, const Look& v, int side) const;             // kulaktaki avuç, boyun (0,0)
     virtual void paintSanta(QPainter& p, const Look& v) const;                      // yılbaşı şapkası, boyun (0,0)
+    virtual void paintWear(QPainter& p, const Look& v) const;                       // kulaklık ve öteki başlıklar, boyun (0,0)
 
 protected:
     virtual void paintEye(QPainter& p, const Look& v, double cx, double cy, const EyeParams& e, int side, EyeShape shape) const;
     virtual void paintMouth(QPainter& p, const Look& v, double mx, double my) const;
+    void paintLamp(QPainter& p, const Look& v) const;
+    void paintHats(QPainter& p, const Look& v, bool side) const; // başlığın oturduğu yer (0,0); side: hayvanın yandan görünen başı
+    static void paintDrop(QPainter& p, QPointF at, double size, double alpha); // ter damlası
 };

@@ -26,6 +26,7 @@ bool activateWindow(quintptr hwnd);   // pencereyi öne getirir
 QString programOf(quintptr hwnd);      // pencerenin programı, küçük harfle: "outlook.exe"
 bool openApp(const QStringList& programs, const QString& launcher); // açık penceresini öne getirir, yoksa uygulamayı başlatır
 double idleSeconds();                 // son klavye/fare girdisinden beri geçen süre
+quint32 lastInput();                  // o girdinin zaman damgası, ms; her girdide değişir
 bool userBusy();                      // tam ekran uygulama, sunum modu vb.
 bool mouseButtonDown();               // sol, sağ ya da orta tuş basılı mı?
 bool escapeDown();

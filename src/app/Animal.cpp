@@ -54,6 +54,7 @@ struct Animal::Pose {
     const AnimalShape* s = nullptr;
     double bend = 0, stand = 0, fluff = 0, wave = 0, t = 0;
     double curled = 0;                   // uykuda kıvrılmış
+    double hunger = 0, bloat = 0;        // karnı içeri göçer, şişer
     // Gövdeyi bir çember boyunca kıvırır; ayaklar içeri toplanır
     QPointF curl(QPointF p, double* turn = nullptr) const
     {
@@ -75,6 +76,10 @@ struct Animal::Pose {
     QPointF at(QPointF p) const
     {
         const double x0 = p.x(), y0 = p.y();
+        if (bloat > .01 || hunger > .01) { // yalnızca karnı ve biraz sırtı
+            const double w = soft(1.25 - std::abs(x0 - 12) / 78), under = soft((y0 + 96) / 46);
+            p.ry() += w * (bloat * (27 * under - 9 * (1 - under)) - hunger * 13 * under);
+        }
         if (fluff > .01 && x0 > s->tail.x()) { // kuyruk fırça gibi kabarır
             const QPointF u(.56, -.83), v = p - s->tail - QPointF(0, 4);
             const double along = v.x() * u.x() + v.y() * u.y(), side = v.x() * -u.y() + v.y() * u.x();
@@ -247,6 +252,8 @@ Animal::Pose Animal::pose(const Robot& r, const Look& v) const
     q.stand = b.stand;
     q.fluff = b.fluff;
     q.wave = b.wave;
+    q.bloat = r.cond.bloat * (1 - q.curled) * (1 + .03 * std::sin(v.t * 3));
+    q.hunger = r.cond.hunger * (1 - q.curled);
     const double breath = std::sin(v.t * f.breath) * f.bob;
     q.front = {0, -breath * .9};
     q.headMove = {0, -breath * .5};
@@ -320,6 +327,24 @@ Animal::Pose Animal::pose(const Robot& r, const Look& v) const
             const double s = std::sin(v.t * 21 + i * kPi);
             q.foot[i] += QPointF(-20 + 20 * s, -11 * std::max(0.0, std::cos(v.t * 21 + i * kPi))) * dig;
         }
+    }
+
+    // Parmak ucunda: topukları kalkık, bacakları dik, başı önde; adımını yüksek ve dikkatli atar
+    if (const double k = r.cond.tiptoe * (1 - sit) * (1 - rest); k > .01) {
+        q.rear += QPointF(0, -8) * k;
+        q.front += QPointF(0, -7) * k;
+        for (int i = 0; i < 4; ++i) {
+            q.foot[i].ry() = q.foot[i].y() * (1 + .7 * k) - 5 * k;
+            q.footTurn[i] -= 16 * k;
+        }
+        q.headMove += QPointF(-5, 7 + 1.5 * std::sin(v.t * 1.6)) * k;
+        q.tail += 14 * k;
+    }
+    // Davulun başında: bir patisi davulda, öbürü yerde tempo tutar
+    if (r.drum > .01) {
+        q.foot[0] += QPointF(-18, -20 - 11 * r.tapping(-1)) * r.drum;
+        q.foot[1] += QPointF(-4, -8 * r.tapping(1)) * r.drum;
+        q.footTurn[1] += 9 * r.tapping(1) * r.drum;
     }
 
     // Elinde bir şey varken ya da dizüstünün başında ön patisi kalkar
@@ -607,6 +632,61 @@ void Animal::paintHeadAt(QPainter& p, const Robot& r, const Look& v, const Pose&
         p.fillPath(roundRect(c.x() - 9, c.y() - 7, 19, 14, 5), QColor(0x0B, 0x0C, 0x12));
         p.setOpacity(1);
     }
+    if (v.wear.glasses > .01)
+        paintGlasses(p, v, eye);
+    if (v.cond.hunger > .05) { // dili yana sarkar, ucundan salyası damlar
+        const double a = clampd(v.cond.hunger * 1.4, 0, 1), l = 10 + 1.5 * std::sin(v.t * 2.4), drip = std::fmod(v.t * .3, 1.0);
+        const QPointF o = s.mouth + QPointF(6.5, 3.5);
+        QPainterPath tongue;
+        tongue.moveTo(o + QPointF(-3.6, 0));
+        tongue.lineTo(o + QPointF(3.6, 1));
+        tongue.cubicTo(o + QPointF(4.6, l), o + QPointF(2, l + 2.6), o + QPointF(-.6, l + 2.4));
+        tongue.cubicTo(o + QPointF(-4, l + 2), o + QPointF(-4.4, l * .6), o + QPointF(-3.6, 0));
+        p.fillPath(tongue, vgrad(o.y(), o.y() + l + 2, QColor(0xD8, 0x4A, 0x68, int(255 * a)), QColor(0xFF, 0x8C, 0x9E, int(255 * a))));
+        p.setPen(roundPen(QColor(150, 30, 60, int(140 * a)), .9));
+        p.drawLine(o + QPointF(0, 1.5), o + QPointF(-.3, l - 1));
+        paintDrop(p, o + QPointF(-.4, l + 4 + 26 * drip * drip), 1.7, a * (1 - drip));
+    }
+    if (v.cond.sweat > .01) { // alnından ve ensesinden süzülür
+        static const struct { QPointF at, by; double size, phase; } drops[] = {{{33, -9}, {7, 12}, 3.5, 0}, {{8, -3}, {2, 22}, 3, .45}, {{17, 14}, {-1, 13}, 2.5, .75}};
+        for (const auto& d : drops) {
+            const double u = std::fmod(v.t * .42 + d.phase, 1.0), slide = std::pow(std::max(0.0, u - .2) / .8, 1.8);
+            paintDrop(p, d.at + d.by * slide, d.size * std::min(1.0, u * 4), v.cond.sweat * std::min(1.0, (1 - u) * 5));
+        }
+    }
+    if (v.wear.phones > .01) {
+        const double k = clampd(v.wear.phones, 0, 1);
+        p.save();
+        p.setOpacity(std::min(1.0, k * 2));
+        p.translate(s.ear + QPointF(0, -14 * (1 - k)));
+        p.scale(-.92, .92);
+        Sculpt::sculptLater(p, Sculpt::Part::PhonesSide);
+        p.restore();
+    }
+    // Top olup yuvarlanırken başlığı altında ezilmesin: o sırada görünmez
+    const double rolled = 1 - soft((q.bend - .3) / .4);
+    if (const double k = std::max({v.wear.nightcap, v.wear.party, v.wear.cap}) * rolled; k > .01) {
+        p.save();
+        p.setOpacity(p.opacity() * rolled);
+        p.setClipPath(closed(s.head), Qt::IntersectClip); // başlığın gölgesi
+        p.translate(s.crown);
+        p.rotate(17);
+        p.scale(1, .42);
+        QRadialGradient g(QPointF(0, 0), 32);
+        g.setColorAt(0, QColor(6, 10, 26, int(190 * k)));
+        g.setColorAt(.6, QColor(6, 10, 26, int(120 * k)));
+        g.setColorAt(1, QColor(6, 10, 26, 0));
+        p.setPen(Qt::NoPen);
+        p.setBrush(g);
+        p.drawEllipse(QPointF(0, 0), 32, 32);
+        p.restore();
+        p.save();
+        p.translate(s.crown);
+        p.rotate(17);
+        p.setOpacity(p.opacity() * rolled);
+        paintHats(p, v, true);
+        p.restore();
+    }
     if (v.santa > .01 && r.hat < .01) {
         p.translate(s.crown);
         p.rotate(12);
@@ -617,17 +697,69 @@ void Animal::paintHeadAt(QPainter& p, const Robot& r, const Look& v, const Pose&
     p.restore();
 }
 
+// Yandan: gözünün önündeki cam, kulağına giden sap ve burnunun öbür yanındaki camın kenarı
+void Animal::paintGlasses(QPainter& p, const Look& v, QPointF eye) const
+{
+    const double k = clampd(v.wear.glasses, 0, 1);
+    const int kind = v.wear.glassKind;
+    const QColor hi = kind == 1 ? QColor(0xFF, 0x6A, 0x74) : QColor(0xFF, 0xE8, 0x9A), mid = kind == 1 ? QColor(0xD8, 0x26, 0x3C) : QColor(0xE9, 0xB4, 0x2E),
+                 lo = kind == 1 ? QColor(0x8E, 0x12, 0x26) : QColor(0x9A, 0x6A, 0x10);
+    const QPointF c = eye + QPointF(.5, .5 - (1 - k) * 22), ear = shape().ear + QPointF(3, -(1 - k) * 22);
+    const double w = kind == 1 ? 2.9 : 2.1;
+    p.save();
+    p.setOpacity(p.opacity() * std::min(1.0, k * 1.6));
+    QPainterPath ring, other;
+    if (kind == 1) {
+        ring = roundRect(c.x() - 9.5, c.y() - 8.5, 19, 17, 5);
+        other.moveTo(c + QPointF(9, -5));
+        other.quadTo(c + QPointF(15, -8), c + QPointF(17, 1));
+    } else {
+        ring.addEllipse(c, 9.4, 9.8);
+        other.moveTo(c + QPointF(9, -3));
+        other.quadTo(c + QPointF(14, -8), c + QPointF(16.5, 1));
+    }
+    QLinearGradient metal(c + QPointF(-7, -10), c + QPointF(7, 10));
+    metal.setColorAt(0, hi);
+    metal.setColorAt(.45, mid);
+    metal.setColorAt(1, lo);
+    QPainterPath frame = ring;
+    if (kind != 2) { // sapı ve burnunun öbür yanı
+        frame.addPath(other);
+        frame.moveTo(c + QPointF(-9.2, -2));
+        frame.quadTo((c + ear) / 2 + QPointF(0, -4), ear);
+    } else { // tek camın zinciri ensesine sarkar
+        frame.moveTo(c + QPointF(-8, 5));
+        frame.cubicTo(c + QPointF(-14, 17), c + QPointF(-22, 18), ear + QPointF(0, 6));
+    }
+    p.fillPath(ring, QColor(200, 230, 255, 46));
+    p.strokePath(frame, roundPen(QColor(9, 14, 30, 200), w + 1.5));
+    p.strokePath(frame, QPen(QBrush(metal), w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setPen(roundPen(QColor(255, 255, 255, 120), 1.5));
+    p.drawLine(c + QPointF(-5, 2.5), c + QPointF(1, -6.5));
+    p.restore();
+}
+
 void Animal::paintFigure(QPainter& p, const Robot& r, const Look& v) const
 {
     const AnimalShape& s = shape();
     const Pose q = pose(r, v);
     const QTransform where = placed(r);
+    if (r.drum > .01) { // burnunun önünde iki küçük davul, patileri üstünde
+        const double k = clampd(r.drum, 0, 1), u = k - 1, pop = .68 * (1 + 2.70158 * u * u * u + 1.70158 * u * u);
+        p.save();
+        p.translate((r.beast.turn < 0 ? -1 : 1) * 120, 0);
+        p.scale(pop, pop);
+        p.setOpacity(std::min(1.0, k * 2));
+        Sculpt::sculptLater(p, Sculpt::Part::Bongo);
+        p.restore();
+    }
 
     // Beden önce ayrı bir resme, doğrudan ekran pikselleriyle çizilir: ışık ve gölge parçalara değil, bütün
     // silüete vurur
     const QTransform dev = p.deviceTransform();
     const double res = clampd(std::hypot(dev.m11(), dev.m12()), .1, 8);
-    QRectF area(-188, v.santa > .01 ? -262 : -216, 376, 0);
+    const bool hatted = std::max({v.santa, v.wear.nightcap, v.wear.party, v.wear.cap, v.wear.phones}) > .01;
+    QRectF area(-188, hatted ? -262 : -216, 376, 0);
     area.setBottom(70);
     if (r.beast.climb > .001 || r.air > .01 || r.beast.spin != 0 || r.beast.stand > .01 || r.beast.bend > .01)
         area = box().adjusted(-6, -10, 6, 10);
