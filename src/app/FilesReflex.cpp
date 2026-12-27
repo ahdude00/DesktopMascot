@@ -197,7 +197,7 @@ public:
             m_file.clear();
         } else if (m_gap <= 0 && c.user() != Mind::User::Focused && c.free()) {
             show(std::exchange(m_file, {}), c);
-            m_gap = c.fast() ? 5 : 90;
+            m_gap = c.fast() ? 5 : 5 * 60; // art arda inenlerde her seferinde oynamaz
         }
     }
 

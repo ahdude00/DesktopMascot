@@ -50,11 +50,11 @@ public:
             m_next = m_sense.every();
         c.look().cond.sweat = m_sense.sweat();
 
-        // Serinleme oyunu: terler terlemez, sonra çeyrek saatte bir
+        // Serinleme oyunu: terler terlemez, sonra en çok kırk beş dakikada bir
         m_cool -= dt;
         if (m_sense.sweat() > 0 && m_cool <= 0 && c.mayAct()) {
             c.play([](Playground* pg) { return makeCooling(pg); });
-            m_cool = c.fast() ? 60 : 15 * 60;
+            m_cool = c.fast() ? 60 : 45 * 60;
         }
         blame(dt, c);
     }
@@ -82,7 +82,7 @@ public:
             seen += std::max(0.0, p.cpu - was.value(p.pid, p.cpu));
         for (int i = 0; i < std::min<int>(10, int(after.size())); ++i)
             titled += !Health::detail(after[i].pid, after[i].born).title.isEmpty();
-        return QStringLiteral("okundu=%1 cekirdek=%2 yuk=%%3 bellek=%%4/%5MB program=%6 bakilanlarin_yuku=%7sn adi_olan=%8/10 onde=%9")
+        return QStringLiteral("okundu=%1 cekirdek=%2 yuk=%3 bellek=%4/%5MB program=%6 bakilanlarin_yuku=%7sn adi_olan=%8/10 onde=%9")
             .arg(int(a.ok && b.ok)).arg(total, 0, 'f', 1).arg(total > 0 ? 100 * (total - b.idle + a.idle) / total : -1, 0, 'f', 0)
             .arg(b.memory).arg(b.memorySize >> 20).arg(after.size()).arg(seen, 0, 'f', 1).arg(titled).arg(a.front.isEmpty() ? 0 : 1);
     }
