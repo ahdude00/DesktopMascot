@@ -24,7 +24,7 @@ public:
         const double x1 = m_x0 + m_dir * (reach() + kSide - 20) * S, x2 = m_x0 - m_dir * (kSide - 20) * S;
         for (PropWindow** w : {&m_back, &m_front}) {
             *w = makeWindow();
-            (*w)->setArea(QRectF(std::min(x1, x2), m_G - kTall * S, std::abs(x1 - x2), (kTall + 6) * S));
+            (*w)->setArea(QRectF(std::min(x1, x2), m_G - tall() * S, std::abs(x1 - x2), (tall() + 6) * S));
         }
         m_back->paintFn = [this](QPainter& p) { scene(p, false); };
         m_front->paintFn = [this](QPainter& p) { scene(p, true); };
@@ -74,6 +74,7 @@ protected:
     static constexpr double kSide = 130, kTall = 290;
 
     virtual double reach() const = 0; // sahnenin m_dir yönünde uzandığı yer, birim
+    virtual double tall() const { return kTall; } // sahnenin boyu
     virtual void opened() = 0;
     virtual bool act(double dt) = 0;  // bitince true
     virtual void draw(QPainter& p, bool front) const = 0;
