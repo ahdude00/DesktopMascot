@@ -3,6 +3,7 @@
 #include "Drives.h"
 #include "Job.h"
 #include "PetWindow.h"
+#include "PlayCore.h"
 #include "Reflex.h"
 
 #include <QSettings>

@@ -118,10 +118,12 @@ HWND g_ear = nullptr;
 
 LRESULT CALLBACK heard(HWND h, UINT msg, WPARAM w, LPARAM l)
 {
-    if (msg == WM_DEVICECHANGE && (w == DBT_DEVICEARRIVAL || w == DBT_DEVICEREMOVECOMPLETE) && l
+    if (msg != WM_DEVICECHANGE)
+        return DefWindowProcW(h, msg, w, l);
+    if ((w == DBT_DEVICEARRIVAL || w == DBT_DEVICEREMOVECOMPLETE) && l
         && reinterpret_cast<const DEV_BROADCAST_HDR*>(l)->dbch_devicetype == DBT_DEVTYP_VOLUME)
         ++g_changes;
-    return DefWindowProcW(h, msg, w, l);
+    return TRUE; // "çıkarayım mı?" diye de sorar: hiç engel olmaz
 }
 
 } // namespace
