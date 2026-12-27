@@ -120,9 +120,6 @@ jobs:
           Add-Type -AssemblyName System.Drawing
           $r = New-Object Drawing.Bitmap 480, 240; [Drawing.Graphics]::FromImage($r).Clear([Drawing.Color]::Red); $r.Save("$masa\yatik.png")
           Start-Sleep 4
-          $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--icons-test', "$PWD\deneme\simgeler.txt" -PassThru
-          if (-not $p.WaitForExit(30000) -or $p.ExitCode) { throw "--icons-test çalışmadı" }
-          $bizim = @(Get-Content deneme\simgeler.txt | ForEach-Object { , [int[]]($_ -split ' ') })
           Add-Type -Namespace W -Name U -MemberDefinition @'
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr p, IntPtr a, string c, string t);
             [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
@@ -137,7 +134,15 @@ jobs:
             }
           }
           if ($liste -eq $yok) { Write-Host "::warning::Bu makinede masaüstü görünümü yok, simgeler denenemedi"; exit 0 }
-          $sayi = [int][W.U]::SendMessageW($liste, 0x1004, $yok, $yok)            # LVM_GETITEMCOUNT
+          # Windows o sırada masaüstüne simge ekliyor olabilir: sayılar tutmazsa ikisi de yeniden okunur
+          foreach ($deneme in 1..4) {
+            $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--icons-test', "$PWD\deneme\simgeler.txt" -PassThru
+            if (-not $p.WaitForExit(30000) -or $p.ExitCode) { throw "--icons-test çalışmadı" }
+            $bizim = @(Get-Content deneme\simgeler.txt | ForEach-Object { , [int[]]($_ -split ' ') })
+            $sayi = [int][W.U]::SendMessageW($liste, 0x1004, $yok, $yok)            # LVM_GETITEMCOUNT
+            if ($bizim.Count -eq $sayi) { break }
+            "  Gardi $($bizim.Count), Windows ${sayi}: yeniden"; Start-Sleep 5
+          }
           $aralik = [int64][W.U]::SendMessageW($liste, 0x1033, $yok, $yok)        # LVM_GETITEMSPACING
           $en = $aralik -band 0xffff
           "Gardi: $($bizim.Count) simge, Windows: $sayi, ızgara: $en x $($aralik -shr 16)"
