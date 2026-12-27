@@ -592,8 +592,11 @@ void Robot::armAngles(double& aL, double& aR) const
         aR += (150 + std::sin(m_time * 13) * 24 - aR) * k;
     }
     if (armPose > 0) {
-        double& a = heldSide < 0 ? aL : aR;
-        a += (armAngle - a) * std::min(1.0, armPose);
+        const double k = std::min(1.0, armPose);
+        if (armBoth || heldSide < 0)
+            aL += (armAngle - aL) * k;
+        if (armBoth || heldSide >= 0)
+            aR += (armAngle - aR) * k;
     }
     if (grab > 0) {
         // Tutan kol yana-yukarı uzanır ve çekiştirirken titrer; öbür kol da gayretle kalkar.
