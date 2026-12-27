@@ -346,7 +346,7 @@ jobs:
             if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "--sort-test bitmedi: $klasor" }
             $script:cikti = @(Get-Content "deneme\duzen-$yol.txt"); $p.ExitCode
           }
-          function Var($yol, [string[]]$kalip, [string[]]$yok = @()) {
+          function Denetle($yol, [string[]]$kalip, [string[]]$yok = @()) {
             foreach ($r in $kalip) { if (-not ($cikti -match $r)) { throw "${yol}: beklenen yok: $r" } }
             foreach ($r in $yok) { if ($cikti -match $r) { throw "${yol}: olmamalıydı: $r" } }
           }
@@ -356,10 +356,10 @@ jobs:
             if ($kod -ne 0 -or $cikti[-1] -ne 'ayni') { throw "$yol geri alınınca başa dönmedi: $kod" }
             if (-not (Test-Path "$k\gizli.jpg") -or (Get-ChildItem $baska)) { throw "$yol dokunmaması gerekene dokundu" }
             switch ($yol) {
-              'tur' { Var $yol 'Resimler/ \(var\): .*a\.jpg.*IMG_1\.aae.*IMG_1\.jpg.*IMG_1\.mov', '^duzenle: tamam=1' '^  Belgeler/' }
-              'tarih' { Var $yol '^  2025-08 Ağustos/: IMG_1\.aae \| IMG_1\.jpg \| IMG_1\.mov', '^  2026-04 Nisan/: IMG_20260412' '^  [^ ].*/.*kilitli' }
-              'akraba' { Var $yol '^  Teklif Acme/: .*SON 🎉.*v1.*v2' }
-              'kopya' { Var $yol '^  Kopyalar/: rapor \(1\)\.pdf$' '^  Kopyalar/.*(bulut|baska|tek|ikinci)' }
+              'tur' { Denetle $yol 'Resimler/ \(var\): .*a\.jpg.*IMG_1\.aae.*IMG_1\.jpg.*IMG_1\.mov', '^duzenle: tamam=1' '^  Belgeler/' }
+              'tarih' { Denetle $yol '^  2025-08 Ağustos/: IMG_1\.aae \| IMG_1\.jpg \| IMG_1\.mov', '^  2026-04 Nisan/: IMG_20260412' '^  [^ ].*/.*kilitli' }
+              'akraba' { Denetle $yol '^  Teklif Acme/: .*SON 🎉.*v1.*v2' }
+              'kopya' { Denetle $yol '^  Kopyalar/: rapor \(1\)\.pdf$' '^  Kopyalar/.*(bulut|baska|tek|ikinci)' }
             }
           }
           $kilit.Close()
