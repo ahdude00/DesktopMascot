@@ -356,7 +356,29 @@ jobs:
           $null = Bitir $p
           Satir 'usb.txt' '^haberci=1 haber=[1-9]\d*$'
 
-      - name: Pencere dizme ve gece görünümü
+      - name: Gece görünümü
+        run: |
+          $gardi = "$env:RUNNER_TEMP\Gardi\Gardi.exe"
+          function Calis([string[]]$arg) { $p = Start-Process $gardi $arg -PassThru; if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "$arg bitmedi" }; $p.ExitCode }
+          # Gece: koyuya çevirip geri almalı; izinsiz dokunmamalı
+          $r = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          New-Item $r -Force -ErrorAction Ignore | Out-Null
+          function Yaz($a, $b) { Set-ItemProperty $r AppsUseLightTheme $a -Type DWord; Set-ItemProperty $r SystemUsesLightTheme $b -Type DWord }
+          function Hal { $x = Get-ItemProperty $r; "$($x.AppsUseLightTheme) $($x.SystemUsesLightTheme)" }
+          Yaz 1 1
+          if ((Calis '--night-test', "$PWD\deneme\gece0.txt") -ne 1 -or (Hal) -ne '1 1') { throw "İzinsiz değiştirdi" }
+          $env:GARDI_GECE_DENEME = '1'
+          $kod = Calis '--night-test', "$PWD\deneme\gece.txt"
+          Remove-Item Env:GARDI_GECE_DENEME
+          $s = Get-Content deneme\gece.txt; Write-Host 'gece denemesi:'; $s | Write-Host
+          if ($kod -ne 0 -or $s[-1] -ne 'ayni' -or (Hal) -ne '1 1') { throw "Gece görünümü: $kod, $(Hal)" }
+          # Gece kaldırılırsa Windows koyu kalmamalı
+          $q = 'HKCU:\Software\myGuard\Gardi\gece'; New-Item $q -Force | Out-Null
+          Set-ItemProperty $q degistirdim '1 1 0 0'; Yaz 0 0
+          $null = Calis '--claude-disconnect'
+          if ((Hal) -ne '1 1' -or (Get-ItemProperty $q -ErrorAction Ignore).degistirdim) { throw "Kaldırırken geri almadı: $(Hal)" }
+
+      - name: Pencere dizme
         run: |
           $gardi = "$env:RUNNER_TEMP\Gardi\Gardi.exe"
           function Calis([string[]]$arg) { $p = Start-Process $gardi $arg -PassThru; if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "$arg bitmedi" }; $p.ExitCode }
@@ -388,23 +410,17 @@ jobs:
           if ($once -ne $sonra) { throw "Başka pencere oynadı: $once -> $sonra" }
           if ($kod -ne 0 -or $s[-1] -ne 'hepsi tamam') { throw "Pencereler: $kod" }
 
-          # Gece: koyuya çevirip geri almalı; izinsiz dokunmamalı
-          $r = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-          New-Item $r -Force -ErrorAction Ignore | Out-Null
-          function Yaz($a, $b) { Set-ItemProperty $r AppsUseLightTheme $a -Type DWord; Set-ItemProperty $r SystemUsesLightTheme $b -Type DWord }
-          function Hal { $x = Get-ItemProperty $r; "$($x.AppsUseLightTheme) $($x.SystemUsesLightTheme)" }
-          Yaz 1 1
-          if ((Calis '--night-test', "$PWD\deneme\gece0.txt") -ne 1 -or (Hal) -ne '1 1') { throw "İzinsiz değiştirdi" }
-          $env:GARDI_GECE_DENEME = '1'
-          $kod = Calis '--night-test', "$PWD\deneme\gece.txt"
-          Remove-Item Env:GARDI_GECE_DENEME
-          $s = Get-Content deneme\gece.txt; Write-Host 'gece denemesi:'; $s | Write-Host
-          if ($kod -ne 0 -or $s[-1] -ne 'ayni' -or (Hal) -ne '1 1') { throw "Gece görünümü: $kod, $(Hal)" }
-          # Gece kaldırılırsa Windows koyu kalmamalı
-          $q = 'HKCU:\Software\myGuard\Gardi\gece'; New-Item $q -Force | Out-Null
-          Set-ItemProperty $q degistirdim '1 1 0 0'; Yaz 0 0
-          $null = Calis '--claude-disconnect'
-          if ((Hal) -ne '1 1' -or (Get-ItemProperty $q -ErrorAction Ignore).degistirdim) { throw "Kaldırırken geri almadı: $(Hal)" }
+      - name: Boşta işlemci yükü
+        run: |
+          # Bütün huylar açıkken, hiçbir şey olmazken; kar kapalı. Tek çekirdeğin yüzdesi
+          $q = 'HKCU:\Software\myGuard\Gardi'; New-Item "$q\newyear", "$q\hatch" -Force | Out-Null
+          Set-ItemProperty "$q\newyear" on 'false'
+          $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" -PassThru
+          Start-Sleep 25
+          $o = 1..4 | ForEach-Object { $p.Refresh(); $a = $p.TotalProcessorTime.TotalSeconds; Start-Sleep 6; $p.Refresh(); '{0:n1}' -f (($p.TotalProcessorTime.TotalSeconds - $a) / 6 * 100) }
+          if ($p.HasExited) { throw "Gardi kapandı" }
+          $p.Refresh(); Write-Host "bosta yuk: $($o -join ' ') yuzde, bellek $([int]($p.WorkingSet64 / 1MB)) MB, tutamac $($p.HandleCount), is parcacigi $($p.Threads.Count)"
+          Stop-Process $p; Remove-Item $q -Recurse -Force
 
       - name: Karın işlemci yükü
         run: |
