@@ -26,7 +26,7 @@ struct Task {
 
 struct Move {
     QString name, to;     // to: "Resimler/a (2).jpg"
-    FileSys::Entry was;
+    FileSys::Stamp was;
 };
 
 struct Plan {
