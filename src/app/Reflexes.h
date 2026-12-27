@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Reflex.h"
+#include "Ring.h"
 
 #include <QStringList>
 #include <vector>
@@ -26,6 +27,7 @@ public:
     void simulate(ReflexCtx& c);       // uygun olur olmaz
     void fillMenu(QMenu& m);           // "Kendiliğinden yaptıkları"; gösterilecek bir şey yoksa boş kalır
     void fillTrials(QMenu& m);
+    QList<Ring::Item> ringItems(); // huyların halkaya koydukları ("Eski yerine")
 
     std::optional<Mood> mood() const { return m_mood; }
     bool hushed() const;

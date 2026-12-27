@@ -28,6 +28,8 @@ public:
         bool enabled = true;
         QString group = {};    // doluysa bu adlı alt menüde durur
         bool ticked = false;   // yanında işaret
+        QString icon = {};     // doluysa, kullanılabilirken Gardi'nin halkasında da durur
+        QString brief = {};    // oradaki kısa adı
     };
 
     virtual ~Reflex() = default;
