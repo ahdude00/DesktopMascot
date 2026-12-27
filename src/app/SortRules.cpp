@@ -273,6 +273,7 @@ std::optional<Root> rootOf(const QString& name)
         {tail(QStringLiteral("(?:^|P+)[(\\[]?(?:\\d{4}P\\d{1,2}(?:P\\d{1,2})?|\\d{1,2}P\\d{1,2}P\\d{2,4}|(?:") + kMonths + QStringLiteral(")(?:P*\\d{4})?)[)\\]]?$")), false},
         {tail(QStringLiteral("(?:^|P+)[(\\[]?(?:no ?)?\\d{1,16}[)\\]]?$")), false},
         {tail(QStringLiteral("(?<=[a-z]{3})\\d{1,4}$")), false},
+        {tail(QStringLiteral("(?:P*[\\p{So}\\p{Sk}\\x{200D}\\x{FE0F}])+$")), false}, // emoji
         {tail(QStringLiteral("P+$")), false},
     };
     Root out;
