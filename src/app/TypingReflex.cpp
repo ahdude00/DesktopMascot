@@ -20,8 +20,10 @@ using namespace PlayKit;
 
 namespace {
 
-constexpr int kGoal = 3000; // bu kadar vuruşta bir hediye
 constexpr int kCaps = Sculpt::kCaps, kItems = kCaps + Sculpt::kGlasses;
+
+// Sıradaki hediye kaç vuruşta gelir: ilki 1500, her kazanılandan sonra 750 fazla, sonuncusu 12000; hepsi yaklaşık yüz bin
+constexpr int goalAfter(int won) { return 1500 + 750 * won; }
 
 // Sıraları Sculpt'takiyle aynı ve ayarlarda saklanır; yenisi sona eklenir
 QString nameOf(int item)
@@ -32,6 +34,11 @@ QString nameOf(int item)
         QStringLiteral("Silindir şapka"),  QStringLiteral("Çiçek tacı"),     QStringLiteral("Kovboy şapkası"), QStringLiteral("Viking miğferi"),
         QStringLiteral("Yuvarlak gözlük"), QStringLiteral("Kırmızı gözlük"), QStringLiteral("Monokl")};
     return names.value(item);
+}
+
+QString giftLine(int item, bool last)
+{
+    return (last ? QStringLiteral("%1! Hepsi tamam, koleksiyon benim 🎉") : QStringLiteral("Sen yazdın, ben kazandım: %1 ✨")).arg(nameOf(item));
 }
 
 // 3'ü, 6'sı…
@@ -206,8 +213,7 @@ public:
             sfx(Sound::Fx::Tada, 1.1, .7);
             feel(Mood::Happy, 5);
             robot().squashImpulse(3.4);
-            say(m_last ? QStringLiteral("%1! Hepsi tamam, koleksiyon benim 🎉").arg(nameOf(m_item))
-                       : QStringLiteral("Sen yazdın, ben kazandım: %1 ✨").arg(nameOf(m_item)), 4500);
+            say(giftLine(m_item, m_last), 4500);
             if (m_last)
                 burst(head(), 70);
         }
@@ -353,6 +359,7 @@ public:
             if (const int i = x.toInt(); i >= 0 && i < kItems && std::find(m_order.begin(), m_order.end(), i) == m_order.end())
                 m_order.push_back(i);
         m_won = std::clamp(s.value(QStringLiteral("yazma/kazanilan")).toInt(), 0, int(m_order.size()));
+        m_count = std::min(m_count, most());
         shuffleRest();
         m_cap = owned(s.value(QStringLiteral("yazma/sapka"), -1).toInt());
         m_glass = owned(s.value(QStringLiteral("yazma/gozluk"), -1).toInt());
@@ -367,6 +374,7 @@ public:
         m_on = on;
         m_meter.reset();
         m_recent.clear();
+        m_line.clear();
         if (!on)
             save();
     }
@@ -382,6 +390,8 @@ public:
         else if (m_on)
             enjoy(dt, c);
         m_beat->over = c.claude() && m_demo < 0;
+        if (!m_line.isEmpty() && (c.offer(m_line, 4500) || (m_lineT -= dt) <= 0))
+            m_line.clear();
         m_showT = std::max(0.0, m_showT - dt);
         m_partyT = std::max(0.0, m_partyT - (m_showT > 0 ? 0 : dt));
         if ((m_dayT -= dt) <= 0) { // yenisini kazandığı gün takar, ertesi gün kendi seçtiğine döner
@@ -401,7 +411,7 @@ public:
         QList<Action> out;
         out.append({QStringLiteral("%1 şapkanın %2, %3 gözlüğün %4").arg(kCaps).arg(withSuffix(count(true))).arg(kItems - kCaps).arg(withSuffix(count(false))), [] {}, false, group});
         if (m_won < kItems)
-            out.append({QStringLiteral("Sıradakine yaklaşık %1 tuş kaldı").arg(std::max(0, kGoal - m_count)), [] {}, false, group});
+            out.append({QStringLiteral("Sıradakine yaklaşık %1 tuş kaldı").arg(std::max(0, goalAfter(m_won) - m_count)), [] {}, false, group});
         const auto rows = [&](bool caps, const QString& none) {
             if (count(caps) == 0)
                 return;
@@ -429,7 +439,7 @@ public:
         const QPoint at = QCursor::pos();
         return QStringLiteral("songirdi=%1 bosta=%2sn imlec=%3,%4 faretusu=%5 sayac=%6/%7 kazanilan=%8/%9")
             .arg(WinSys::lastInput()).arg(WinSys::idleSeconds(), 0, 'f', 1).arg(at.x()).arg(at.y()).arg(int(WinSys::mouseButtonDown()))
-            .arg(m_count).arg(kGoal).arg(m_won).arg(kItems);
+            .arg(m_count).arg(goalAfter(std::min(m_won, kItems - 1))).arg(m_won).arg(kItems);
     }
 
 private:
@@ -463,13 +473,15 @@ private:
         s.setValue(QStringLiteral("yazma/gun"), m_day.toString(Qt::ISODate));
     }
 
+    // Hiç ara vermeden yazarsan en çok bir sonraki hediye de dolar, ötesi birikmez
+    int most() const { return goalAfter(m_won) + (m_won + 1 < kItems ? goalAfter(m_won + 1) : 0); }
     void stroke()
     {
         ++m_beat->hits;
         m_recent.push_back(m_t);
         if (m_won >= kItems)
             return;
-        m_count = std::min(m_count + 1, 2 * kGoal);
+        m_count = std::min(m_count + 1, most());
         if (m_count % 50 == 0)
             save();
     }
@@ -479,9 +491,9 @@ private:
         while (!m_recent.empty() && m_t - m_recent.front() > 10)
             m_recent.pop_front();
         // Hediye, sen yazmaya ara verince gelir; hiç ara vermiyorsan on dakika sonra sessizce
-        if (m_won < kItems && m_count >= kGoal) {
+        if (m_won < kItems && m_count >= goalAfter(m_won)) {
             m_waited += dt;
-            if (!c.playing() && (c.user() != Mind::User::Focused || m_waited > 600) && c.mayAct())
+            if (m_showT <= 0 && !c.playing() && (c.user() != Mind::User::Focused || m_waited > 600) && c.mayAct())
                 gift(c);
             return;
         }
@@ -496,8 +508,8 @@ private:
     void gift(ReflexCtx& c)
     {
         const int item = m_order[size_t(m_won)];
+        m_count -= goalAfter(m_won);
         ++m_won;
-        m_count -= kGoal;
         m_waited = 0;
         m_new = item;
         m_day = c.now().date();
@@ -516,8 +528,11 @@ private:
             if (last)
                 m_partyT = 60;
         };
-        if (!c.play([item, last, worn](Playground* pg) { return std::make_unique<Unboxing>(pg, item, last, worn); }, [worn](bool) { worn(); }))
-            worn();
+        if (!c.play([item, last, worn](Playground* pg) { return std::make_unique<Unboxing>(pg, item, last, worn); }, [worn](bool) { worn(); })) {
+            worn(); // kutuya yer yok (dar bir pencerenin üstünde, kenarda): gösterisiz takar, sözünü yine söyler
+            m_line = giftLine(item, last);
+            m_lineT = 20;
+        }
     }
 
     void demo(double dt, ReflexCtx& c)
@@ -585,6 +600,8 @@ private:
     double m_t = 0, m_dayT = 0, m_waited = 0, m_drumT = 20;
     double m_showT = 0, m_partyT = 0; // yeni şapkayı her şeyin önünde gösterir; sonuncusundan sonra parti
     int m_flying = -1;                // kutudan çıkmış, başına geliyor
+    QString m_line;                   // söylenmeyi bekleyen söz ve ne kadar daha beklenir
+    double m_lineT = 0;
     std::deque<double> m_recent;      // son on saniyedeki vuruşlar
     int m_demo = -1, m_demoStep = 0;
     double m_demoT = 0;
