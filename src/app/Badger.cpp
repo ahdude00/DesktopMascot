@@ -356,6 +356,8 @@ double Badger::voice(Sound::Fx fx) const
     case Sound::Fx::Sigh:
     case Sound::Fx::Hi:
     case Sound::Fx::Snore:
+    case Sound::Fx::Burp:
+    case Sound::Fx::Sneeze:
         return .68;
     default:
         return 1;

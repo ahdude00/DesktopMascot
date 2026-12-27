@@ -178,6 +178,7 @@ void Robot::update(double dt)
         target.mouthW = target.mouthW * (1 - .25 * k);
     }
     approach(m_p, target, 1 - std::exp(-dt * 9));
+    m_p.mouthOpen = std::max(m_p.mouthOpen, gape);
 
     if (!d.noBlink) {
         m_nextBlink -= dt;
@@ -563,7 +564,7 @@ double Robot::shoulderX() const { return Body::kShoulderX + 8 * cond.bloat; }
 double Robot::gathered() const
 {
     const double growl = std::pow(std::max(0.0, std::sin(m_time * 1.1)), .5) * cond.hunger;
-    return std::max(cond.tiptoe, growl);
+    return std::max({cond.tiptoe, growl, hug});
 }
 
 void Robot::armAngles(double& aL, double& aR) const

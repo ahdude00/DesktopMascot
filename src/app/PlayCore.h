@@ -158,7 +158,7 @@ public:
         r.held = Held::None;
         r.heldSide = 1;
         r.bouquet.clear();
-        r.armPose = r.kick = r.shades = r.earCup = r.hat = 0;
+        r.armPose = r.kick = r.shades = r.earCup = r.hat = r.gape = r.hug = 0;
         r.heading = 0;
         r.sitting = r.digging = false;
         r.beast.bend = r.beast.spin = r.beast.flat = r.beast.dance = 0;

@@ -41,6 +41,10 @@ enum class Fx {
     Gull,    // martı
     Roar,    // tribün coşkusu: "duyamıyorum!" deyince kabaran uğultu ve alkış
     Whoosh,  // süpürgeyle hızla geçerken rüzgâr
+    Crunch,  // kıtır kıtır yeme
+    Burp,    // geğirme
+    Sniff,   // koklama: iki kısa çekiş
+    Sneeze,  // hapşırma: "ha… hapşu!"
     Count
 };
 

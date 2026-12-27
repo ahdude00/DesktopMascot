@@ -5,6 +5,7 @@
 #include "ClaudeBridge.h"
 #include "ClaudeSetup.h"
 #include "DesktopIcons.h"
+#include "Drives.h"
 #include "Mind.h"
 #include "PetWindow.h"
 #include "Play.h"
@@ -30,7 +31,9 @@
 #include <QSystemTrayIcon>
 #include <QTemporaryDir>
 #include <QTextStream>
+#include <QThread>
 #include <QTimer>
+#include <algorithm>
 #include <cmath>
 #include <ctime>
 #include <map>
@@ -690,6 +693,48 @@ int tidyTest(const QString& dir, const QString& path)
     return back ? 0 : 2;
 }
 
+// Yalnızca derleme sunucusu için: ÇÖP KUTUSUNU GERÇEKTEN BOŞALTIR. GARDI_COP_DENEME=1 değilse hiçbir şey yapmaz.
+// Bakmakla boşaltmak arasında verilen süre kadar bekler: o sırada çöpe bir şey atılırsa dokunmamalı.
+int trashTest(const QString& path, int waitMs)
+{
+    QFile out(path);
+    if (qgetenv("GARDI_COP_DENEME") != "1" || !out.open(QIODevice::WriteOnly | QIODevice::Text))
+        return 3;
+    const auto write = [&out](const char* what, const QVector<Drives::Bin>& all) {
+        const Trash::Sum s = Trash::sum(all);
+        QString line = QStringLiteral("%1: oge=%2 bayt=%3").arg(QLatin1String(what)).arg(s.items).arg(s.bytes);
+        for (const Drives::Bin& b : all)
+            line += QStringLiteral(" %1%2/%3").arg(b.drive).arg(b.items).arg(b.names.size());
+        out.write((line + QLatin1Char('\n')).toUtf8());
+        out.flush();
+    };
+    const QVector<Drives::Bin> asked = Drives::bins();
+    write("once", asked);
+    QThread::msleep(quint32(std::max(0, waitMs)));
+    const Trash::Emptied e = Trash::empty(asked);
+    static const char* const how[] = {"olmadi", "degismis", "zaten-bos", "bosaldi"};
+    out.write(QStringLiteral("sonuc: %1 oge=%2 bayt=%3 kalan=%4\n").arg(QLatin1String(how[int(e.how)])).arg(e.freed.items).arg(e.freed.bytes).arg(int(e.left)).toUtf8());
+    write("sonra", Drives::bins());
+    return 0;
+}
+
+// Verilen süre boyunca takılan/çıkarılan sürücü haberlerini sayar, sonunda takılı bellekleri yazar.
+int usbTest(const QString& path, int seconds)
+{
+    QFile out(path);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Text))
+        return 1;
+    const bool ear = Drives::watch(true);
+    QTimer::singleShot(seconds * 1000, qApp, &QCoreApplication::quit);
+    QCoreApplication::exec();
+    QString line = QStringLiteral("haberci=%1 haber=%2").arg(int(ear)).arg(Drives::changes());
+    for (const Drives::Stick& s : Drives::sticks())
+        line += QStringLiteral(" %1/%2").arg(s.drive).arg(s.device);
+    Drives::watch(false);
+    out.write((line + QLatin1Char('\n')).toUtf8());
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char* argv[])
@@ -759,6 +804,12 @@ int main(int argc, char* argv[])
     //   Gardi.exe --tidy-test klasor cikti.txt   (klasörü yaşa bakmadan toplar, geri alır, ikisini de yazar)
     if (const qsizetype i = args.indexOf(QStringLiteral("--tidy-test")); i >= 0 && i + 2 < args.size())
         return tidyTest(args.at(i + 1), args.at(i + 2));
+    //   Gardi.exe --trash-test cikti.txt [ms]   (derleme sunucusu için; trashTest'e bak)
+    if (const qsizetype i = args.indexOf(QStringLiteral("--trash-test")); i >= 0 && i + 1 < args.size())
+        return trashTest(args.at(i + 1), args.value(i + 2).toInt());
+    //   Gardi.exe --usb-test cikti.txt saniye   (o sırada bir sürücü takılıp çıkarılır)
+    if (const qsizetype i = args.indexOf(QStringLiteral("--usb-test")); i >= 0 && i + 2 < args.size())
+        return usbTest(args.at(i + 1), args.at(i + 2).toInt());
     //   Gardi.exe --claude-connect | --claude-disconnect   (ikincisini kaldırma programı da çağırır)
     for (const bool on : {true, false})
         if (args.contains(on ? QStringLiteral("--claude-connect") : QStringLiteral("--claude-disconnect"))) {

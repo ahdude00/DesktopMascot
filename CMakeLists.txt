@@ -52,6 +52,8 @@ add_executable(Gardi WIN32
     src/app/FileSys.h src/app/FilesWin.cpp src/app/Tidy.h src/app/Tidy.cpp
     src/app/DiskScan.h src/app/DiskScan.cpp src/app/FilesPlay.h src/app/FilesPlay.cpp
     src/app/DiskCard.h src/app/DiskCard.cpp src/app/FilesReflex.cpp src/app/DiskReflex.cpp
+    src/app/Drives.h src/app/DrivesWin.cpp src/app/Trash.cpp src/app/TrashReflex.cpp src/app/UsbReflex.cpp
+    src/app/DrivePlay.h src/app/DrivePlay.cpp src/app/PlayStage.h
     src/app/Tree.h src/app/Tree.cpp
     src/app/Snow.h src/app/Snow.cpp
     src/app/Arrange.h src/app/Arrange.cpp

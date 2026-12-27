@@ -152,6 +152,8 @@ public:
     double earCup = 0;           // 0..1: kolları uzayıp iki elini kulaklarına götürür (Icardi sevinci)
     double desk = 0;             // 0..1: önünde küçük bir masa ve dizüstü bilgisayar, yazı yazar
     double deskGaze = 0;         // 0..1: gözleri ekranda (başını kaldırınca 0)
+    double gape = 0;             // 0..1: ağzını açar (yerken, geğirirken, hapşırırken)
+    double hug = 0;              // 0..1: iki kolunu önünde toplar (kucağındakini tutar)
     double drum = 0;             // 0..1: önünde küçük davullar; sen yazdıkça tıkırdatır
     void tap(int side) { m_tap[side > 0] = 1; }
     double tapping(int side) const { return m_tap[side > 0]; } // eli havada 1 .. davulun üstünde 0

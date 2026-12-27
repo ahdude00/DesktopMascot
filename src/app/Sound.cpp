@@ -434,6 +434,43 @@ void whoosh(Buf& b, double p)
     add(b, {.15, .8, path({{0, 700 * p}, {.5, 1100 * p}, {1, 600 * p}}), .06, Timbre::Pure, .2, .3});
 }
 
+void crunch(Buf& b, double p)
+{
+    for (int i = 0; i < 3; ++i) {
+        const double t = i * rnd(.05, .065);
+        noise(b, t, .045, .5 - i * .1, 2600 * p, i % 2 == 1, [](double u) { return std::pow(1 - u, 2); });
+        add(b, {t, .04, glide(230 * p, 120 * p), .22, Timbre::Buzz, .002, .02});
+    }
+}
+
+void burp(Buf& b, double p)
+{
+    // Kalın başlar, baloncuklu titreyerek yükselip alçalır; sonunda küçük, memnun bir "ah"
+    const Curve bubbles = [](double u) { return std::sin(kPi * std::pow(u, .6)) * (.35 + .65 * std::abs(std::sin(kPi * 13 * (u + .25 * u * u)))); };
+    const Curve tune = path({{0, 105 * p}, {.25, 175 * p}, {.6, 150 * p}, {1, 82 * p}});
+    add(b, {0, .62, tune, .5, Timbre::Buzz, .015, .12, 27, .1, bubbles});
+    add(b, {0, .62, [tune](double u) { return tune(u) * 2.6; }, .16, Timbre::Robo, .02, .15, 27, .08, bubbles});
+    noise(b, 0, .6, .22, 900 * p, false, bubbles);
+    add(b, {.74, .22, glide(560 * p, 400 * p), .16, Timbre::Soft, .03, .12});
+}
+
+void sniff(Buf& b, double p)
+{
+    for (int i = 0; i < 2; ++i) {
+        noise(b, i * .16, .11, .45, 2300 * p, true, [](double u) { return .25 + .75 * u; });
+        add(b, {i * .16, .1, glide(620 * p, 980 * p), .07, Timbre::Pure, .02, .02});
+    }
+}
+
+void sneeze(Buf& b, double p)
+{
+    noise(b, 0, .3, .16, 2200 * p, true, [](double u) { return u; }); // içine çeker
+    add(b, {0, .3, glide(430 * p, 820 * p), .28, Timbre::Soft, .05, .03});
+    noise(b, .4, .3, .75, 4200 * p, true, [](double u) { return std::pow(1 - u, 1.6); }); // hap-şu!
+    add(b, {.38, .1, glide(980 * p, 640 * p), .5, Timbre::Robo, .003, .04});
+    add(b, {.47, .26, glide(700 * p, 330 * p), .38, Timbre::Soft, .01, .16});
+}
+
 struct FxDef {
     const char* name;
     void (*make)(Buf&, double);
@@ -477,6 +514,10 @@ const std::array<FxDef, size_t(Fx::Count)>& defs()
         {"Martı", gull, .3, 8000},
         {"Tribün", roar, .6, 3000},
         {"Rüzgâr", whoosh, .4, 1500},
+        {"Kıtırtı", crunch, .4, 90},
+        {"Geğirme", burp, .7, 1500},
+        {"Koklama", sniff, .4, 250},
+        {"Hapşırma", sneeze, .6, 1500},
     }};
     return d;
 }

@@ -9,6 +9,8 @@ std::unique_ptr<Reflex> makeMusic();
 std::unique_ptr<Reflex> makePause();
 std::unique_ptr<Reflex> makeMeeting();
 std::unique_ptr<Reflex> makeTyping();
+std::unique_ptr<Reflex> makeTrash();
+std::unique_ptr<Reflex> makeUsb();
 
 std::vector<std::unique_ptr<Reflex>> allReflexes()
 {
@@ -20,5 +22,7 @@ std::vector<std::unique_ptr<Reflex>> allReflexes()
     all.push_back(makePause());
     all.push_back(makeMeeting());
     all.push_back(makeTyping());
+    all.push_back(makeTrash());
+    all.push_back(makeUsb());
     return all;
 }
