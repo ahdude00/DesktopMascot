@@ -130,17 +130,17 @@ QVector<Place> plan(const World& w, int screen, int most)
 {
     if (screen < 0 || screen >= w.screens.size())
         return {};
+    if (std::any_of(w.windows.begin(), w.windows.end(), [screen](const Window& x) { return x.screen == screen && x.full; }))
+        return {};
     const Screen& s = w.screens[screen];
     const int gap = int(std::lround(8 * s.scale));
     const QRect work = s.work.adjusted(gap, gap, -gap, -gap);
-    const QSize small(int(320 * s.scale), int(220 * s.scale)); // bundan küçüğü kullanışsızdır
+    const QSize tiny(int(320 * s.scale), int(220 * s.scale)); // bundan küçüğü kullanışsızdır
     std::vector<int> pick;
     std::vector<QSize> least;
     for (int i = 0; i < int(w.windows.size()) && int(pick.size()) < most; ++i) {
         const Window& x = w.windows[i];
-        if (x.screen == screen && x.full)
-            return {};
-        const QSize need = x.least.expandedTo(small);
+        const QSize need = x.least.expandedTo(tiny);
         if (x.screen != screen || !x.movable || need.width() > work.width() || need.height() > work.height())
             continue;
         pick.push_back(i);

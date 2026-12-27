@@ -92,6 +92,7 @@ public:
             const double k = smooth(m_t / .5);
             m_lift = true;
             m_p = {spot(0, 0).x(), lerp(m_G, spot(0, 0).y(), k)};
+            r.beast.turnTo = dir;
             pet->glance({dir * .5, -.8}, .2);
             if (m_t > .5)
                 enter(St::Heave);
@@ -475,6 +476,8 @@ protected:
     {
         Robot& r = robot();
         r.stretch = -(m_animal ? .05 : .09) * k;
+        if (m_animal && m_bows)
+            r.beast.flat = .42 * k; // ön ayaklarını uzatıp eğilir
         r.air = std::max(r.air, m_animal ? 0 : k);
     }
 
@@ -482,6 +485,7 @@ protected:
     double m_G = 0, m_x0 = 0, m_t = 0, m_fade = 1;
     std::function<void()> m_switched;
     const bool m_animal;
+    bool m_bows = false;
 
 private:
     void scene(QPainter& p, bool front) const
@@ -698,14 +702,18 @@ public:
 private:
     static constexpr double kRise = 1.5, kShine = 2.9, kEnd = 5.6;
 
-    void opened() override { face(Mood::Sleepy); }
+    void opened() override
+    {
+        face(Mood::Sleepy);
+        m_bows = true;
+    }
     bool act(double dt) override
     {
         Robot& r = robot();
         const auto passed = [this, dt](double a) { return m_t >= a && m_t - dt < a; };
         // Önce uzun bir gerinme
         const double s = clampd((m_t - .25) / 1.1, 0, 1);
-        double up = std::sin(kPi * s);
+        const double up = std::sin(kPi * s);
         if (passed(.3))
             sfx(Sound::Fx::Yawn, 1.15, .7);
         if (passed(kRise)) {
@@ -716,7 +724,7 @@ private:
         }
         // Güneşi eliyle kaldırır
         const double lift = clampd((m_t - kRise) / (kShine - kRise), 0, 1);
-        m_up = easeOutBack(lift * .94) * (lift < 1 ? 1 : 1);
+        m_up = easeOutBack(lift);
         if (m_t > kRise && m_t < kShine + .5) {
             pet->glance({m_dir * .8, .5 - 1.3 * smooth(lift)}, .2);
             r.heldSide = m_dir;

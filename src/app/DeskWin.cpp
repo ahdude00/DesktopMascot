@@ -150,7 +150,8 @@ BOOL CALLBACK collectWindow(HWND h, LPARAM param)
         p.length = sizeof p;
         if (!GetWindowPlacement(h, &p))
             return TRUE;
-        w.normal = rectOf(p.rcNormalPosition);
+        const RECT& n = p.rcNormalPosition; // görev çubuğunun payı düşülmüştür
+        w.normal = rectOf(n).translated(s.work.topLeft() - s.whole.topLeft());
     }
     w.full = !w.zoomed && outer.contains(s.whole) && (GetWindowLongPtrW(h, GWL_STYLE) & WS_CAPTION) != WS_CAPTION;
     w.movable = !w.full && plain(h) && allowed(pid) && std::find(l.owners.begin(), l.owners.end(), h) == l.owners.end();
@@ -251,20 +252,8 @@ void move(quintptr id, const QRect& r, bool resize)
 
 void unzoom(quintptr id, const QRect& r)
 {
-    const HWND h = hwndOf(id);
-    MONITORINFO mi{};
-    mi.cbSize = sizeof mi;
-    GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
-    // Bu çağrı yeri görev çubuğunun payı düşülmüş olarak ister
-    const int dx = int(mi.rcWork.left - mi.rcMonitor.left), dy = int(mi.rcWork.top - mi.rcMonitor.top);
-    WINDOWPLACEMENT p{};
-    p.length = sizeof p;
-    if (!GetWindowPlacement(h, &p))
-        return;
-    p.flags = WPF_ASYNCWINDOWPLACEMENT;
-    p.showCmd = SW_SHOWNOACTIVATE;
-    p.rcNormalPosition = {r.x() - dx, r.y() - dy, r.x() - dx + r.width(), r.y() - dy + r.height()};
-    SetWindowPlacement(h, &p);
+    ShowWindowAsync(hwndOf(id), SW_SHOWNOACTIVATE); // SW_RESTORE etkinleştirirdi
+    move(id, r, true);
 }
 
 int putBack(const QVector<Before>& all)
@@ -279,15 +268,11 @@ int putBack(const QVector<Before>& all)
         if (!s || s->zoomed || held(b.id) || !(same(s->outer, b.now) || same(s->outer, b.sent))) // elle oynattığın yerinde kalır
             continue;
         if (b.zoomed) {
-            WINDOWPLACEMENT p{};
-            p.length = sizeof p;
-            if (!GetWindowPlacement(h, &p))
-                continue;
-            p.flags = WPF_ASYNCWINDOWPLACEMENT;
-            p.showCmd = SW_SHOWMAXIMIZED;
-            p.rcNormalPosition = {b.normal.x(), b.normal.y(), b.normal.x() + b.normal.width(), b.normal.y() + b.normal.height()};
-            if (!SetWindowPlacement(h, &p))
-                continue;
+            // Küçülünce döneceği yer de eskisi olur; başka ekranda kalmışsa olmaz, orada büyürdü
+            const RECT n0{b.normal.left(), b.normal.top(), b.normal.x() + b.normal.width(), b.normal.y() + b.normal.height()};
+            if (!b.normal.isEmpty() && MonitorFromRect(&n0, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST))
+                move(b.id, b.normal, true);
+            ShowWindowAsync(h, SW_SHOWMAXIMIZED);
             raised.push_back(h);
         } else if (!SetWindowPos(h, nullptr, b.outer.x(), b.outer.y(), b.outer.width(), b.outer.height(), kQuiet)) {
             continue;

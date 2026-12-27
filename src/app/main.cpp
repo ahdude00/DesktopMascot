@@ -723,6 +723,12 @@ int windowsTest(const QString& path)
             ids << x.id;
         return ids;
     };
+    const auto ranks = [&order](const Layout::World& w, const Layout::World& first) { // ilk sıradaki yerleri, üstten alta
+        QStringList l;
+        for (quintptr id : order(w))
+            l << QString::number(order(first).indexOf(id));
+        return l.join(QLatin1Char(' '));
+    };
     for (int round = 1; round <= 2; ++round) {
         const Layout::World before = DeskSys::look(true, only);
         const quintptr front = WinSys::foregroundWindow();
@@ -758,7 +764,7 @@ int windowsTest(const QString& path)
                 const auto w = find(after, before.windows[i].id);
                 check(w != after.windows.end() && w->frame == before.windows[i].frame && w->zoomed == before.windows[i].zoomed, QStringLiteral("dokunulmadi: %1").arg(text(before.windows[i].frame)));
             }
-        check(order(after) == order(before), QStringLiteral("sira ayni"));
+        check(order(after) == order(before), QStringLiteral("sira ayni: %1").arg(ranks(after, before)));
         check(WinSys::foregroundWindow() == front, QStringLiteral("ondeki pencere ayni"));
 
         const QVector<DeskSys::Before> undo = shover.undo();
@@ -782,7 +788,7 @@ int windowsTest(const QString& path)
                          && (w.id == moved ? near_(e->frame.marginsAdded(e->shadow), movedTo) : near_(e->frame, w.frame) && e->zoomed == w.zoomed && (!w.zoomed || near_(e->normal, w.normal)));
             check(ok, QStringLiteral("%1: once %2 simdi %3").arg(w.id == moved ? QStringLiteral("oynatilan yerinde") : QStringLiteral("geri"), text(w.frame), e == end.windows.end() ? QString() : text(e->frame)));
         }
-        check(order(end) == order(before), QStringLiteral("sira ayni"));
+        check(order(end) == order(before), QStringLiteral("sira ayni: %1").arg(ranks(end, before)));
         check(WinSys::foregroundWindow() == front, QStringLiteral("ondeki pencere ayni"));
     }
     ts << (good ? "hepsi tamam" : "HATALI") << "\n";

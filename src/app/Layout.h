@@ -24,7 +24,7 @@ struct Window {
     bool zoomed = false;   // ekranı kaplamış
     bool full = false;     // tam ekran
     bool movable = false;  // dizilebilir: sıradan, boyu değişen, izni yeten pencere
-    QRect normal;          // zoomed iken döneceği yer, Windows'un verdiği gibi
+    QRect normal;          // zoomed iken küçülünce döneceği yer, dış dikdörtgen
 };
 
 struct World {

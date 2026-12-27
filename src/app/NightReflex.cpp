@@ -39,7 +39,7 @@ public:
             else if (!*ok && !m_back)
                 m_night.skip(c.now());
             m_want = Night::Do::None;
-            m_next = *ok ? kLook : 300;
+            m_next = !*ok ? 300 : m_on ? kLook : 0; // karartırken kapatıldıysa hemen geri alınır
         }
         if (m_write.running())
             return;

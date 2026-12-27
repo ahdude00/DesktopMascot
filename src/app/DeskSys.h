@@ -23,7 +23,7 @@ struct Spot {
 std::optional<Spot> spot(quintptr id, quint32 thread);        // hemen; kapanmış, küçültülmüş ya da başka masaüstündeyse yok
 bool held(quintptr id);                                       // hemen; şu an fareyle tutuyor musun
 void move(quintptr id, const QRect& outer, bool resize);      // hemen; sırası ve odak değişmez
-void unzoom(quintptr id, const QRect& outer);                 // hemen; ekranı kaplayanı o yere indirir, etkinleştirmez
+void unzoom(quintptr id, const QRect& outer);                 // hemen; ekranı kaplayanı o yere indirir; önce kendi eski yerine döner, etkinleşmez
 
 struct Before { // dizmeden önceki hâli
     quintptr id = 0;
