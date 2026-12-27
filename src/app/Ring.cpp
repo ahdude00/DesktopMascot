@@ -7,6 +7,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -17,6 +18,7 @@ constexpr double kStep = 34, kSpan = 204;     // iki düğme arası ve bütün y
 constexpr double kReach = kRadius + kButton + 22;
 constexpr double kMaxAge = 12;  // saniye; hiç seçilmezse
 constexpr double kFarFor = 1.2; // imleç bu kadar süre uzakta kalırsa
+constexpr double kNew = .8, kAim = .25; // soruda: açıldıktan ve imleç düğmeye geldikten bu kadar sonra basılabilir
 
 const QColor kOutline(0x25, 0x30, 0x3A);
 
@@ -47,12 +49,15 @@ Ring::Ring()
     setFixedSize(int(2 * kReach), int(2 * kReach));
 }
 
-void Ring::open(const QList<Item>& items)
+void Ring::open(const QList<Item>& items, double stay)
 {
     m_items = items;
+    m_stay = stay;
+    ++m_serial;
+    m_expired = false;
     m_open = !items.isEmpty();
     m_hover = -1;
-    m_k = m_age = m_farT = 0;
+    m_k = m_age = m_farT = m_shownT = m_hoverT = 0;
     if (m_open) {
         show();
         raise();
@@ -66,18 +71,21 @@ void Ring::dismiss()
     m_hover = -1;
 }
 
-void Ring::follow(QPointF c, const QRect& screen)
+void Ring::follow(QPointF c, const QRect& screen, const QRectF& avoid)
 {
     if (!isVisible())
         return;
     // Bütün düğmelerin ekrana sığdığı, yukarıya en yakın açı
     const QRectF in = QRectF(screen).adjusted(kButton + 4, kButton + 4, -kButton - 4, -kButton - 18);
     double best = 0, bestOut = 1e9;
-    for (double t : {0., 25., -25., 50., -50., 75., -75., 100., -100., 130., -130., 180.}) {
+    for (double t : {0., 12., -12., 25., -25., 50., -50., 75., -75., 100., -100., 130., -130., 180.}) {
         double out = 0;
         for (int i = 0; i < count(); ++i) {
             const QPointF p = c + offset(i, count(), t);
             out += std::max({0.0, in.left() - p.x(), p.x() - in.right()}) + std::max({0.0, in.top() - p.y(), p.y() - in.bottom()});
+            const QRectF over = avoid.intersected(QRectF(p.x() - kButton - 4, p.y() - kButton - 4, 2 * kButton + 8, 2 * kButton + 20));
+            if (!over.isEmpty())
+                out += std::min(over.width(), over.height());
         }
         if (out < bestOut - .5) {
             bestOut = out;
@@ -107,9 +115,13 @@ void Ring::tick(double dt)
     }
     m_age += dt;
     const QPointF center = QPointF(pos()) + QPointF(kReach, kReach);
-    m_farT = QLineF(QCursor::pos(), center).length() > kReach + 30 ? m_farT + dt : 0;
-    if (m_farT > kFarFor || m_age > kMaxAge)
+    m_shownT += dt;
+    m_hoverT += dt;
+    m_farT = m_stay <= 0 && QLineF(QCursor::pos(), center).length() > kReach + 30 ? m_farT + dt : 0;
+    if (m_farT > kFarFor || m_age > (m_stay > 0 ? m_stay : kMaxAge)) {
+        m_expired = true;
         dismiss();
+    }
 }
 
 QPointF Ring::buttonCenter(int i) const
@@ -133,6 +145,7 @@ void Ring::mouseMoveEvent(QMouseEvent* e)
     if (h == m_hover)
         return;
     m_hover = h;
+    m_hoverT = 0;
     setCursor(h >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
     update();
 }
@@ -146,6 +159,8 @@ void Ring::leaveEvent(QEvent*)
 void Ring::mousePressEvent(QMouseEvent* e)
 {
     const int i = e->button() == Qt::LeftButton ? buttonAt(e->position()) : -1;
+    if (m_stay > 0 && (m_shownT < kNew || (i >= 0 && (i != m_hover || m_hoverT < kAim))))
+        return; // buna basmak istememiştir
     if (i < 0) {
         dismiss();
         return;

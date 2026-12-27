@@ -4,28 +4,40 @@
 #include "Bubble.h"
 #include "ClaudeBridge.h"
 #include "ClaudeSetup.h"
+#include "DeskSys.h"
 #include "DesktopIcons.h"
+#include "Drives.h"
+#include "Layout.h"
 #include "Mind.h"
+#include "Night.h"
 #include "PetWindow.h"
 #include "Play.h"
+#include "Shover.h"
 #include "Snow.h"
 #include "Sound.h"
+#include "Tidy.h"
 #include "WinSys.h"
 #include "Wordle.h"
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileInfo>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
 #include <QSettings>
 #include <QSystemTrayIcon>
+#include <QTemporaryDir>
 #include <QTextStream>
+#include <QThread>
 #include <QTimer>
+#include <algorithm>
 #include <cmath>
 #include <ctime>
 #include <map>
@@ -644,6 +656,217 @@ int snowBench(const QString& path)
     return 0;
 }
 
+// Geliştirici aracı: yalnızca verilen klasörde, gerçek dosyalarla. Geri alınca klasör başta neyse o olmalı.
+int tidyTest(const QString& dir, const QString& path)
+{
+    QFile out(path);
+    QTemporaryDir log; // kullanıcının geri alma günlüğüne karışmasın
+    const QString root = QDir::cleanPath(QDir::fromNativeSeparators(dir));
+    if (!log.isValid() || !out.open(QIODevice::WriteOnly | QIODevice::Text))
+        return 1;
+    QTextStream ts(&out);
+    const auto same = [](const QString& a, const QString& b) { return QFileInfo(a).canonicalFilePath().compare(QFileInfo(b).canonicalFilePath(), Qt::CaseInsensitive) == 0; };
+    if (same(root, FileSys::downloads()) || !Tidy::allowed(root)) {
+        ts << "bu klasöre dokunulmaz\n";
+        return 1;
+    }
+    const auto write = [&] {
+        QStringList all;
+        QDirIterator it(root, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString p = it.next();
+            all << QDir(root).relativeFilePath(p) + (it.fileInfo().isDir() ? QStringLiteral("/") : QStringLiteral(" %1").arg(it.fileInfo().size()));
+        }
+        all.sort();
+        for (const QString& s : std::as_const(all))
+            ts << "  " << s << "\n";
+        return all;
+    };
+    const auto told = [&ts](const char* what, const Tidy::Done& d) {
+        ts << what << ": tamam=" << int(d.ok) << " tasinan=" << d.moved << " acik=" << d.busy << " kalan=" << d.left << "\n";
+    };
+    ts << "once\n";
+    const QStringList before = write();
+    Tidy::Task t{root, log.path()};
+    t.rest = 0;
+    told("topla", Tidy::tidy(t));
+    write();
+    told("geri al", Tidy::undo(log.path()));
+    const bool back = write() == before;
+    ts << (back ? "ayni" : "FARKLI") << "\n";
+    return back ? 0 : 2;
+}
+
+// Yalnızca derleme sunucusu için: ÇÖP KUTUSUNU GERÇEKTEN BOŞALTIR. GARDI_COP_DENEME=1 değilse hiçbir şey yapmaz.
+// Bakmakla boşaltmak arasında verilen süre kadar bekler: o sırada çöpe bir şey atılırsa dokunmamalı.
+int trashTest(const QString& path, int waitMs)
+{
+    QFile out(path);
+    if (qgetenv("GARDI_COP_DENEME") != "1" || !out.open(QIODevice::WriteOnly | QIODevice::Text))
+        return 3;
+    const auto write = [&out](const char* what, const QVector<Drives::Bin>& all) {
+        const Trash::Sum s = Trash::sum(all);
+        QString line = QStringLiteral("%1: oge=%2 bayt=%3").arg(QLatin1String(what)).arg(s.items).arg(s.bytes);
+        for (const Drives::Bin& b : all)
+            line += QStringLiteral(" %1%2/%3").arg(b.drive).arg(b.items).arg(b.names.size());
+        out.write((line + QLatin1Char('\n')).toUtf8());
+        out.flush();
+    };
+    const QVector<Drives::Bin> asked = Drives::bins();
+    write("once", asked);
+    QThread::msleep(quint32(std::max(0, waitMs)));
+    const Trash::Emptied e = Trash::empty(asked);
+    static const char* const how[] = {"olmadi", "degismis", "zaten-bos", "bosaldi"};
+    out.write(QStringLiteral("sonuc: %1 oge=%2 bayt=%3 kalan=%4\n").arg(QLatin1String(how[int(e.how)])).arg(e.freed.items).arg(e.freed.bytes).arg(int(e.left)).toUtf8());
+    write("sonra", Drives::bins());
+    return 0;
+}
+
+// Verilen süre boyunca takılan/çıkarılan sürücü haberlerini sayar, sonunda takılı bellekleri yazar.
+int usbTest(const QString& path, int seconds)
+{
+    QFile out(path);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Text))
+        return 1;
+    const bool ear = Drives::watch(true);
+    QTimer::singleShot(seconds * 1000, qApp, &QCoreApplication::quit);
+    QCoreApplication::exec();
+    QString line = QStringLiteral("haberci=%1 haber=%2").arg(int(ear)).arg(Drives::changes());
+    for (const Drives::Stick& s : Drives::sticks())
+        line += QStringLiteral(" %1/%2").arg(s.drive).arg(s.device);
+    Drives::watch(false);
+    out.write((line + QLatin1Char('\n')).toUtf8());
+    return 0;
+}
+
+// Geliştirici aracı: yalnızca adı "Gardi deneme" ile başlayan pencereleri dizer ve geri koyar. İkinci turda dizilenlerden
+// biri araya girip oynatılır: o yerinde kalmalı. Sıra ve öndeki pencere hiç değişmemeli.
+int windowsTest(const QString& path)
+{
+    QFile out(path);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Text))
+        return 1;
+    QTextStream ts(&out);
+    const QString only = QStringLiteral("Gardi deneme");
+    const auto text = [](const QRect& r) { return QStringLiteral("%1,%2 %3x%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()); };
+    const auto near_ = [](const QRect& a, const QRect& b) {
+        return std::abs(a.x() - b.x()) <= 2 && std::abs(a.y() - b.y()) <= 2 && std::abs(a.width() - b.width()) <= 2 && std::abs(a.height() - b.height()) <= 2;
+    };
+    bool good = true;
+    const auto check = [&](bool ok, const QString& what) {
+        ts << (ok ? "  tamam " : "  HATA  ") << what << "\n";
+        good = good && ok;
+    };
+    const auto find = [](const Layout::World& w, quintptr id) {
+        return std::find_if(w.windows.begin(), w.windows.end(), [id](const Layout::Window& x) { return x.id == id; });
+    };
+    const auto order = [](const Layout::World& w) {
+        QVector<quintptr> ids;
+        for (const Layout::Window& x : w.windows)
+            ids << x.id;
+        return ids;
+    };
+    const auto ranks = [&order](const Layout::World& w, const Layout::World& first) { // ilk sıradaki yerleri, üstten alta
+        QStringList l;
+        for (quintptr id : order(w))
+            l << QString::number(order(first).indexOf(id));
+        return l.join(QLatin1Char(' '));
+    };
+    for (int round = 1; round <= 2; ++round) {
+        const Layout::World before = DeskSys::look(true, only);
+        const quintptr front = WinSys::foregroundWindow();
+        ts << "tur " << round << "\n";
+        for (const Layout::Screen& s : before.screens)
+            ts << "  ekran " << text(s.whole) << " calisma " << text(s.work) << " olcek " << s.scale << "\n";
+        for (const Layout::Window& w : before.windows)
+            ts << "  pencere " << text(w.frame) << " kenar " << w.shadow.left() << "," << w.shadow.top() << "," << w.shadow.right() << "," << w.shadow.bottom() << " en az " << w.least.width() << "x"
+               << w.least.height() << " en cok " << w.most.width() << "x" << w.most.height() << " buyuk=" << int(w.zoomed) << " tam=" << int(w.full) << " dizilir=" << int(w.movable) << "\n";
+        const auto top = std::find_if(before.windows.begin(), before.windows.end(), [](const Layout::Window& x) { return x.movable; });
+        const QVector<Layout::Place> places = top == before.windows.end() ? QVector<Layout::Place>{} : Layout::plan(before, top->screen);
+        check(places.size() >= 2, QStringLiteral("yerlesim: %1 pencere, karisik=%2").arg(places.size()).arg(Layout::messy(before)));
+        if (places.size() < 2)
+            return 2;
+
+        Shover shover(before, places, 80);
+        shover.release();
+        QElapsedTimer t;
+        t.start();
+        for (double last = 0; shover.moving() && t.elapsed() < 10000;) {
+            QThread::msleep(15);
+            const double now = double(t.elapsed()) / 1000;
+            shover.tick(now - last);
+            last = now;
+        }
+        const Layout::World after = DeskSys::look(true, only);
+        for (const Layout::Place& p : places) {
+            const auto w = find(after, before.windows[p.window].id);
+            check(w != after.windows.end() && !w->zoomed && near_(w->frame, p.frame), QStringLiteral("dizildi: istenen %1 bulunan %2").arg(text(p.frame), w == after.windows.end() ? QString() : text(w->frame)));
+        }
+        for (int i = 0; i < int(before.windows.size()); ++i)
+            if (std::none_of(places.begin(), places.end(), [i](const Layout::Place& p) { return p.window == i; })) {
+                const auto w = find(after, before.windows[i].id);
+                check(w != after.windows.end() && w->frame == before.windows[i].frame && w->zoomed == before.windows[i].zoomed, QStringLiteral("dokunulmadi: %1").arg(text(before.windows[i].frame)));
+            }
+        check(order(after) == order(before), QStringLiteral("sira ayni: %1").arg(ranks(after, before)));
+        check(WinSys::foregroundWindow() == front, QStringLiteral("ondeki pencere ayni"));
+
+        const QVector<DeskSys::Before> undo = shover.undo();
+        quintptr moved = 0;
+        QRect movedTo;
+        if (round == 2) {
+            moved = undo.first().id;
+            movedTo = undo.first().now.translated(40, 25);
+            DeskSys::move(moved, movedTo, false);
+            QThread::msleep(400);
+        }
+        t.restart();
+        const int n = DeskSys::putBack(undo);
+        ts << "  geri kondu: " << n << " (" << t.elapsed() << " ms)\n";
+        check(n == int(undo.size()) - (round == 2), QStringLiteral("elle oynatilan sayilmaz"));
+        QThread::msleep(700);
+        const Layout::World end = DeskSys::look(true, only);
+        for (const Layout::Window& w : before.windows) {
+            const auto e = find(end, w.id);
+            const bool ok = e != end.windows.end()
+                         && (w.id == moved ? near_(e->frame.marginsAdded(e->shadow), movedTo) : near_(e->frame, w.frame) && e->zoomed == w.zoomed && (!w.zoomed || near_(e->normal, w.normal)));
+            check(ok, QStringLiteral("%1: once %2 simdi %3").arg(w.id == moved ? QStringLiteral("oynatilan yerinde") : QStringLiteral("geri"), text(w.frame), e == end.windows.end() ? QString() : text(e->frame)));
+        }
+        check(order(end) == order(before), QStringLiteral("sira ayni: %1").arg(ranks(end, before)));
+        check(WinSys::foregroundWindow() == front, QStringLiteral("ondeki pencere ayni"));
+    }
+    ts << (good ? "hepsi tamam" : "HATALI") << "\n";
+    return good ? 0 : 2;
+}
+
+// Geliştirici aracı: Windows'un görünümünü gerçekten koyuya çevirip geri alır; yanlışlıkla çalışmasın diye ortam değişkeni ister
+int nightTest(const QString& path)
+{
+    QFile out(path);
+    Night night;
+    if (qEnvironmentVariable("GARDI_GECE_DENEME") != QLatin1String("1") || night.mine() || !out.open(QIODevice::WriteOnly | QIODevice::Text))
+        return 1;
+    QTextStream ts(&out);
+    const auto tell = [&ts](const char* when, const Night::Theme& t) { ts << when << ": uygulama=" << t.apps << " sistem=" << t.system << "\n"; };
+    const Night::Theme old = DeskSys::theme();
+    tell("once", old);
+    if (old.apps < 0) {
+        ts << "bu Windows'ta ayar yok\n";
+        return 3;
+    }
+    QElapsedTimer t;
+    t.start();
+    const bool wrote = DeskSys::setTheme(night.darken(old));
+    const Night::Theme dark = DeskSys::theme();
+    ts << "yazildi=" << int(wrote) << " saklandi=" << int(Night().mine()) << " (" << t.elapsed() << " ms)\n";
+    tell("koyu", dark);
+    const bool back = Night::giveBack();
+    const Night::Theme end = DeskSys::theme();
+    tell("sonra", end);
+    const bool ok = wrote && back && dark.apps == 0 && dark.system <= 0 && end == old && !Night().mine();
+    ts << (ok ? "ayni" : "FARKLI") << "\n";
+    return ok ? 0 : 2;
+}
+
 } // namespace
 
 int main(int argc, char* argv[])
@@ -702,10 +925,35 @@ int main(int argc, char* argv[])
                                                          n.call ? QStringLiteral("arama") : QString(), n.meeting ? QStringLiteral("toplanti") : QString()).toUtf8());
         return 0;
     }
+    //   Gardi.exe --reflex-test cikti.txt   (her huyun bir kez okuduğunu yazar)
+    if (const qsizetype i = args.indexOf(QStringLiteral("--reflex-test")); i >= 0 && i + 1 < args.size()) {
+        QFile f(args.at(i + 1));
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Text))
+            return 1;
+        f.write(Reflexes::selfTest().toUtf8());
+        return 0;
+    }
+    //   Gardi.exe --tidy-test klasor cikti.txt   (klasörü yaşa bakmadan toplar, geri alır, ikisini de yazar)
+    if (const qsizetype i = args.indexOf(QStringLiteral("--tidy-test")); i >= 0 && i + 2 < args.size())
+        return tidyTest(args.at(i + 1), args.at(i + 2));
+    //   Gardi.exe --trash-test cikti.txt [ms]   (derleme sunucusu için; trashTest'e bak)
+    if (const qsizetype i = args.indexOf(QStringLiteral("--trash-test")); i >= 0 && i + 1 < args.size())
+        return trashTest(args.at(i + 1), args.value(i + 2).toInt());
+    //   Gardi.exe --usb-test cikti.txt saniye   (o sırada bir sürücü takılıp çıkarılır)
+    if (const qsizetype i = args.indexOf(QStringLiteral("--usb-test")); i >= 0 && i + 2 < args.size())
+        return usbTest(args.at(i + 1), args.at(i + 2).toInt());
+    //   Gardi.exe --windows-test cikti.txt   (adı "Gardi deneme" ile başlayan pencereleri dizer, geri koyar)
+    if (const qsizetype i = args.indexOf(QStringLiteral("--windows-test")); i >= 0 && i + 1 < args.size())
+        return windowsTest(args.at(i + 1));
+    //   Gardi.exe --night-test cikti.txt   (GARDI_GECE_DENEME=1 iken Windows'u koyuya çevirir, geri alır)
+    if (const qsizetype i = args.indexOf(QStringLiteral("--night-test")); i >= 0 && i + 1 < args.size())
+        return nightTest(args.at(i + 1));
     //   Gardi.exe --claude-connect | --claude-disconnect   (ikincisini kaldırma programı da çağırır)
     for (const bool on : {true, false})
         if (args.contains(on ? QStringLiteral("--claude-connect") : QStringLiteral("--claude-disconnect"))) {
             const QString exe = QCoreApplication::applicationDirPath() + QStringLiteral("/gardi-notify.exe");
+            if (!on)
+                Night::giveBack(); // kaldırılırken Windows koyu kalmasın
             return int(on ? ClaudeSetup::connect(exe) : ClaudeSetup::disconnect(exe));
         }
 
@@ -840,6 +1088,8 @@ int main(int argc, char* argv[])
     noteTextA->setChecked(brain.noteText());
     QObject::connect(noteTextA, &QAction::toggled, &brain, &Brain::setNoteText);
 
+    QMenu* habits = menu.addMenu(QStringLiteral("Kendiliğinden yaptıkları"));
+
     QMenu* newYear = menu.addMenu(QStringLiteral("Yılbaşı teması"));
     QAction* newYearA = newYear->addAction(QStringLiteral("Açık"));
     newYearA->setCheckable(true);
@@ -869,6 +1119,7 @@ int main(int argc, char* argv[])
     santaA->setCheckable(true);
     santaA->setChecked(brain.santaFlies());
     QObject::connect(santaA, &QAction::toggled, &brain, &Brain::setSantaFlies);
+    newYear->addAction(QStringLiteral("Noel Baba'nın hediye klasörünü aç"), &brain, &Brain::openGiftFolder);
     newYear->addSeparator();
     auto* sideGroup = new QActionGroup(&menu);
     QAction* arrangeA = newYear->addAction(QStringLiteral("Süslerin yerini ayarla…"), &brain, &Brain::arrangeDecor);
@@ -899,6 +1150,7 @@ int main(int argc, char* argv[])
         dev->addAction(QStringLiteral("Claude izin istiyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Permission); }),
         dev->addAction(QStringLiteral("İzin kartı"), &brain, &Brain::simulateAsk),
         dev->addAction(QStringLiteral("Claude soru soruyor"), &brain, [&brain] { brain.simulate(ClaudeEvent::Question); })};
+    QMenu* habitTries = dev->addMenu(QStringLiteral("Kendiliğinden yaptıkları"));
     // Menü kapanıp önceki pencere öne dönsün diye kısa bir gecikmeyle
     dev->addAction(QStringLiteral("Pencereyi salla"), &brain, [&brain] { QTimer::singleShot(600, &brain, &Brain::tryShake); });
     dev->addAction(QStringLiteral("Mola başlat"), &brain, &Brain::takeBreak);
@@ -947,6 +1199,10 @@ int main(int argc, char* argv[])
         claudeMenu->menuAction()->setVisible(known);
         for (QAction* a : claudeTries)
             a->setVisible(known);
+        brain.reflexes().fillMenu(*habits);
+        habits->menuAction()->setVisible(!habits->isEmpty());
+        brain.reflexes().fillTrials(*habitTries);
+        habitTries->menuAction()->setVisible(!habitTries->isEmpty());
         arrangeA->setEnabled(brain.newYear());
         for (QAction* a : sideGroup->actions())
             a->setChecked(a->data().toInt() == brain.treeSide()); // sürükleyince köşe değişmiş olabilir

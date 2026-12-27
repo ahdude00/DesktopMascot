@@ -4,6 +4,7 @@
 #include "Util.h"
 
 #include <QFont>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QMouseEvent>
@@ -40,6 +41,9 @@ const Inside kInside[] = {{"🧦", "Çorap çıktı! Tam bana göre 🧦"},     
                           {"☕", "Sıcak çikolata! ☕"},                    {"🎮", "Oyun kolu! Bir el atalım mı? 🎮"},
                           {"🧸", "Oyuncak ayı! Adı Bug olsun 🧸"},        {"🍬", "Şekerlemeler! 🍬"},
                           {"✅", "Bütün testler yeşil! En güzel hediye ✅"}};
+
+// Hediyeden çıkan PDF: yükselmesi, tıklanmayı beklemesi, ağır ağır solması; saniye
+constexpr double kPdfUp = .6, kPdfWait = 10, kPdfFade = 3;
 
 QFont plain(double px, bool bold = true)
 {
@@ -421,17 +425,10 @@ void Festive::tickSanta(double dt, bool calm)
         m_gx = m_x;
         m_gy = m_y;
         m_gT = 0;
-        m_inside = int(rnd01() * std::size(kInside)) % int(std::size(kInside));
         if (!m_box) {
             m_box = std::make_unique<Pane>(true);
             m_box->paintFn = [this](QPainter& p) { paintGift(p); };
-            m_box->clickFn = [this] {
-                if (m_gift != Gift::Landed)
-                    return;
-                const QString line = openGift();
-                if (onOpenedByUser)
-                    onOpenedByUser(line);
-            };
+            m_box->clickFn = [this] { clickGift(); };
         }
         m_box->setFixedSize(int(std::ceil(kGiftW * m_S)), int(std::ceil(kGiftH * m_S)));
         m_box->move(int(m_gx - kGiftW / 2 * m_S), int(m_gy - (kGiftH - 4) * m_S));
@@ -570,7 +567,30 @@ QString Festive::openGift()
         return {};
     m_gift = Gift::Opening;
     m_gT = 0;
-    return QString::fromUtf8(kInside[m_inside].line);
+    m_pdf = nextPdf ? nextPdf() : QString();
+    if (m_pdf.isEmpty()) {
+        m_inside = int(rnd01() * std::size(kInside)) % int(std::size(kInside));
+        return QString::fromUtf8(kInside[m_inside].line);
+    }
+    QString name = QFileInfo(m_pdf).completeBaseName();
+    if (name.size() > 34)
+        name = name.left(33).trimmed() + QStringLiteral("…");
+    return QStringLiteral("“%1” çıktı! Tıkla, açalım 📄").arg(name);
+}
+
+bool Festive::pdfReady() const { return m_gift == Gift::Opening && !m_pdf.isEmpty() && m_gT > kPdfUp * .7 && m_gT < kPdfUp + kPdfWait; }
+
+void Festive::clickGift()
+{
+    if (pdfReady()) {
+        m_gift = Gift::Taken;
+        m_gT = 0;
+        m_box->unsetCursor();
+        if (onPdf)
+            onPdf(m_pdf);
+    } else if (const QString line = openGift(); !line.isEmpty() && onOpenedByUser) {
+        onOpenedByUser(line);
+    }
 }
 
 void Festive::tickGift(double dt)
@@ -593,7 +613,18 @@ void Festive::tickGift(double dt)
             return;
         break;
     case Gift::Opening:
-        if (m_gT > 2.6) {
+        if (pdfReady())
+            m_box->setCursor(Qt::PointingHandCursor);
+        else
+            m_box->unsetCursor();
+        if (m_gT > (m_pdf.isEmpty() ? 2.6 : kPdfUp + kPdfWait + kPdfFade)) {
+            m_gift = Gift::None;
+            m_box->hide();
+            return;
+        }
+        break;
+    case Gift::Taken:
+        if (m_gT > .4) {
             m_gift = Gift::None;
             m_box->hide();
             return;
@@ -639,6 +670,10 @@ void Festive::paintGift(QPainter& p) const
         }
         p.restore();
     }
+    if (m_gift == Gift::Taken) {
+        paintPdf(p);
+        return;
+    }
     const double open = m_gift == Gift::Opening ? m_gT : 0;
     p.save();
     if (m_gift == Gift::Landed) { // arada bir hoplar: açılmak istiyor
@@ -664,10 +699,63 @@ void Festive::paintGift(QPainter& p) const
         p.fillRect(QRectF(-2.6, -1.6, 5.2, 3.2), kBulbs[i % 5]);
         p.restore();
     }
+    if (!m_pdf.isEmpty()) {
+        p.setOpacity(1);
+        paintPdf(p);
+        return;
+    }
     const double up = 1 - std::exp(-open * 3);
     p.setOpacity(clampd((2.5 - open) * 2, 0, 1));
     glow(p, {0, -36 - 52 * up}, 42, QColor(255, 224, 130), .5);
     p.setFont(plain(50 * std::min(1.0, open * 4) + 1, false));
     p.setPen(kOutline);
     p.drawText(QRectF(-45, -72 - 52 * up, 90, 72), Qt::AlignCenter, QString::fromUtf8(kInside[m_inside].icon));
+}
+
+void Festive::paintPdf(QPainter& p) const
+{
+    const bool taken = m_gift == Gift::Taken;
+    const double rise = taken ? 1 : 1 - std::exp(-m_gT * 4), left = taken ? 0 : clampd((kPdfUp + kPdfWait - m_gT) / kPdfWait, 0, 1);
+    const double fade = taken ? 1 - m_gT / .4 : 1 - clampd((m_gT - kPdfUp - kPdfWait) / kPdfFade, 0, 1);
+    p.save();
+    p.setOpacity(fade);
+    // Usulca süzülür; alınınca büyüyüp kaybolur, unutulunca yükselerek solar
+    p.translate(0, -30 - 52 * rise + 3 * std::sin(m_t * 2.4) - (taken ? 0 : 16 * (1 - fade)));
+    p.rotate(3 * std::sin(m_t * 1.7));
+    const double k = (taken ? 1 + m_gT * 1.2 : std::min(1.0, .2 + rise)) * 1.02;
+    p.scale(k, k);
+    glow(p, {0, 0}, 62, QColor(255, 224, 130), .55 * fade);
+
+    constexpr double w = 62, h = 80, fold = 18;
+    QPainterPath page(QPointF(-w / 2, -h / 2));
+    page.lineTo(w / 2 - fold, -h / 2);
+    page.lineTo(w / 2, -h / 2 + fold);
+    page.lineTo(w / 2, h / 2);
+    page.lineTo(-w / 2, h / 2);
+    page.closeSubpath();
+    QLinearGradient sheet(0, -h / 2, 0, h / 2);
+    sheet.setColorAt(0, Qt::white);
+    sheet.setColorAt(1, QColor(0xE4, 0xEA, 0xF2));
+    p.fillPath(page, sheet);
+    p.strokePath(page, roundPen(kOutline, 2.6));
+    QPainterPath corner(QPointF(w / 2 - fold, -h / 2));
+    corner.lineTo(w / 2 - fold, -h / 2 + fold);
+    corner.lineTo(w / 2, -h / 2 + fold);
+    corner.closeSubpath();
+    p.fillPath(corner, QColor(0xC6, 0xD1, 0xDE));
+    p.strokePath(corner, roundPen(kOutline, 2));
+    p.setPen(roundPen(QColor(0xB4, 0xC0, 0xCE), 3));
+    for (int i = 0; i < 2; ++i)
+        p.drawLine(QPointF(-w / 2 + 10, -h / 2 + 14 + i * 10), QPointF(i ? w / 2 - 12 : w / 2 - fold - 8, -h / 2 + 14 + i * 10));
+    const QRectF band(-w / 2 - 6, -6, w + 12, 27);
+    p.fillPath(roundRect(band.x(), band.y(), band.width(), band.height(), 6), QColor(0xE0, 0x2F, 0x3C));
+    p.strokePath(roundRect(band.x(), band.y(), band.width(), band.height(), 6), roundPen(kOutline, 2.4));
+    p.setFont(plain(20));
+    p.setPen(Qt::white);
+    p.drawText(band, Qt::AlignCenter, QStringLiteral("PDF"));
+    if (left > 0) { // kalan süre
+        p.fillPath(roundRect(-22, h / 2 - 13, 44, 5, 2.5), QColor(0xCB, 0xD5, 0xE1));
+        p.fillPath(roundRect(-22, h / 2 - 13, std::max(5.0, 44 * left), 5, 2.5), QColor(0x3F, 0xB9, 0x50));
+    }
+    p.restore();
 }

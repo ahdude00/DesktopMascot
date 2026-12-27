@@ -720,7 +720,7 @@ void PetWindow::step(double dt)
     }
 
     if (m_mode == Mode::Ground && !m_puppet) {
-        const double run = (chasing() || holding() ? 2.3 : 1) * m_speedK;
+        const double run = (chasing() || holding() ? 2.3 : 1) * m_speedK * (1 - .45 * m_robot.cond.tiptoe); // parmak ucunda yavaş
         const double speed = 95 * m_S / .75 * run;
         if (m_walkTo) {
             m_walkDir = *m_walkTo > m_fx ? 1 : -1;

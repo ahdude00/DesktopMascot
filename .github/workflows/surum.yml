@@ -120,9 +120,6 @@ jobs:
           Add-Type -AssemblyName System.Drawing
           $r = New-Object Drawing.Bitmap 480, 240; [Drawing.Graphics]::FromImage($r).Clear([Drawing.Color]::Red); $r.Save("$masa\yatik.png")
           Start-Sleep 4
-          $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--icons-test', "$PWD\deneme\simgeler.txt" -PassThru
-          if (-not $p.WaitForExit(30000) -or $p.ExitCode) { throw "--icons-test çalışmadı" }
-          $bizim = @(Get-Content deneme\simgeler.txt | ForEach-Object { , [int[]]($_ -split ' ') })
           Add-Type -Namespace W -Name U -MemberDefinition @'
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr p, IntPtr a, string c, string t);
             [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
@@ -137,7 +134,15 @@ jobs:
             }
           }
           if ($liste -eq $yok) { Write-Host "::warning::Bu makinede masaüstü görünümü yok, simgeler denenemedi"; exit 0 }
-          $sayi = [int][W.U]::SendMessageW($liste, 0x1004, $yok, $yok)            # LVM_GETITEMCOUNT
+          # Windows o sırada masaüstüne simge ekliyor olabilir: sayılar tutmazsa ikisi de yeniden okunur
+          foreach ($deneme in 1..4) {
+            $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--icons-test', "$PWD\deneme\simgeler.txt" -PassThru
+            if (-not $p.WaitForExit(30000) -or $p.ExitCode) { throw "--icons-test çalışmadı" }
+            $bizim = @(Get-Content deneme\simgeler.txt | ForEach-Object { , [int[]]($_ -split ' ') })
+            $sayi = [int][W.U]::SendMessageW($liste, 0x1004, $yok, $yok)            # LVM_GETITEMCOUNT
+            if ($bizim.Count -eq $sayi) { break }
+            "  Gardi $($bizim.Count), Windows ${sayi}: yeniden"; Start-Sleep 5
+          }
           $aralik = [int64][W.U]::SendMessageW($liste, 0x1033, $yok, $yok)        # LVM_GETITEMSPACING
           $en = $aralik -band 0xffff
           "Gardi: $($bizim.Count) simge, Windows: $sayi, ızgara: $en x $($aralik -shr 16)"
@@ -217,6 +222,210 @@ jobs:
           [IO.File]::WriteAllText($ayar, "{ // yorum`n}")
           $p = Start-Process $gardi '--claude-connect' -PassThru -Wait
           if (-not $p.ExitCode -or [IO.File]::ReadAllText($ayar) -cne "{ // yorum`n}") { throw "Anlamadığı dosyaya dokundu" }
+
+      - name: Kendiliğinden yaptıkları
+        run: |
+          # Her huy Windows'tan bir kez okur; hiçbiri çökmemeli, takılmamalı
+          function Oku($ad) {
+            $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--reflex-test', "`"$PWD\deneme\$ad`"" -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "--reflex-test bitmedi" }
+            if ($p.ExitCode) { throw "--reflex-test hata verdi: $($p.ExitCode)" }
+            $s = Get-Content "deneme\$ad"; Write-Host "huy ${ad}:"; $s | Write-Host; $s
+          }
+          function Ara($s, $r) { if (-not ($s -match $r)) { throw "Beklenen satır yok: $r" } }
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\Downloads" | Out-Null
+
+          # Mikrofon kullanımda: Windows'un gizlilik kaydında bu komut satırı mikrofonu tutuyor görünsün
+          $mik = "Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged\" + (Get-Process -Id $PID).Path.Replace('\', '#')
+          $an = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($mik)
+          $an.SetValue('LastUsedTimeStart', [DateTime]::UtcNow.AddSeconds(-30).ToFileTimeUtc(), 'QWord')
+          $an.SetValue('LastUsedTimeStop', [long]0, 'QWord')
+          # Bir çalar: Windows'un ortam denetiminde "müzik, çalıyor"
+          $calar = Start-Process powershell.exe -PassThru -WindowStyle Hidden '-NoProfile', '-Command', @'
+            $null = [Windows.Media.Playback.MediaPlayer, Windows.Media.Playback, ContentType = WindowsRuntime]
+            $null = [Windows.Media.Core.MediaSource, Windows.Media.Core, ContentType = WindowsRuntime]
+            $m = New-Object Windows.Media.Playback.MediaPlayer
+            $m.Source = [Windows.Media.Core.MediaSource]::CreateFromUri([Uri]'file:///C:/Windows/Media/Ring01.wav')
+            $m.IsLoopingEnabled = $true; $m.Play()
+            $m.CommandManager.IsEnabled = $false
+            $c = $m.SystemMediaTransportControls
+            $c.IsEnabled = $true; $c.IsPlayEnabled = $true; $c.IsPauseEnabled = $true
+            $c.DisplayUpdater.Type = 'Music'; $c.DisplayUpdater.MusicProperties.Title = 'deneme'; $c.DisplayUpdater.Update()
+            $c.PlaybackStatus = 'Playing'
+            Start-Sleep 60
+          '@
+          # Arkada bir çekirdeği dolduran program: süreçlerin işlemci süresi gerçekten okunuyor mu?
+          $yoran = Start-Process pwsh -PassThru -WindowStyle Hidden '-NoProfile', '-Command', 'while ($true) {}'
+          Start-Sleep 8
+          $s = Oku 'huylar.txt'
+          $yoran.Kill()
+          Ara $s '^pil .*okundu=1 pil=0'
+          Ara $s '^usb .*haberci=1 bellek=0'; Ara $s '^cop '
+          Ara $s '^pencere .*ekran=[1-9]'; Ara $s '^gece .*uygulama='; Ara $s '^pijama '
+          Ara $s '^internet .*okundu=1 internet=1 baglanti=1 bagdastirici=1'
+          Ara $s '^yorgun .*okundu=1 .*program=\d\d+ '
+          $yuk = [double]::Parse(($s -match '^yorgun ' | Select-String 'bakilanlarin_yuku=([\d.]+)').Matches[0].Groups[1].Value, [cultureinfo]::InvariantCulture)
+          if ($yuk -lt .8) { throw "İşlemciyi yoran program görülmedi: $yuk" }
+          Ara $s '^\d+ huy$'
+          Ara $s '^dosya .*okundu=1'; Ara $s '^inen .*okundu=1'; Ara $s '^disk .*toplam=\d.*kok=[1-9]'
+          Ara $s '^yazma .*songirdi=[1-9]'
+          Ara $s '^muzik .*mikrofon=1.*com=[01] .*denetim=0'
+          if (-not ($s -match '^muzik .*calar=1 calan=1')) { Write-Host "::warning::Deneme çaları ortam denetiminde görünmedi" }
+
+          $an.SetValue('LastUsedTimeStop', [DateTime]::UtcNow.ToFileTimeUtc(), 'QWord'); $an.Close()
+          if (-not $calar.HasExited) { $calar.Kill() }
+          Start-Sleep 2
+          Ara (Oku 'huylar2.txt') '^muzik .*calan=0 mikrofon=0'
+
+      - name: Dosya toplama ve geri alma
+        run: |
+          # Tuzaklı bir klasörde: doğru dosyalar yerine gitmeli, şüpheliler yerinde kalmalı, geri alınca klasör başa dönmeli
+          $gardi = "$env:RUNNER_TEMP\Gardi\Gardi.exe"
+          $k = "$env:RUNNER_TEMP\indirilenler"; $baska = "$env:RUNNER_TEMP\baska"
+          New-Item -ItemType Directory -Force "$k\Resimler", $baska | Out-Null
+          foreach ($f in 'a.jpg', 'Resimler\a.jpg', 'rapor.pdf', 'çiğ köfte 🎉.pdf', 'salt.pdf', 'paket.zip', 'gizli.jpg', 'bulut.jpg', 'klip.mp4', 'yarim.zip.crdownload', 'film.mkv', 'film.srt', 'acik.jpg') { Set-Content -LiteralPath "$k\$f" $f }
+          [IO.File]::WriteAllText("\\?\$k\son.jpg.", 'x')
+          [IO.File]::WriteAllBytes("$k\bos.jpg", [byte[]]@())
+          Set-ItemProperty "$k\salt.pdf" IsReadOnly $true
+          [IO.File]::SetAttributes("$k\gizli.jpg", 'Hidden')
+          [IO.File]::SetAttributes("$k\bulut.jpg", 'Offline')
+          cmd /c mklink /J "$k\Videolar" $baska | Out-Null
+          Copy-Item "$env:SystemRoot\System32\ping.exe" "$k\setup-calisan.exe"
+          Copy-Item "$env:SystemRoot\System32\ping.exe" "$k\x-setup.exe"; Set-ItemProperty "$k\x-setup.exe" IsReadOnly $true
+          $calisan = Start-Process "$k\setup-calisan.exe" '-n', '100', '127.0.0.1' -PassThru -WindowStyle Hidden
+          $tutamac = [IO.File]::Open("$k\acik.jpg", 'Open', 'Read', 'ReadWrite,Delete')
+          function Topla($klasor) {
+            $p = Start-Process $gardi '--tidy-test', "`"$klasor`"", "`"$PWD\deneme\topla.txt`"" -PassThru
+            if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "--tidy-test bitmedi" }
+            $p.ExitCode
+          }
+          $kod = Topla $k
+          $tutamac.Close(); $calisan.Kill()
+          $s = Get-Content deneme\topla.txt; $s | Write-Host
+          if ($kod -ne 0 -or $s[-1] -ne 'ayni') { throw "Geri alınca klasör başa dönmedi: $kod" }
+          $t = @($s | Select-String '^topla:').LineNumber[0]; $g = @($s | Select-String '^geri al:').LineNumber[0]
+          if ($s[$t - 1] -ne 'topla: tamam=1 tasinan=5 acik=2 kalan=0') { throw "Beklenmeyen sonuç: $($s[$t - 1])" }
+          $sonra = $s[$t..($g - 2)] | ForEach-Object { $_.Trim() -replace ' \d+$' }
+          foreach ($f in 'Resimler/a.jpg', 'Resimler/a (2).jpg', 'Belgeler/rapor.pdf', 'Belgeler/çiğ köfte 🎉.pdf', 'Belgeler/salt.pdf', 'Arşivler/paket.zip',
+                         'gizli.jpg', 'bulut.jpg', 'klip.mp4', 'yarim.zip.crdownload', 'film.mkv', 'film.srt', 'acik.jpg', 'son.jpg.', 'bos.jpg', 'setup-calisan.exe', 'x-setup.exe') {
+            if ($sonra -notcontains $f) { throw "Yerinde değil: $f" }
+          }
+          if (Get-ChildItem $baska) { throw "Bağın gösterdiği klasöre dosya kondu" }
+          # Gerçek klasörlere bu komutla dokunulmaz
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\Downloads" | Out-Null
+          foreach ($d in "$env:USERPROFILE\Downloads", [Environment]::GetFolderPath('Desktop'), $env:USERPROFILE, 'C:/') { # C:\" tırnağı yutardı
+            if ((Topla $d) -ne 1) { throw "Reddetmeliydi: $d" }
+          }
+
+      - name: Çöp kutusu ve bellek habercisi
+        run: |
+          # Boşaltmak geri alınamaz: izinsiz çalışmamalı, araya yeni bir şey atılırsa hiçbir şeye dokunmamalı
+          $gardi = "$env:RUNNER_TEMP\Gardi\Gardi.exe"
+          Add-Type -AssemblyName Microsoft.VisualBasic
+          function At($ad) {
+            $f = "$env:USERPROFILE\$ad"; Set-Content $f ('x' * 5000)
+            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($f, 'OnlyErrorDialogs', 'SendToRecycleBin')
+          }
+          function Basla([string[]]$arg) { Start-Process $gardi $arg -PassThru }
+          function Bitir($p) { if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "bitmedi" }; $p.ExitCode }
+          function Satir($dosya, $kalip) {
+            $s = Get-Content "deneme\$dosya"; Write-Host "cop ${dosya}:"; $s | Write-Host
+            foreach ($k in $kalip) { if (-not ($s -match $k)) { throw "Beklenen satır yok: $k" } }
+          }
+          Clear-RecycleBin -Force -ErrorAction Ignore
+          1..3 | ForEach-Object { At "cop$_.txt" }
+          Remove-Item Env:GARDI_COP_DENEME -ErrorAction Ignore
+          if ((Bitir (Basla '--trash-test', "$PWD\deneme\cop0.txt")) -ne 3 -or (Test-Path deneme\cop0.txt)) { throw "İzinsiz çalıştı" }
+
+          $env:GARDI_COP_DENEME = '1'
+          $p = Basla '--trash-test', "$PWD\deneme\cop1.txt", '9000'
+          for ($i = 0; $i -lt 40 -and -not ((Get-Item deneme\cop1.txt -ErrorAction Ignore).Length -gt 0); $i++) { Start-Sleep -Milliseconds 200 }
+          At 'araya-giren.txt'
+          $null = Bitir $p
+          Satir 'cop1.txt' '^once: oge=3 .*C:3/3', '^sonuc: degismis oge=0', '^sonra: oge=4 .*C:4/4'
+
+          $null = Bitir (Basla '--trash-test', "$PWD\deneme\cop2.txt")
+          Satir 'cop2.txt' '^once: oge=4 .*C:4/4', '^sonuc: bosaldi oge=4 .*kalan=0', '^sonra: oge=0'
+          $null = Bitir (Basla '--trash-test', "$PWD\deneme\cop3.txt")
+          Satir 'cop3.txt' '^once: oge=0', '^sonuc: zaten-bos'
+          Remove-Item Env:GARDI_COP_DENEME
+
+          # Yeni bir sürücü harfi belirip kaybolunca haber gelmeli; sanal disk bellek sayılmamalı
+          $p = Basla '--usb-test', "$PWD\deneme\usb.txt", '25'
+          Start-Sleep 2
+          $vhd = "$env:RUNNER_TEMP\deneme.vhd"
+          "create vdisk file=`"$vhd`" maximum=64 type=expandable", "select vdisk file=`"$vhd`"", 'attach vdisk', 'create partition primary', 'format fs=fat32 quick label=DENEME', 'assign' | Set-Content dp.txt
+          diskpart /s dp.txt | Write-Host
+          Start-Sleep 3
+          "select vdisk file=`"$vhd`"", 'detach vdisk' | Set-Content dp.txt; diskpart /s dp.txt | Out-Null
+          $null = Bitir $p
+          Satir 'usb.txt' '^haberci=1 haber=[1-9]\d*$'
+
+      - name: Gece görünümü
+        run: |
+          $gardi = "$env:RUNNER_TEMP\Gardi\Gardi.exe"
+          function Calis([string[]]$arg) { $p = Start-Process $gardi $arg -PassThru; if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "$arg bitmedi" }; $p.ExitCode }
+          # Gece: koyuya çevirip geri almalı; izinsiz dokunmamalı
+          $r = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          New-Item $r -Force -ErrorAction Ignore | Out-Null
+          function Yaz($a, $b) { Set-ItemProperty $r AppsUseLightTheme $a -Type DWord; Set-ItemProperty $r SystemUsesLightTheme $b -Type DWord }
+          function Hal { $x = Get-ItemProperty $r; "$($x.AppsUseLightTheme) $($x.SystemUsesLightTheme)" }
+          Yaz 1 1
+          if ((Calis '--night-test', "$PWD\deneme\gece0.txt") -ne 1 -or (Hal) -ne '1 1') { throw "İzinsiz değiştirdi" }
+          $env:GARDI_GECE_DENEME = '1'
+          $kod = Calis '--night-test', "$PWD\deneme\gece.txt"
+          Remove-Item Env:GARDI_GECE_DENEME
+          $s = Get-Content deneme\gece.txt; Write-Host 'gece denemesi:'; $s | Write-Host
+          if ($kod -ne 0 -or $s[-1] -ne 'ayni' -or (Hal) -ne '1 1') { throw "Gece görünümü: $kod, $(Hal)" }
+          # Gece kaldırılırsa Windows koyu kalmamalı
+          $q = 'HKCU:\Software\myGuard\Gardi\gece'; New-Item $q -Force | Out-Null
+          Set-ItemProperty $q degistirdim '1 1 0 0'; Yaz 0 0
+          $null = Calis '--claude-disconnect'
+          if ((Hal) -ne '1 1' -or (Get-ItemProperty $q -ErrorAction Ignore).degistirdim) { throw "Kaldırırken geri almadı: $(Hal)" }
+
+      - name: Pencere dizme
+        run: |
+          $gardi = "$env:RUNNER_TEMP\Gardi\Gardi.exe"
+          function Calis([string[]]$arg) { $p = Start-Process $gardi $arg -PassThru; if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "$arg bitmedi" }; $p.ExitCode }
+
+          # Başka bir süreçte gerçek pencereler: biri ekranı kaplar, birinin en küçük boyu var, biri boyutlanmaz, birinin iletişim kutusu açık
+          Set-Content pencereler.ps1 @'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $l = foreach ($i in 1..7) {
+            $f = New-Object Windows.Forms.Form; $f.Text = "Gardi deneme $i"; $f.StartPosition = 'Manual'
+            $f.SetBounds(60 + 40 * $i, 40 + 30 * $i, 480, 360)
+            if ($i -eq 2) { $f.MinimumSize = New-Object Drawing.Size 420, 300 }
+            if ($i -eq 3) { $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false }
+            $f.Show(); $f
+          }
+          $l[4].WindowState = 'Maximized'
+          $d = New-Object Windows.Forms.Form; $d.Text = 'iletisim'; $d.StartPosition = 'Manual'; $d.SetBounds(200, 200, 200, 120); $d.Show($l[0])
+          $b = New-Object Windows.Forms.Form; $b.Text = 'Baska pencere'; $b.StartPosition = 'Manual'; $b.SetBounds(333, 222, 444, 333); $b.Show()
+          $t = New-Object Windows.Forms.Timer; $t.Interval = 300; $t.add_Tick({ Set-Content baska.txt "$($b.Bounds)" }); $t.Start()
+          [Windows.Forms.Application]::Run($b)
+          '@
+          $w = Start-Process powershell.exe '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'pencereler.ps1' -PassThru
+          Start-Sleep 8
+          $once = Get-Content baska.txt
+          $kod = Calis '--windows-test', "$PWD\deneme\pencere.txt"
+          Start-Sleep 1
+          $sonra = Get-Content baska.txt
+          $w.Kill()
+          $s = Get-Content deneme\pencere.txt; Write-Host 'pencere denemesi:'; $s | Write-Host
+          if ($once -ne $sonra) { throw "Başka pencere oynadı: $once -> $sonra" }
+          if ($kod -ne 0 -or $s[-1] -ne 'hepsi tamam') { throw "Pencereler: $kod" }
+
+      - name: Boşta işlemci yükü
+        run: |
+          # Bütün huylar açıkken, hiçbir şey olmazken; kar kapalı. Tek çekirdeğin yüzdesi
+          $q = 'HKCU:\Software\myGuard\Gardi'; New-Item "$q\newyear", "$q\hatch" -Force | Out-Null
+          Set-ItemProperty "$q\newyear" on 'false'
+          $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" -PassThru
+          Start-Sleep 25
+          $o = 1..4 | ForEach-Object { $p.Refresh(); $a = $p.TotalProcessorTime.TotalSeconds; Start-Sleep 6; $p.Refresh(); '{0:n1}' -f (($p.TotalProcessorTime.TotalSeconds - $a) / 6 * 100) }
+          if ($p.HasExited) { throw "Gardi kapandı" }
+          $p.Refresh(); Write-Host "bosta yuk: $($o -join ' ') yuzde, bellek $([int]($p.WorkingSet64 / 1MB)) MB, tutamac $($p.HandleCount), is parcacigi $($p.Threads.Count)"
+          Stop-Process $p; Remove-Item $q -Recurse -Force
 
       - name: Karın işlemci yükü
         run: |

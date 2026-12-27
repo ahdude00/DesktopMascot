@@ -13,6 +13,12 @@
 #include <QGuiApplication>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QUrl>
+#include <QStandardPaths>
+#include <QFileInfo>
+#include <QFile>
+#include <QDir>
+#include <QDesktopServices>
 #include <QStringList>
 #include <QStyleHints>
 #include <QTime>
@@ -102,6 +108,10 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     connect(m_pet, &PetWindow::chaseEnded, this, &Brain::onChaseEnded);
 
     connect(&m_play, &Playground::said, this, [this](const QString& text, int ms) {
+        if (m_play.kind() == Playground::Kind::Reflex) {
+            m_reflexes.sayInPlay(text, ms); // ortak konuşma bütçesinden
+            return;
+        }
         if ((m_selfPlay || m_selfStart) && m_mind.user() == Mind::User::Focused)
             return; // sen çalışırken oynar ama konuşarak bölmez
         say(text, ms);
@@ -116,6 +126,8 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
         if (k != Playground::Kind::Hatch)
             m_mind.played((m_clock.elapsed() - m_playStarted) / 1000.0);
         m_selfPlay = false;
+        if (k == Playground::Kind::Reflex)
+            m_reflexes.playEnded(!m_play.cut());
         pauseAuto(1.5);
         const Playground::Kind next = std::exchange(m_pendingPlay, Playground::Kind::None);
         if (std::exchange(m_pendingChase, false)) {
@@ -153,6 +165,8 @@ Brain::Brain(PetWindow* pet, Bubble* bubble, QObject* parent)
     m_pet->setDen([this](const QRect& area) { return m_newYear && area == m_tree.area() ? std::optional<double>(m_tree.feetX()) : std::nullopt; });
     m_decor = s.value(QStringLiteral("newyear/decor"), true).toBool();
     m_santaFlies = s.value(QStringLiteral("newyear/santa"), true).toBool();
+    m_festive.nextPdf = [this] { return nextGiftPdf(); };
+    m_festive.onPdf = [this](const QString& path) { openGiftPdf(path); };
     m_festive.onOpenedByUser = [this](const QString& line) {
         touched();
         openedGift(line);
@@ -250,6 +264,7 @@ void Brain::say(const QString& text, int ms, bool always)
     if (m_ring.isOpen())
         m_ring.dismiss(); // üst üste binmesinler
     m_bubble->say(text);
+    ++m_saySerial;
     m_talkPending = true;
     if (ms > 0)
         m_bubbleTimer.start(ms);
@@ -381,6 +396,8 @@ void Brain::tick()
         updateClimb();
     if (m_busy) {
         updateBreak(real); // tam ekranda çalışırken de süre işler, hatırlatma çıkınca gelir
+        m_reflexes.tick(real); // durumları güncel kalsın; bir şey başlatamazlar
+        updateHush();
         if (m_purr > 0)
             Sound::setPurr(m_purr = 0);
         return;
@@ -447,6 +464,13 @@ void Brain::tick()
     updateBreak(real);
     updateCoffee(dt);
     updateInbox(dt);
+    m_reflexes.tick(real);
+    updateHush();
+    if (const bool q = quiet(); q != m_wasQuiet) { // bir huy da susturabilir (toplantı)
+        m_wasQuiet = q;
+        if (q)
+            goQuiet();
+    }
     updateNewYear(dt);
     if (QVector<DesktopIcons::Icon> icons; m_icons.changed(&icons)) {
         QVector<Snow::Icon> at;
@@ -492,7 +516,7 @@ void Brain::tick()
     m_pet->step(dt);
     if (m_pet->dragged() || (m_ring.isOpen() && WinSys::escapeDown()))
         m_ring.dismiss();
-    m_ring.follow(m_pet->speaker() + QPointF(0, -143 * m_pet->scale()), m_pet->screenArea());
+    m_ring.follow(ringCenter(), m_pet->screenArea(), m_bubble->isVisible() ? QRectF(m_bubble->geometry()) : QRectF());
     m_ring.tick(dt);
     m_card.place(m_pet->speaker(), m_pet->scale(), m_pet->screenArea(), m_pet->facesLeft(),
                  m_pet->mode() == PetWindow::Mode::Ground || m_pet->atEdge());
@@ -530,7 +554,14 @@ Mood Brain::resolveMood()
         return m_level >= 4 ? Mood::Angry : Mood::Alert;
     if (m_sleeping || m_bedtime)
         return Mood::Asleep;
+    if (const std::optional<Mood> m = m_reflexes.mood(); m && m_base == Mood::Calm)
+        return *m;
     return m_base;
+}
+
+QPointF Brain::ringCenter() const
+{
+    return m_pet->speaker() + QPointF(0, -143 * m_pet->scale());
 }
 
 Mind::Context Brain::context() const
@@ -841,6 +872,7 @@ void Brain::setCharacter(const Character& c)
         return;
     if (m_play.active() && !c.plays(m_play.kind()))
         m_play.stop();
+    m_reflexes.characterChanged();
     m_pet->setCharacter(c);
     QSettings().setValue(QStringLiteral("character"), c.id());
     touched();
@@ -971,6 +1003,8 @@ void Brain::setSnowing(bool on)
 void Brain::applyFestive()
 {
     m_festive.setOn(m_newYear && m_decor, m_newYear && m_santaFlies);
+    if (m_newYear && m_santaFlies)
+        QDir().mkpath(giftFolder()); // kolay bulunsun
     m_icons.watch(m_newYear && m_snowWanted && !m_busy);
     if (!m_newYear || !m_santaFlies)
         m_fetching = false;
@@ -1027,6 +1061,77 @@ void Brain::updateGift()
     openedGift(m_festive.openGift());
 }
 
+// Dosya Gezgini'ndeki gibi: içindeki sayılar sayı olarak karşılaştırılır, "2" "10"dan önce gelir
+static bool nameBefore(const QString& a, const QString& b)
+{
+    const auto run = [](const QString& s, qsizetype i, bool digits) {
+        const qsizetype from = i;
+        while (i < s.size() && (s[i] >= QLatin1Char('0') && s[i] <= QLatin1Char('9')) == digits)
+            ++i;
+        return s.mid(from, i - from);
+    };
+    qsizetype i = 0, j = 0;
+    for (bool digits = false; i < a.size() || j < b.size(); digits = !digits) {
+        const QString x = run(a, i, digits), y = run(b, j, digits);
+        i += x.size();
+        j += y.size();
+        int c = 0;
+        if (digits) {
+            QString p = x, q = y;
+            while (p.startsWith(QLatin1Char('0')))
+                p.remove(0, 1);
+            while (q.startsWith(QLatin1Char('0')))
+                q.remove(0, 1);
+            c = p.size() != q.size() ? int(p.size() - q.size()) : p.compare(q);
+        } else {
+            c = QString::localeAwareCompare(x.toLower(), y.toLower());
+        }
+        if (c)
+            return c < 0;
+    }
+    return a < b; // yalnızca büyük küçük harfi ya da baştaki sıfırı farklı
+}
+
+QString Brain::giftFolder()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QStringLiteral("/Noel Babanın Hediyeleri");
+}
+
+void Brain::openGiftFolder()
+{
+    if (!QDir().mkpath(giftFolder()) || !QDesktopServices::openUrl(QUrl::fromLocalFile(giftFolder())))
+        say(QStringLiteral("Hediye klasörünü açamadım 😕"), 2600, true);
+}
+
+// Klasör her hediyede yeniden okunur: eklenen de silinen de hemen geçerlidir. Son çıkanın adı saklanır, sıradaki ondan
+// sonra gelendir; o dosya silinmiş olsa bile sıra bozulmaz. Sonuncudan sonra başa döner.
+QString Brain::nextGiftPdf()
+{
+    QDir dir(giftFolder());
+    QStringList files = dir.entryList({QStringLiteral("*.pdf")}, QDir::Files | QDir::Readable);
+    if (files.isEmpty())
+        return {};
+    std::sort(files.begin(), files.end(), nameBefore);
+    QSettings s;
+    const QString last = s.value(QStringLiteral("newyear/lastgift")).toString();
+    const auto next = last.isEmpty() ? files.begin() : std::upper_bound(files.begin(), files.end(), last, nameBefore);
+    const QString file = next == files.end() ? files.first() : *next;
+    s.setValue(QStringLiteral("newyear/lastgift"), file);
+    return dir.absoluteFilePath(file);
+}
+
+void Brain::openGiftPdf(const QString& path)
+{
+    touched();
+    sfx(Sound::Fx::Pop);
+    if (!QFileInfo(path).isFile())
+        say(QStringLiteral("Aa, dosya yerinde yok 😮"), 2600, true);
+    else if (QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
+        setTemp(Mood::Love, 3);
+    else
+        say(QStringLiteral("PDF'i açamadım 😕 Bilgisayarında PDF açan bir program var mı?"), 4000, true);
+}
+
 void Brain::openedGift(const QString& line)
 {
     setTemp(Mood::Happy, 3.5);
@@ -1035,7 +1140,7 @@ void Brain::openedGift(const QString& line)
     if (m_pet->isIdle())
         m_pet->jump(.45);
     if (m_mind.user() != Mind::User::Focused)
-        say(line, 3200);
+        say(line, 4000);
 }
 
 void Brain::fillSnow()
@@ -1813,6 +1918,7 @@ void Brain::openRing()
         items.append({QStringLiteral("💻"), QStringLiteral("Terminal"), [this] { goToTerminal(); }});
     if (m_pet->atEdge())
         items.append({QStringLiteral("👋"), QStringLiteral("Çık"), [this] { m_pet->leaveEdge(); }});
+    items.append(m_reflexes.ringItems());
     m_ring.open(items);
 }
 
@@ -1902,17 +2008,53 @@ void Brain::setQuiet(bool on)
         return;
     if (!on) {
         m_quietUntil = -1;
+        m_reflexes.liftHush();
         sfx(Sound::Fx::Hi);
         say(QStringLiteral("Buradayım! 👋"), 1600);
         return;
     }
     say(QStringLiteral("Tamam, bir saat sessizim 🤫"), 2200);
     m_quietUntil = m_clock.elapsed() + 60 * 60000;
+    goQuiet();
+}
+
+void Brain::goQuiet()
+{
+    if (!m_bubbleTimer.isActive())
+        m_bubble->hideBubble(); // duran uyarı; süreli söz kendisi kapanır
     releaseAsks({}); // kart da bir balondur
     Sound::setPurr(m_purr = 0);
     m_talkPending = false;
     for (Alert& a : m_alerts)
         a.age = 0;
+}
+
+// Ayarlar hiç değişmez: toplantıda kapanıp açılsa da kar ve oyunlar eskisi gibi döner.
+void Brain::updateHush()
+{
+    if (const bool on = m_reflexes.hushed(); on != m_wasHushed) {
+        m_wasHushed = on;
+        if (on) {
+            m_hushAt = m_clock.elapsed();
+            m_hushWeather = m_snow.weather();
+            m_snow.setWeather(Snow::Weather::Clear);
+            if (m_play.kind() != Playground::Kind::Hatch)
+                m_play.stop();
+        } else {
+            m_snow.setWeather(m_weather >= 0 ? Snow::Weather(m_weather) : m_hushWeather);
+            if (m_weather < 0)
+                m_snow.setWeather(std::nullopt); // birazdan yine kendiliğinden döner
+            const double sec = double(m_clock.elapsed() - m_hushAt) / 1000;
+            m_tellAlerts = std::any_of(m_alerts.begin(), m_alerts.end(), [sec](const Alert& a) { return a.shownFor < sec; });
+        }
+    }
+    if (!m_tellAlerts || m_busy || quiet() || m_away || m_sleeping || m_ring.isOpen() || m_card.isVisible() || m_bubble->isVisible())
+        return;
+    m_tellAlerts = false;
+    if (m_alerts.isEmpty())
+        return;
+    sfx(m_alerts.last().kind == ClaudeEvent::Stop ? Sound::Fx::Done : Sound::Fx::Alert);
+    say(alertText(), settled() ? 8000 : 0);
 }
 
 void Brain::bedtime()

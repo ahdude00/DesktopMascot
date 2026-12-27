@@ -148,6 +148,8 @@ void Brain::updateInbox(double dt)
         || m_bubble->isVisible() || m_pet->dragged() || m_play.kind() == Playground::Kind::Hatch || now < m_noteGap)
         return;
     const double minute = m_fast ? 2 : 60;
+    // Sen sessizdeyken gelip geçen toplantı hatırlatması artık anlamsız
+    m_notes.erase(std::remove_if(m_notes.begin(), m_notes.end(), [](const Pending& p) { return p.told == 0 && p.note.meeting && p.age > 120; }), m_notes.end());
     QVector<int> fresh;
     int stage = 0;
     double oldest = 0;
@@ -175,7 +177,7 @@ void Brain::updateInbox(double dt)
         if (!single)
             text = QStringLiteral("Sana gelenler var: ") + noteCount() + QStringLiteral(" 📬");
         else if (n.call)
-            text = QStringLiteral("📞 %1 arıyor!").arg(who);
+            text = (m_notes[fresh.last()].age > 30 ? QStringLiteral("📞 %1 aramıştı") : QStringLiteral("📞 %1 arıyor!")).arg(who);
         else if (n.meeting)
             text = QStringLiteral("⏰ Toplantı: %1").arg(who);
         else

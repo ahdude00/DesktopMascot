@@ -5,6 +5,7 @@
 #include "Util.h"
 
 #include <QTransform>
+#include <algorithm>
 #include <cmath>
 
 using namespace Kit;
@@ -143,9 +144,54 @@ void Character::paintPalm(QPainter& p, const Look&, int side) const
 
 void Character::paintBody(QPainter& p, const Look& v) const
 {
+    const Cond& c = v.cond;
+    const bool shaped = c.bloat > .01 || c.hunger > .01;
+    if (shaped) { // şişince karnı gerilir, acıkınca içeri göçer
+        p.save();
+        p.translate(0, -20);
+        p.scale(1 + (.23 + .012 * std::sin(v.t * 3)) * c.bloat - .07 * c.hunger, 1 + .11 * c.bloat);
+        p.translate(0, 20);
+    }
     sculpt(p, Sculpt::Part::Body);
+    paintLamp(p, v);
+    if (shaped)
+        p.restore();
+    if (c.bloat > .01) { // gerilen karnın parıltısı ve göbek deliği
+        QRadialGradient g(QPointF(-17, -62), 24);
+        g.setColorAt(0, QColor(255, 255, 255, int(150 * c.bloat)));
+        g.setColorAt(1, QColor(255, 255, 255, 0));
+        p.setPen(Qt::NoPen);
+        p.setBrush(g);
+        p.drawEllipse(QPointF(-17, -62), 24, 18);
+        p.setPen(roundPen(QColor(37, 48, 58, int(150 * c.bloat)), 2));
+        p.drawArc(QRectF(-3.5, -36, 7, 5), 200 * 16, 140 * 16);
+    }
+    if (c.hunger > .01) { // boşalmış pili ve guruldayan karnı
+        const double a = c.hunger, blink = .45 + .55 * (.5 + .5 * std::sin(v.t * 4)), growl = std::max(0.0, std::sin(v.t * 1.1));
+        p.save();
+        p.setOpacity(a);
+        p.translate(std::sin(v.t * 30) * .8 * growl, -35);
+        p.fillPath(roundRect(-12.5, -6, 25, 12, 3.6), QColor(0x16, 0x1F, 0x2E));
+        p.fillPath(roundRect(12.5, -2.5, 3, 5, 1.2), QColor(0x36, 0x42, 0x4E));
+        p.fillPath(roundRect(-10.5, -4, 5, 8, 1.8), QColor(255, 72, 66, int(255 * blink)));
+        for (int i = 1; i < 4; ++i)
+            p.fillPath(roundRect(-10.5 + i * 5.4, -4, 4.4, 8, 1.6), QColor(255, 255, 255, 26));
+        p.restore();
+        p.setPen(roundPen(QColor(37, 48, 58, int(170 * a * growl)), 2.2));
+        for (int s : {-1, 1})
+            for (int i = 0; i < 2; ++i) {
+                QPainterPath arc;
+                const double x = s * (47 + i * 6 + growl * 3), h = 6 + i * 3;
+                arc.moveTo(x, -40 - h);
+                arc.quadTo(x + s * 5, -40, x, -40 + h);
+                p.drawPath(arc);
+            }
+    }
+}
 
-    // Göğüs ışığı: metal çerçeveli bildirim lambası
+// Göğüs ışığı: metal çerçeveli bildirim lambası
+void Character::paintLamp(QPainter& p, const Look& v) const
+{
     const double on = v.ledOn, pulse = .55 + .45 * std::sin(v.t * 7);
     radialGlow(p, QPointF(0, -52), 22, v.led, .65 * on * pulse);
     const RGB lamp = mix(kLedOff, v.led, on * (.6 + .4 * pulse));
@@ -165,12 +211,14 @@ void Character::paintHead(QPainter& p, const Look& v) const
     const double on = v.ledOn, pulse = .55 + .45 * std::sin(v.t * 7);
 
     // Yaylı anten
-    const double a = v.antenna, tx = std::sin(a) * 26, ty = -116 - std::cos(a) * 26;
+    // Başlık takınca katlanır; çiçek tacının ortasından ise dışarı uzanır
+    const double fold = std::max({v.wear.nightcap, v.wear.party, v.wear.capKind == Sculpt::kWreath ? 0 : v.wear.cap}), stalk = 26 - 40 * clampd(fold, 0, 1);
+    const double a = v.antenna, tx = std::sin(a) * stalk, ty = -116 - std::cos(a) * stalk;
     QPainterPath stem;
     stem.moveTo(0, -114);
     stem.quadTo(std::sin(a) * 6, -128, tx, ty);
     p.strokePath(stem, roundPen(kJoint, 4));
-    radialGlow(p, QPointF(tx, ty), 24, v.led, .7 * on * pulse);
+    radialGlow(p, QPointF(tx, ty), 24 + 40 * v.wear.cap, v.led, .7 * on * pulse); // şapka anteni örtünce ışığı çevresinden taşar
     p.save();
     p.translate(tx, ty);
     sculpt(p, Sculpt::Part::Ball);
@@ -185,6 +233,20 @@ void Character::paintHead(QPainter& p, const Look& v) const
     p.restore();
 
     sculpt(p, Sculpt::Part::Head);
+    if (v.cond.sweat > .01) { // kabuğu ısınır, yanakları al al olur
+        p.save();
+        QPainterPath shell = roundRect(-70, -116, 140, 114, 47); // ekranı dışarıda
+        shell.addPath(roundRect(-57, -104, 114, 88, 33));
+        p.setClipPath(shell, Qt::IntersectClip);
+        for (int s : {-1, 1}) {
+            QRadialGradient g(QPointF(s * 60, -34), 58);
+            g.setColorAt(0, QColor(255, 104, 116, int(135 * v.cond.sweat)));
+            g.setColorAt(1, QColor(255, 104, 116, 0));
+            p.fillRect(QRectF(s * 60 - 58, -92, 116, 116), g);
+        }
+        p.fillRect(QRectF(-70, -116, 140, 114), QColor(255, 110, 110, int(34 * v.cond.sweat)));
+        p.restore();
+    }
     const QPainterPath screen = roundRect(-55, -102, 110, 84, 31);
 
     // Gözlerin ışığı ekrana ve yuvasının kenarına vurur
@@ -224,6 +286,17 @@ void Character::paintHead(QPainter& p, const Look& v) const
     paintEye(p, v, fx - 24, fy - 5, f.L, -1, v.eyeL);
     paintEye(p, v, fx + 24, fy - 5, f.R, 1, v.eyeR);
     paintMouth(p, v, v.gaze.x() * 6, -37 + v.gaze.y() * 4);
+    if (v.cond.hunger > .05) { // dili dışarıda
+        const double a = clampd(v.cond.hunger * 1.4, 0, 1), x = v.gaze.x() * 6 + 3, y = -38 + v.gaze.y() * 4, l = 10 + 1.5 * std::sin(v.t * 2.4);
+        QPainterPath tongue;
+        tongue.moveTo(x - 5, y);
+        tongue.lineTo(x + 5, y - .5);
+        tongue.cubicTo(x + 6, y + l, x + 3, y + l + 3, x, y + l + 3);
+        tongue.cubicTo(x - 4, y + l + 3, x - 6, y + l, x - 5, y);
+        p.fillPath(tongue, vgrad(y, y + l + 3, QColor(255, 120, 150, int(255 * a)), QColor(255, 86, 124, int(255 * a))));
+        p.setPen(roundPen(QColor(190, 40, 80, int(150 * a)), 1.2));
+        p.drawLine(QPointF(x, y + 2), QPointF(x - .3, y + l - 2));
+    }
 
     for (const Particle& q : v.particles) {
         if (q.type != Emit::Tear)
@@ -254,6 +327,58 @@ void Character::paintHead(QPainter& p, const Look& v) const
 
     p.restore();
     sculpt(p, Sculpt::Part::Glass);
+
+    if (v.wear.glasses > .01) { // kazandığı gözlük camın önünde durur, yüzüyle birlikte biraz döner
+        const double k = clampd(v.wear.glasses, 0, 1);
+        p.save();
+        p.translate(v.gaze.x() * 4.5, v.gaze.y() * 3.5 - (1 - k) * 46);
+        p.setOpacity(std::min(1.0, k * 1.6));
+        QPainterPath lens;
+        for (int s : {-1, 1}) {
+            if (v.wear.glassKind == 1)
+                lens.addPath(roundRect(s * 26 - 21, -86, 42, 38, 10));
+            else if (v.wear.glassKind == 0 || s > 0)
+                lens.addEllipse(QPointF(s * 25, -66), 21, 21);
+        }
+        p.fillPath(lens, QColor(190, 225, 255, 26));
+        p.save();
+        p.setClipPath(lens, Qt::IntersectClip);
+        for (int s : {-1, 1}) { // camda kayan parlama
+            const double x = s * 25 - 12 - v.gaze.x() * 5;
+            p.setPen(roundPen(QColor(255, 255, 255, 62), 6));
+            p.drawLine(QPointF(x - 7, -56), QPointF(x + 13, -92));
+            p.setPen(roundPen(QColor(255, 255, 255, 50), 2.4));
+            p.drawLine(QPointF(x + 2, -54), QPointF(x + 22, -90));
+        }
+        p.restore();
+        Sculpt::sculptLater(p, Sculpt::glassPart(v.wear.glassKind));
+        p.restore();
+    }
+    if (v.cond.sweat > .01) { // damlalar belirir, kayar, uçlarda kaybolur
+        static const struct { double x, y, fall, size, phase; } drops[] = {{-55, -97, 40, 7.4, 0}, {60, -92, 46, 6.2, .45}, {38, -110, 18, 5, .75}, {-34, -112, 14, 4.4, .3}};
+        for (const auto& d : drops) {
+            const double u = std::fmod(v.t * .42 + d.phase, 1.0), grow = std::min(1.0, u * 4);
+            const double slide = std::pow(std::max(0.0, u - .2) / .8, 1.8);
+            paintDrop(p, QPointF(d.x + (d.x < 0 ? -9 : 7) * slide * (std::abs(d.x) > 50), d.y + d.fall * slide), d.size * grow, v.cond.sweat * std::min(1.0, (1 - u) * 5));
+        }
+    }
+}
+
+void Character::paintDrop(QPainter& p, QPointF at, double r, double alpha)
+{
+    QPainterPath drop;
+    drop.moveTo(at + QPointF(0, -r * 1.7));
+    drop.cubicTo(at + QPointF(r * .35, -r * .9), at + QPointF(r, -r * .4), at + QPointF(r, r * .15));
+    drop.cubicTo(at + QPointF(r, r * 1.2), at + QPointF(-r, r * 1.2), at + QPointF(-r, r * .15));
+    drop.cubicTo(at + QPointF(-r, -r * .4), at + QPointF(-r * .35, -r * .9), at + QPointF(0, -r * 1.7));
+    p.save();
+    p.setOpacity(p.opacity() * clampd(alpha, 0, 1));
+    p.strokePath(drop, roundPen(QColor(24, 70, 120, 150), r * .32));
+    p.fillPath(drop, vgrad(at.y() - r * 1.6, at.y() + r, QColor(0xD6, 0xF3, 0xFF), QColor(0x4F, 0xB4, 0xF5)));
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(255, 255, 255, 230));
+    p.drawEllipse(at + QPointF(-r * .35, -r * .05), r * .22, r * .34);
+    p.restore();
 }
 
 void Character::paintEye(QPainter& p, const Look& v, double cx, double cy, const EyeParams& e, int side, EyeShape shape) const
@@ -385,4 +510,89 @@ void Character::paintSanta(QPainter& p, const Look& v) const
         p.drawEllipse(QPointF(0, 0), 9.6, 9.6);
     }
     p.restore();
+}
+
+namespace {
+
+double popping(double k)
+{
+    k = clampd(k, 0, 1);
+    const double c1 = 1.70158, u = k - 1;
+    return 1 + (c1 + 1) * u * u * u + c1 * u * u; // easeOutBack
+}
+
+struct Fit {
+    double x, y, turn, size; // tabanının yeri, eğimi, boyu
+};
+// Sculpt'taki sırayla. Önden: Gardi'nin tepesine göre; yandan: hayvanın tepesine göre, artı x ensesi
+const Fit kFront[Sculpt::kCaps] = {{0, 1, -5, 1.12}, {0, 3, 3, 1.02}, {0, 1, -2, 1.10}, {0, 2, 0, 1.12}, {-2, 3, 0, 1.16}, {0, 3, 4, .98},
+                                   {0, 2, -3, .92}, {0, -1, -3, 1.14}, {0, 2, 5, .92}, {0, 5, 0, 1.30}, {0, 1, 4, 1.02}, {0, 4, 0, 1.12}};
+const Fit kSide[Sculpt::kCaps] = {{2, 4, 2, .62}, {3, 6, 6, .58}, {3, 6, 2, .60}, {2, 5, 2, .60}, {5, 5, 7, .64}, {4, 5, 6, .56},
+                                  {2, 5, 4, .58}, {2, 4, 2, .60}, {2, 5, 4, .56}, {3, 5, 2, .62}, {3, 5, 3, .57}, {3, 7, 2, .60}};
+
+} // namespace
+
+// Gece başlığı, parti şapkası ve kazandığı şapkalar; aynı anda biri görünür
+void Character::paintHats(QPainter& p, const Look& v, bool side) const
+{
+    const double sway = v.antenna * 7;
+    const auto put = [&](double k, const Fit& f, Sculpt::Part part, bool swings) {
+        p.save();
+        p.setOpacity(p.opacity() * std::min(1.0, k * 2));
+        p.translate(side ? -f.x : f.x, f.y);
+        p.rotate(side ? -f.turn : f.turn + sway * (swings ? 1 : .4));
+        const double s = f.size * popping(k);
+        p.scale(side ? -s : s, s);
+        Sculpt::sculptLater(p, part);
+        if (swings) { // ucundaki ponpon; anten görünmediği için bildirim ışığı onda yanar
+            const double on = v.ledOn, pulse = .55 + .45 * std::sin(v.t * 7);
+            p.translate(Sculpt::kNightTip[0], Sculpt::kNightTip[1]);
+            p.rotate(std::sin(v.t * 1.7) * 5 + v.antenna * 26);
+            p.translate(0, 5);
+            radialGlow(p, QPointF(0, 0), 26, v.led, .75 * on * pulse);
+            sculpt(p, Sculpt::Part::Pompom);
+            if (on > .02) {
+                p.setPen(Qt::NoPen);
+                p.setBrush(v.led.toColor(.6 * on * (.6 + .4 * pulse)));
+                p.drawEllipse(QPointF(0, 0), 9.6, 9.6);
+            }
+        }
+        p.restore();
+    };
+    if (v.wear.nightcap > .01)
+        put(v.wear.nightcap, side ? Fit{0, 3, -2, .60} : Fit{-4, 2, -4, 1.08}, Sculpt::Part::Nightcap, true);
+    if (v.wear.party > .01)
+        put(v.wear.party, side ? Fit{0, 3, 8, .60} : Fit{0, 1, 8, 1.02}, Sculpt::Part::Party, false);
+    if (v.wear.cap > .01)
+        put(v.wear.cap, (side ? kSide : kFront)[v.wear.capKind], Sculpt::capPart(v.wear.capKind, side), false);
+}
+
+void Character::paintWear(QPainter& p, const Look& v) const
+{
+    if (const double k = std::max({v.wear.nightcap, v.wear.party, v.wear.cap}); k > .01) { // başlığın kafaya düşen gölgesi
+        p.save();
+        p.setClipPath(roundRect(-70, -116, 140, 114, 47), Qt::IntersectClip);
+        p.translate(0, -112);
+        p.scale(1, .34);
+        QRadialGradient g(QPointF(0, 0), 66);
+        g.setColorAt(0, QColor(20, 30, 52, int(150 * k)));
+        g.setColorAt(.55, QColor(20, 30, 52, int(95 * k)));
+        g.setColorAt(1, QColor(20, 30, 52, 0));
+        p.setPen(Qt::NoPen);
+        p.setBrush(g);
+        p.drawEllipse(QPointF(0, 0), 66, 66);
+        p.restore();
+    }
+    p.save();
+    p.translate(0, -113);
+    paintHats(p, v, false);
+    p.restore();
+    if (v.wear.phones > .01) { // yukarıdan inip kulaklarına oturur
+        const double k = clampd(v.wear.phones, 0, 1);
+        p.save();
+        p.setOpacity(std::min(1.0, k * 2));
+        p.translate(0, -34 * (1 - popping(k)));
+        Sculpt::sculptLater(p, Sculpt::Part::Phones);
+        p.restore();
+    }
 }

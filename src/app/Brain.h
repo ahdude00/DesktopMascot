@@ -8,6 +8,7 @@
 #include "Inbox.h"
 #include "Mind.h"
 #include "Play.h"
+#include "Reflexes.h"
 #include "Pomodoro.h"
 #include "Ring.h"
 #include "Robot.h"
@@ -52,8 +53,9 @@ public:
     bool claudeWorking() const { return m_working; }
     void dismissAlerts();
     bool hasAlerts() const { return !m_alerts.isEmpty(); }
-    bool quiet() const { return m_clock.elapsed() < m_quietUntil; }
+    bool quiet() const { return m_clock.elapsed() < m_quietUntil || m_reflexes.hushed(); }
     void setQuiet(bool on); // bir saat: ses ve balon yok, uyarı yalnızca ışıkla
+    Reflexes& reflexes() { return m_reflexes; } // kendiliğinden yaptıkları
     void closeRing() { m_ring.dismiss(); }
     const Character& character() const;
     void setCharacter(const Character& c); // hemen değişir ve hatırlanır
@@ -61,6 +63,9 @@ public:
     void setNewYear(bool on);
     int treeSide() const { return m_tree.side(); }
     void setTreeSide(int side);
+    // Belgeler'deki "Noel Babanın Hediyeleri" klasörü: içindeki PDF'ler hediyelerden adlarına göre sırayla çıkar
+    static QString giftFolder();
+    void openGiftFolder();
     void arrangeDecor(); // ağacı, evi ve tabelayı sürükleyerek yerleştirme
     bool claude() const { return m_claude; } // Claude Code bağlantısı; kapalıyken adı hiçbir yerde geçmez
     void setClaude(bool on);
@@ -99,6 +104,9 @@ signals:
     void askAnswered(quint64 id, PermissionAsk::Decision d);
 
 private:
+    friend class Reflexes;
+    friend class ReflexCtx;
+
     struct Alert {
         ClaudeEvent::Kind kind;
         QString sessionId;
@@ -125,6 +133,9 @@ private:
     void setTemp(Mood m, double sec);
     void say(const QString& text, int ms = 0, bool always = false); // always: sessizken de (sen istedin)
     void restoreBubble();
+    void goQuiet(); // sessizlik başladı
+    void updateHush(); // toplantı: oyun ve kar durur, bitince döner; birikeni bir kez söyler
+    QPointF ringCenter() const;
     void pauseAuto(double sec);
     void autoAct();
     void tellJoke();
@@ -135,6 +146,8 @@ private:
     void updateNewYear(double dt);
     void updateGift();
     void openedGift(const QString& line);
+    QString nextGiftPdf();
+    void openGiftPdf(const QString& path);
     void applyFestive();
     void moveDecor(int which, double x);
     void saveDecor();
@@ -269,6 +282,10 @@ private:
     int m_streak = 0;               // çift tıklama hızında art arda tıklama
     QString m_lastSession;          // en son mesaj yazdığın oturum
     qint64 m_quietUntil = -1;
+    bool m_wasQuiet = false, m_wasHushed = false, m_tellAlerts = false;
+    qint64 m_hushAt = 0;
+    Snow::Weather m_hushWeather = Snow::Weather::Soft; // toplantıdan önceki hava
+    int m_saySerial = 0; // kaçıncı söz
     bool m_bedtime = false;         // "Uyu" dedin
     std::optional<Playground::Kind> m_wantPlay; // yere inince başlayacak oyun
     qint64 m_wantPlayUntil = 0;
@@ -292,4 +309,6 @@ private:
     bool m_pendingChase = false;  // oyun toplanınca imleci kovalayacak
     double m_snoreT = 3;
     int m_sleepSounds = 0; // bu uykuda kalan horlama/rüya sesi hakkı; bütün gün horlamasın
+
+    Reflexes m_reflexes{*this}; // en sonda: ötekilerden önce yıkılır
 };

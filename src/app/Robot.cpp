@@ -10,6 +10,7 @@
 #include <QPainterPath>
 #include <QRadialGradient>
 #include <QTransform>
+#include <algorithm>
 #include <cmath>
 
 using namespace Kit;
@@ -34,6 +35,13 @@ void ap(EyeParams& a, const EyeParams& b, double k)
 {
     ap(a.lidT, b.lidT, k); ap(a.lidB, b.lidB, k); ap(a.curve, b.curve, k);
     ap(a.slant, b.slant, k); ap(a.s, b.s, k); ap(a.sy, b.sy, k);
+}
+
+void glide(double& a, double to, double k)
+{
+    ap(a, to, k);
+    if (std::abs(to - a) < .002)
+        a = to;
 }
 
 } // namespace
@@ -147,7 +155,30 @@ void Robot::update(double dt)
         target.lookY += (.85 - target.lookY) * deskGaze;
         target.lookLock = std::max(target.lookLock, .9 * deskGaze);
     }
+    const auto toward = [](double& a, double b, double k) { a += (b - a) * k; };
+    if (const double k = cond.hunger; k > .01) { // bitkin: göz kapakları düşer, dudağı bükülür
+        for (EyeParams* e : {&target.L, &target.R}) {
+            e->lidT = std::max(e->lidT, .34 * k);
+            e->slant = std::min(e->slant, -.30 * k);
+        }
+        toward(target.mouthCurve, -.45, k);
+        target.dim = std::max(target.dim, .35 * k);
+        toward(target.lookY, .4, k);
+    }
+    if (const double k = cond.sweat; k > .01) { // sıcaktan soluk soluğa
+        target.blush = std::max(target.blush, .85 * k);
+        toward(target.mouthOpen, .38 + .16 * std::sin(m_time * 9), .8 * k);
+        for (EyeParams* e : {&target.L, &target.R})
+            e->lidT = std::max(e->lidT, .16 * k);
+    }
+    if (const double k = cond.bloat; k > .01) { // tıka basa doymuş
+        target.blush = std::max(target.blush, .5 * k);
+        for (EyeParams* e : {&target.L, &target.R})
+            e->lidB = std::max(e->lidB, .22 * k);
+        target.mouthW = target.mouthW * (1 - .25 * k);
+    }
     approach(m_p, target, 1 - std::exp(-dt * 9));
+    m_p.mouthOpen = std::max(m_p.mouthOpen, gape);
 
     if (!d.noBlink) {
         m_nextBlink -= dt;
@@ -187,6 +218,30 @@ void Robot::update(double dt)
     m_sqV += (-260 * m_sq - 16 * m_sqV) * dt;
     m_sq = clampd(m_sq + m_sqV * dt, -.3, .4);
 
+    // Başındakilerden öncelikli olan gelir, ötekiler iner. Şapkanın çeşidi görünmezken değişir.
+    const Head top = head();
+    const double kw = 1 - std::exp(-dt * 7), kc = 1 - std::exp(-dt * 3);
+    // İlk kez giyilen şey arka planda yontulur, hazır olunca belirir.
+    const bool side = m_char->animal();
+    const auto ready = [&](double to, Sculpt::Part part) { return to > 0 && (m_res <= 0 || Sculpt::warm(part, m_res * (side ? .85 : 1.3))) ? to : 0; };
+    using Sculpt::Part;
+    glide(wear.phones, top == Head::Phones ? ready(wearTo.phones, side ? Part::PhonesSide : Part::Phones) : 0, kw);
+    glide(wear.nightcap, top == Head::Nightcap ? ready(wearTo.nightcap, Part::Nightcap) : 0, kw);
+    glide(wear.party, top == Head::Party ? ready(wearTo.party, Part::Party) : 0, kw);
+    if (wear.cap <= 0)
+        wear.capKind = std::clamp(wearTo.capKind, 0, Sculpt::kCaps - 1);
+    glide(wear.cap, top == Head::Cap && wear.capKind == wearTo.capKind ? ready(wearTo.cap, Sculpt::capPart(wear.capKind, side)) : 0, kw);
+    if (wear.glasses <= 0)
+        wear.glassKind = std::clamp(wearTo.glassKind, 0, Sculpt::kGlasses - 1);
+    glide(wear.glasses, shades > 0 || wear.glassKind != wearTo.glassKind ? 0 : ready(wearTo.glasses, Sculpt::glassPart(wear.glassKind)), kw);
+    glide(m_bare, wearTo.capRank == 2 ? 1 : 0, kw);
+    for (double& t : m_tap)
+        t *= std::exp(-dt * 11);
+    glide(cond.hunger, condTo.hunger, kc);
+    glide(cond.sweat, condTo.sweat, kc);
+    glide(cond.bloat, condTo.bloat, kc);
+    glide(cond.tiptoe, condTo.tiptoe, kc);
+
     if (m_waveT > 0)
         m_waveT -= dt;
     m_ledOn += (ledTarget - m_ledOn) * (1 - std::exp(-dt * 6));
@@ -223,6 +278,8 @@ void Robot::paint(QPainter& p, QPointF feet, double S) const
     const double sq = m_sq + stretch;
     const double sx = 1 + sq * .7, sy = (1 - sq) * (1 + br * .012 * f.bob);
 
+    m_res = std::sqrt(std::abs(p.combinedTransform().determinant())) * S * 1.25;
+
     double jx = 0, jy = 0;
     if (f.jiggle > .02) {
         if (m_mood == Mood::Angry)
@@ -256,18 +313,22 @@ void Robot::paint(QPainter& p, QPointF feet, double S) const
 
     const double w = walking, ph = walkPh;
     paintFeet(p, v, std::max(0.0, std::sin(ph)) * 7 * w, std::max(0.0, -std::sin(ph)) * 7 * w);
-    p.translate(0, -std::abs(std::sin(ph)) * 3 * w);
+    p.translate(0, -std::abs(std::sin(ph)) * 3 * w - 8 * cond.tiptoe);
 
     double aL, aR;
     armAngles(aL, aR);
     const double headY = Body::kHeadY + std::sin(t * f.breath - .8) * 1.3 * f.bob;
     const double headRot = f.tilt + m_look.x() * 3 + std::sin(t * 4.2) * 13 * f.wobble + std::sin(t * 3.1) * 7 * pet;
     double lenL = Body::kArm, lenR = Body::kArm;
+    if (drum > .01) { // eli havadayken kısa görünür
+        lenL -= 7 * m_tap[0] * drum;
+        lenR -= 7 * m_tap[1] * drum;
+    }
     if (earCup > .001) {
         // Kollar kulak modüllerinin dışına uzanır: omuzdan kulağa açı ve uzunluk
         const QTransform head = QTransform().translate(0, headY).rotate(headRot);
         for (int s : {-1, 1}) {
-            const QPointF d = head.map(QPointF(s * Body::kEarX, Body::kEarY)) - QPointF(s * Body::kShoulderX, Body::kShoulderY); // avucun alt ucu
+            const QPointF d = head.map(QPointF(s * Body::kEarX, Body::kEarY)) - QPointF(s * shoulderX(), Body::kShoulderY); // avucun alt ucu
             const double a = std::atan2(s * d.x(), d.y()) * 180 / kPi, len = std::hypot(d.x(), d.y()) - 6;
             double& ang = s < 0 ? aL : aR;
             double& l = s < 0 ? lenL : lenR;
@@ -276,8 +337,9 @@ void Robot::paint(QPainter& p, QPointF feet, double S) const
         }
     }
     const bool armsFront = earCup > .5; // eller kulaktayken kollar kafanın önünden geçer
-    const bool atDesk = desk > .5 && !armsFront; // yazarken kollar gövdenin önünde, ekranın arkasında
-    if (!armsFront && !atDesk) {
+    const bool drums = drum > .5 && !armsFront;
+    const bool atDesk = (desk > .5 || gathered() > .5) && !armsFront && !drums; // yazarken kollar gövdenin önünde, ekranın arkasında
+    if (!armsFront && !atDesk && !drums) {
         paintArm(p, v, -1, aL, lenL);
         paintArm(p, v, 1, aR, lenR);
     }
@@ -288,6 +350,18 @@ void Robot::paint(QPainter& p, QPointF feet, double S) const
     }
     if (desk > .01)
         paintDesk(p);
+    if (drum > .01) {
+        p.save();
+        const double k = clampd(drum, 0, 1), u = k - 1, pop = 1 + 2.70158 * u * u * u + 1.70158 * u * u;
+        p.scale(pop, pop);
+        p.setOpacity(std::min(1.0, k * 2));
+        Sculpt::sculptLater(p, Sculpt::Part::Bongo);
+        p.restore();
+    }
+    if (drums) {
+        paintArm(p, v, -1, aL, lenL);
+        paintArm(p, v, 1, aR, lenR);
+    }
 
     p.save();
     p.translate(0, headY);
@@ -295,8 +369,9 @@ void Robot::paint(QPainter& p, QPointF feet, double S) const
     m_char->paintHead(p, v);
     if (hat > .01)
         paintHat(p);
-    else if (santa > .01)
+    else if (v.santa > .01)
         m_char->paintSanta(p, v);
+    m_char->paintWear(p, v);
     p.restore();
     if (armsFront) {
         paintArm(p, v, -1, aL, lenL);
@@ -314,7 +389,7 @@ void Robot::paint(QPainter& p, QPointF feet, double S) const
         const double a = (heldSide < 0 ? aL : aR) * kPi / 180;
         p.save();
         p.scale(heldSide < 0 ? -1 : 1, 1);
-        paintHeld(p, QPointF(Body::kShoulderX + Body::kArm * std::sin(a), Body::kShoulderY + Body::kArm * std::cos(a)));
+        paintHeld(p, QPointF(shoulderX() + Body::kArm * std::sin(a), Body::kShoulderY + Body::kArm * std::cos(a)));
         p.restore();
     }
     if (fx)
@@ -483,12 +558,30 @@ void Robot::paintHeld(QPainter& p, QPointF hand) const
     p.restore();
 }
 
+double Robot::shoulderX() const { return Body::kShoulderX + 8 * cond.bloat; }
+
+// Kollarını önünde toplar: parmak ucundayken göğsünde, karnı guruldarken karnında
+double Robot::gathered() const
+{
+    const double growl = std::pow(std::max(0.0, std::sin(m_time * 1.1)), .5) * cond.hunger;
+    return std::max({cond.tiptoe, growl, hug});
+}
+
 void Robot::armAngles(double& aL, double& aR) const
 {
     const FaceParams& f = m_p;
     const double swing = std::sin(walkPh) * 14 * walking, up = air * 38;
     aL = f.armL + up + swing;
     aR = f.armR + up - swing;
+    if (const double k = gathered(); k > 0) {
+        const double fold = cond.tiptoe > .5 ? -62 + std::sin(m_time * 2.1) * 3 : -40 + std::sin(m_time * 9) * 3;
+        aL += (fold - aL) * k;
+        aR += (fold + (cond.tiptoe > .5 ? 14 : 0) - aR) * k;
+    }
+    if (drum > 0) {
+        aL += (-40 - 24 * m_tap[0] - aL) * drum;
+        aR += (-40 - 24 * m_tap[1] - aR) * drum;
+    }
     if (desk > 0) {
         // Eller klavyede: kısa yazma patlamaları, aralarda düşünme
         const double burst = std::sin(m_time * .9) + std::sin(m_time * 2.3) * .6 > -.35 ? 1 : 0;
@@ -500,8 +593,11 @@ void Robot::armAngles(double& aL, double& aR) const
         aR += (150 + std::sin(m_time * 13) * 24 - aR) * k;
     }
     if (armPose > 0) {
-        double& a = heldSide < 0 ? aL : aR;
-        a += (armAngle - a) * std::min(1.0, armPose);
+        const double k = std::min(1.0, armPose);
+        if (armBoth || heldSide < 0)
+            aL += (armAngle - aL) * k;
+        if (armBoth || heldSide >= 0)
+            aR += (armAngle - aR) * k;
     }
     if (grab > 0) {
         // Tutan kol yana-yukarı uzanır ve çekiştirirken titrer; öbür kol da gayretle kalkar.
@@ -522,7 +618,7 @@ QPointF Robot::handLocal() const
     const double a = (grabSide < 0 ? aL : aR) * kPi / 180;
     const double sq = m_sq + stretch;
     const double sx = 1 + sq * .7, sy = 1 - sq;
-    const double x = (grabSide * Body::kShoulderX + grabSide * Body::kArm * std::sin(a)) * sx;
+    const double x = (grabSide * shoulderX() + grabSide * Body::kArm * std::sin(a)) * sx;
     const double y = (Body::kShoulderY + Body::kArm * std::cos(a) - std::abs(std::sin(walkPh)) * 3 * walking) * sy;
     const double l = lean * kPi / 180;
     return {x * std::cos(l) - y * std::sin(l), x * std::sin(l) + y * std::cos(l)};
@@ -530,7 +626,7 @@ QPointF Robot::handLocal() const
 
 void Robot::paintFeet(QPainter& p, const Look& v, double liftL, double liftR) const
 {
-    const double lifts[2] = {liftL, liftR};
+    const double lifts[2] = {liftL * (1 + .6 * cond.tiptoe), liftR * (1 + .6 * cond.tiptoe)};
     for (int i = 0; i < 2; ++i) {
         const int s = i == 0 ? -1 : 1;
         const double k = s == kickSide ? kick : 0;
@@ -538,6 +634,11 @@ void Robot::paintFeet(QPainter& p, const Look& v, double liftL, double liftR) co
         p.save();
         p.translate(x, Body::kFootY - l);
         p.rotate(-s * 25 * k);
+        if (cond.tiptoe > .01) { // topuğu kalkar: önden bakınca ayağı uzar, burnu yerde kalır
+            p.translate(0, 9);
+            p.scale(1 - .16 * cond.tiptoe, 1 + .42 * cond.tiptoe);
+            p.translate(0, -9);
+        }
         m_char->paintFoot(p, v, s);
         p.restore();
     }
@@ -546,7 +647,7 @@ void Robot::paintFeet(QPainter& p, const Look& v, double liftL, double liftR) co
 void Robot::paintArm(QPainter& p, const Look& v, int side, double angle, double len) const
 {
     p.save();
-    p.translate(side * Body::kShoulderX, Body::kShoulderY);
+    p.translate(side * shoulderX(), Body::kShoulderY);
     p.rotate(-side * angle);
     m_char->paintArm(p, v, side, len);
     p.restore();
@@ -554,7 +655,33 @@ void Robot::paintArm(QPainter& p, const Look& v, int side, double angle, double 
 
 Look Robot::look() const
 {
-    return {m_p, m_time, m_look, blinkAmount(), m_shapeL, m_shapeR, m_antA, led, m_ledOn, santa, shades, m_parts};
+    return {m_p, m_time, m_look, blinkAmount(), m_shapeL, m_shapeR, m_antA, led, m_ledOn, santaNow(), shades, wear, cond, m_parts};
+}
+
+// Şapka önceliği yalnızca burada. O ana özgü olan kalıcıyı örter: oyunun cadı şapkası, kutlama, müzik, gece; sonra
+// yılbaşı teması, en sonda her gün taktığı şapka. Elle seçtiği yılbaşının önüne geçer; kazandığı an hepsinin (capRank).
+Head Robot::head() const
+{
+    if (hat > .01)
+        return Head::Witch;
+    if (wearTo.capRank == 2)
+        return Head::Cap;
+    if (wearTo.party > 0)
+        return Head::Party;
+    if (wearTo.phones > 0)
+        return Head::Phones;
+    if (wearTo.nightcap > 0)
+        return Head::Nightcap;
+    if (wearTo.capRank == 1 && wearTo.cap > 0)
+        return Head::Cap;
+    if (santa > .01)
+        return Head::Santa;
+    return wearTo.cap > 0 ? Head::Cap : Head::Bare;
+}
+
+double Robot::santaNow() const
+{
+    return santa * (1 - std::max({m_bare, wear.party, wear.phones, wear.nightcap, wear.cap}));
 }
 
 void Robot::setCharacter(const Character& c)
@@ -580,7 +707,7 @@ void Robot::paintFx(QPainter& p) const
     }
     if (m_p.glyphA > .02 && !m_glyph.isNull()) {
         const double gy = -226 + std::sin(m_time * 3.4) * 3;
-        const QPainterPath g = textPath(QString(m_glyph), 36, 64 + 32 * (hat > .01 ? 0 : santa), gy, true);
+        const QPainterPath g = textPath(QString(m_glyph), 36, 64 + 32 * (hat > .01 ? 0 : std::max({santaNow(), wear.nightcap, wear.cap, wear.phones})), gy, true);
         p.setOpacity(std::min(1.0, m_p.glyphA));
         p.strokePath(g, roundPen(kOutline, 6));
         p.fillPath(g, kAccent);

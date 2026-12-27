@@ -55,6 +55,21 @@ struct MoodDef {
 const MoodDef& moodDef(Mood m);
 std::optional<Mood> moodFromKey(const QString& key);
 
+// Üstüne giydikleri ve hâli. Huylar hedefi verir (wearTo, condTo), Robot yumuşakça yaklaştırır; hepsi 0..1.
+struct Wear {
+    double phones = 0, nightcap = 0, party = 0; // kulaklık, gece başlığı, parti şapkası
+    double cap = 0;                             // kazandığı/seçilen şapka
+    int capKind = 0;                            // hangisi; numaralarını çizen belirler
+    int capRank = 0;                            // 1: elle seçti, Noel şapkasının önüne geçer; 2: yeni kazanıyor, hepsinin
+    double glasses = 0;
+    int glassKind = 0;
+};
+struct Cond {
+    double hunger = 0, sweat = 0, bloat = 0, tiptoe = 0; // acıkma, terleme, şişme, parmak ucunda durma
+};
+// Başında aynı anda tek şey durur
+enum class Head { Bare, Witch, Party, Phones, Nightcap, Santa, Cap };
+
 struct Particle { // z, kalp ya da gözyaşı
     Emit type;
     double x, y, vx, vy, life, max, size;
@@ -88,7 +103,9 @@ struct Look {
     double antenna; // yayın açısı, radyan; anten, kuyruk, ponpon gibi sallananlar için
     RGB led;        // bildirim ışığı ve parlaklığı
     double ledOn;
-    double santa, shades;
+    double santa, shades; // santa: başka bir şey örtüyorsa 0
+    const Wear& wear;     // başındakilerden yalnızca biri görünür; ötekiler kendiliğinden 0'a iner
+    const Cond& cond;
     const std::vector<Particle>& particles;
 };
 
@@ -129,14 +146,22 @@ public:
     std::vector<QColor> bouquet; // Held::Flowers iken buketteki çiçeklerin renkleri
     double armPose = 0;          // 0..1: sağ kol armAngle açısına gelir (0 aşağı, 90 yana, 180 yukarı)
     double armAngle = 60;
+    bool armBoth = false;        // armPose iki kolu birden oynatır
     double kick = 0;             // 0..1: kickSide tarafındaki ayağını kaldırıp ileri savurur
     int kickSide = 1;
     double shades = 0;           // 0..1: güneş gözlüğü yukarıdan iner
     double earCup = 0;           // 0..1: kolları uzayıp iki elini kulaklarına götürür (Icardi sevinci)
     double desk = 0;             // 0..1: önünde küçük bir masa ve dizüstü bilgisayar, yazı yazar
     double deskGaze = 0;         // 0..1: gözleri ekranda (başını kaldırınca 0)
+    double gape = 0;             // 0..1: ağzını açar (yerken, geğirirken, hapşırırken)
+    double hug = 0;              // 0..1: iki kolunu önünde toplar (kucağındakini tutar)
+    double drum = 0;             // 0..1: önünde küçük davullar; sen yazdıkça tıkırdatır
+    void tap(int side) { m_tap[side > 0] = 1; }
+    double tapping(int side) const { return m_tap[side > 0]; } // eli havada 1 .. davulun üstünde 0
     double santa = 0;            // 0..1: yılbaşı şapkası; ponponu bildirim ışığını taşır
     double hat = 0;              // 0..1: cadı şapkası (süpürgeyle uçarken) zıplayarak belirir
+    Wear wear, wearTo;           // şu anki ve hedef; hedefi Reflexes her karede yazar
+    Cond cond, condTo;
     int heading = 0;             // yürüdüğü yön; 0 duruyor
     double run = 1;              // hızı, yürüyüşün katı
     bool climbing = false, lying = false; // pencereye tutunuyor, yatakta yatıyor
@@ -146,8 +171,10 @@ public:
     double ledTarget = 0;
 
     Look look() const;
+    Head head() const; // başında ne durmalı
 
 private:
+    double santaNow() const; // örten şey geldikçe iner
     double blinkAmount() const;
     void armAngles(double& aL, double& aR) const;
     void spawn(Emit type);
@@ -157,6 +184,8 @@ private:
     void paintHeld(QPainter& p, QPointF hand) const;
     void paintHat(QPainter& p) const;
     void paintDesk(QPainter& p) const;
+    double gathered() const;
+    double shoulderX() const; // şişince kolları açılır
 
     const Character* m_char;
     Mood m_mood = Mood::Calm;
@@ -171,5 +200,8 @@ private:
     double m_sacT = 0;
     double m_antA = 0, m_antV = 0, m_sq = 0, m_sqV = 0, m_waveT = 0;
     double m_ledOn = 0, m_emitT = 0;
+    double m_tap[2] = {0, 0};
+    double m_bare = 0;         // yeni şapkası gelirken başındakileri çıkarır
+    mutable double m_res = 0;  // en son çizildiği ölçek; giysiler görünmeden önce ona göre yontulur
     std::vector<Particle> m_parts;
 };

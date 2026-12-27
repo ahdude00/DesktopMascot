@@ -158,16 +158,16 @@ public:
         r.held = Held::None;
         r.heldSide = 1;
         r.bouquet.clear();
-        r.armPose = r.kick = r.shades = r.earCup = r.hat = 0;
+        r.armPose = r.kick = r.shades = r.earCup = r.hat = r.gape = r.hug = 0;
         r.heading = 0;
-        r.sitting = r.digging = false;
+        r.sitting = r.digging = r.armBoth = false;
         r.beast.bend = r.beast.spin = r.beast.flat = r.beast.dance = 0;
         pet->setSpeed(1);
         pet->setLean(0);
         if (pet->puppet())
             pet->setPuppet(false);
     }
-    virtual Kind kind() const = 0;
+    virtual Kind kind() const { return Kind::Reflex; } // huyların oyunları bunu değiştirmez
     virtual bool begin() = 0;
     virtual void step(double dt) = 0;
     virtual void stop() = 0;

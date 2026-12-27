@@ -275,6 +275,7 @@ AnimalShape makeBadger()
     s.cheek = {18.7, 13.2};
     s.snout = {57.6, 13.7};
     s.crown = {11.5, -26.6};
+    s.ear = {-1.5, -9};
     s.up = {{-105.6, -147.8}, 3, 1.1};
     s.low = {{-112.3, -133.9}, 8, 1.1};
     s.back = {{-25.9, -149.5}, 0, 1};
@@ -355,6 +356,8 @@ double Badger::voice(Sound::Fx fx) const
     case Sound::Fx::Sigh:
     case Sound::Fx::Hi:
     case Sound::Fx::Snore:
+    case Sound::Fx::Burp:
+    case Sound::Fx::Sneeze:
         return .68;
     default:
         return 1;

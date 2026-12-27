@@ -25,7 +25,7 @@ struct AnimalShape {
     Points backBody, backBand, backMantle;       // arkasına bakarken: gövde, boynundaki ve sırtındaki örtü
     Leg legs[4];                                 // ön, ön, arka, arka
     Points head, stripe, sneer, jaw;             // kafa: boyun (0,0), burun +x yönünde
-    QPointF eye, mouth, cheek, snout, crown;     // kafanın koordinatlarında
+    QPointF eye, mouth, cheek, snout, crown, ear; // kafanın koordinatlarında
     Head up, low, back;
     QPointF neck, rump, tail;                    // boynun, sağrının ve kuyruğun döndüğü yerler
     QColor dark, darkLo, light, lightLo, claw;
@@ -42,7 +42,7 @@ public:
     void live(Robot& r, double dt) const override;
     void paintFigure(QPainter& p, const Robot& r, const Look& v) const override;
 
-    QRectF box() const override { return {-190, -330, 380, 380}; }
+    QRectF box() const override { return {-190, -350, 380, 400}; }
     QRectF hitBox(const Robot& r) const override;
     QRectF headBox(const Robot& r) const override;
     QPointF headPoint(const Robot& r) const override;
@@ -59,5 +59,6 @@ protected:
 private:
     struct Pose;
     Pose pose(const Robot& r, const Look& v) const;
+    void paintGlasses(QPainter& p, const Look& v, QPointF eye) const;
     void paintHeadAt(QPainter& p, const Robot& r, const Look& v, const Pose& q) const;
 };

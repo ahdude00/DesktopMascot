@@ -22,7 +22,34 @@ Dosyalar imzalı olmadığı için Windows ilk açılışta "Windows bilgisayar�
   **Yılbaşı teması > Hava** menüsünden seç.
 - **Yılbaşı teması** (sağ tık menüsünde): kar, ağaç, ışıklar, kurabiye ev, geri sayım ve ara ara geçen Noel Baba. Her
   birini ayrı ayrı kapatabilirsin. **Süslerin yerini ayarla…** ile ağacı, evi ve tabelayı fareyle kaydırırsın.
+- **Noel Babanın Hediyeleri:** Belgeler'deki bu klasöre PDF koy. Noel Baba'nın bıraktığı her hediyeden sıradaki çıkar;
+  10 saniye içinde tıklarsan açılır, yoksa solup gider. Sıra dosya adına göredir, sonuncudan sonra başa döner. Klasör
+  boşsa küçük sürprizler çıkar.
 - **Sürükle bırak:** fırlat, pencerelerin üstüne koy ya da ekranın kenarına bırak, saklansın.
+
+## Kendiliğinden yaptıkları
+
+Bir şey öğrenmen ya da ayarlaman gerekmez; Gardi doğru anda kendisi devreye girer. Bilgisayarında bir şeyi değiştirecekse
+önce sorar: **Evet** dersen bundan sonra kendisi yapar, **Hayır** dersen bir daha sormaz.
+
+- **İndirilenler dağılınca** en az 3 gündür duran dosyaları türüne göre klasörlere koyar. Hiçbir dosyayı silmez; açık,
+  yarım inmiş ya da emin olmadığı dosyaya dokunmaz. Sağ tık menüsünde **Son toplamayı geri al** var.
+- **Çöp dolunca** boşaltmayı önerir. Her seferinde sorar, yalnızca sorduğu şeyleri boşaltır.
+- **Disk dolunca** şişer, en çok yer kaplayanları gösterir. Kendisi bir şey silmez.
+- **Müzik çalınca** kulaklığını takıp dans eder (Spotify, Apple Music gibi programlarda; tarayıcıda müzikle videoyu
+  ayıramadığı için etmez). **Video açınca** müziği durdurur, bitince yalnızca kendi durdurduğunu sürdürür.
+- **Toplantıda** (mikrofonun kullanılırken) susar, kar yağdırmaz; bitince biriken haberleri söyler.
+- **Sen yazdıkça** şapka ve gözlük kazanır. Yalnızca yaklaşık kaç tuşa bastığını sayar, hangi tuş olduğunu bilmez.
+- **Pil azalınca** acıkır, fişe takınca elektrikten yer. **Bilgisayar yorulunca** terler, uzun sürerse hangi programın
+  yorduğunu söyler. **İnternet gidince** kabloyu onarmaya çalışır.
+- **USB bellek takınca** koklar, akşam hâlâ takılıysa unutma der. **Yeni inen dosyayı** gösterir; kâğıda tıklarsan
+  klasöründe açılır.
+- **Pencereler karışınca** dizmeyi önerir; beğenmezsen Gardi'ye tıklayıp **Eski yerine** dersin. **Akşamları** Windows'u
+  koyu görünüme alır, sabah eski hâline döndürür.
+
+Hepsini sağ tık menüsünde **Kendiliğinden yaptıkları** altından tek tek kapatabilirsin; nasıl göründüklerini **Deneme**
+menüsünden izleyebilirsin. Günde en çok altı kez, en az yirmi dakika arayla konuşur; yalnızca pil bitmek üzereyse beklemez.
+İnternete hiçbir şey göndermez.
 
 ## Mail ve Teams hatırlatmaları (isteğe bağlı)
 

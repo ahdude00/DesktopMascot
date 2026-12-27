@@ -44,7 +44,20 @@ add_executable(Gardi WIN32
     src/app/Play.h src/app/PlayCore.h src/app/Play.cpp src/app/SnowPlay.cpp src/app/AnimalPlay.cpp src/app/EggPlay.cpp
     src/app/Brain.h src/app/Brain.cpp
     src/app/Mind.h src/app/Mind.cpp
+    src/app/Reflex.h src/app/Reflexes.h src/app/Reflexes.cpp src/app/ReflexList.cpp src/app/Job.h
+    src/app/AudioWatch.h src/app/AudioWatch.cpp src/app/AudioWin.cpp src/app/Music.h src/app/Music.cpp
+    src/app/MusicReflex.cpp src/app/MeetingReflex.cpp src/app/Dance.h src/app/DancePlay.cpp
+    src/app/TypingReflex.cpp
+    src/app/Health.h src/app/Health.cpp src/app/HealthWin.cpp src/app/HealthPlay.h src/app/HealthPlay.cpp
+    src/app/PowerReflex.cpp src/app/LoadReflex.cpp src/app/NetReflex.cpp
+    src/app/DeskSys.h src/app/DeskWin.cpp src/app/Layout.h src/app/Layout.cpp src/app/Shover.h src/app/Shover.cpp
+    src/app/DeskPlay.h src/app/DeskPlay.cpp src/app/WindowsReflex.cpp src/app/Night.h src/app/Night.cpp src/app/NightReflex.cpp
     src/app/Pomodoro.h
+    src/app/FileSys.h src/app/FilesWin.cpp src/app/Tidy.h src/app/Tidy.cpp
+    src/app/DiskScan.h src/app/DiskScan.cpp src/app/FilesPlay.h src/app/FilesPlay.cpp
+    src/app/DiskCard.h src/app/DiskCard.cpp src/app/FilesReflex.cpp src/app/DiskReflex.cpp
+    src/app/Drives.h src/app/DrivesWin.cpp src/app/Trash.cpp src/app/TrashReflex.cpp src/app/UsbReflex.cpp
+    src/app/DrivePlay.h src/app/DrivePlay.cpp src/app/PlayStage.h
     src/app/Tree.h src/app/Tree.cpp
     src/app/Snow.h src/app/Snow.cpp
     src/app/Arrange.h src/app/Arrange.cpp
@@ -62,7 +75,8 @@ if(WIN32)
     configure_file(src/app/gardi.rc.in gardi.rc @ONLY)
     target_sources(Gardi PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gardi.rc)
 endif()
-target_link_libraries(Gardi PRIVATE Qt6::Widgets Qt6::Network Qt6::Multimedia user32 shell32 ole32 oleaut32 uuid dwmapi)
+target_link_libraries(Gardi PRIVATE Qt6::Widgets Qt6::Network Qt6::Multimedia user32 shell32 ole32 oleaut32 uuid dwmapi advapi32 shcore runtimeobject
+                      iphlpapi powrprof psapi version)
 
 # gardi-notify: Claude Code hook'larının çağırdığı, Qt'siz küçük istemci
 add_executable(gardi-notify src/notify/main.cpp src/notify/Payload.h)
