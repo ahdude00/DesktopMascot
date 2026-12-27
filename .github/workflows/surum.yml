@@ -249,8 +249,16 @@ jobs:
             $c.PlaybackStatus = 'Playing'
             Start-Sleep 60
           '@
+          # Arkada bir çekirdeği dolduran program: süreçlerin işlemci süresi gerçekten okunuyor mu?
+          $yoran = Start-Process pwsh -PassThru -WindowStyle Hidden '-NoProfile', '-Command', 'while ($true) {}'
           Start-Sleep 8
           $s = Oku 'huylar.txt'
+          $yoran.Kill()
+          Ara $s '^pil .*okundu=1 pil=0'
+          Ara $s '^internet .*okundu=1 internet=1 baglanti=1 bagdastirici=1'
+          Ara $s '^yorgun .*okundu=1 .*program=[2-9]\d'
+          $yuk = [double]::Parse(($s -match '^yorgun ' | Select-String 'bakilanlarin_yuku=([\d.]+)').Matches[0].Groups[1].Value, [cultureinfo]::InvariantCulture)
+          if ($yuk -lt .8) { throw "İşlemciyi yoran program görülmedi: $yuk" }
           Ara $s '^\d+ huy$'
           Ara $s '^dosya .*okundu=1'; Ara $s '^inen .*okundu=1'; Ara $s '^disk .*toplam=\d.*kok=[1-9]'
           Ara $s '^yazma .*songirdi=[1-9]'
