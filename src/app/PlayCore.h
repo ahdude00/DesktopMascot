@@ -160,7 +160,7 @@ public:
         r.bouquet.clear();
         r.armPose = r.kick = r.shades = r.earCup = r.hat = r.gape = r.hug = 0;
         r.heading = 0;
-        r.sitting = r.digging = false;
+        r.sitting = r.digging = r.armBoth = false;
         r.beast.bend = r.beast.spin = r.beast.flat = r.beast.dance = 0;
         pet->setSpeed(1);
         pet->setLean(0);

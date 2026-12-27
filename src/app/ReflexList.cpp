@@ -11,6 +11,9 @@ std::unique_ptr<Reflex> makeMeeting();
 std::unique_ptr<Reflex> makeTyping();
 std::unique_ptr<Reflex> makeTrash();
 std::unique_ptr<Reflex> makeUsb();
+std::unique_ptr<Reflex> makePower();
+std::unique_ptr<Reflex> makeLoad();
+std::unique_ptr<Reflex> makeNet();
 
 std::vector<std::unique_ptr<Reflex>> allReflexes()
 {
@@ -24,5 +27,8 @@ std::vector<std::unique_ptr<Reflex>> allReflexes()
     all.push_back(makeTyping());
     all.push_back(makeTrash());
     all.push_back(makeUsb());
+    all.push_back(makePower());
+    all.push_back(makeLoad());
+    all.push_back(makeNet());
     return all;
 }

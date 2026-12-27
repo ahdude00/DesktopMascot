@@ -146,6 +146,7 @@ public:
     std::vector<QColor> bouquet; // Held::Flowers iken buketteki çiçeklerin renkleri
     double armPose = 0;          // 0..1: sağ kol armAngle açısına gelir (0 aşağı, 90 yana, 180 yukarı)
     double armAngle = 60;
+    bool armBoth = false;        // armPose iki kolu birden oynatır
     double kick = 0;             // 0..1: kickSide tarafındaki ayağını kaldırıp ileri savurur
     int kickSide = 1;
     double shades = 0;           // 0..1: güneş gözlüğü yukarıdan iner
