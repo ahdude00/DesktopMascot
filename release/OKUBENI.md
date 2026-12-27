@@ -49,7 +49,7 @@ Bir şey öğrenmen ya da ayarlaman gerekmez; Gardi doğru anda kendisi devreye 
 
 Hepsini sağ tık menüsünde **Kendiliğinden yaptıkları** altından tek tek kapatabilirsin; nasıl göründüklerini **Deneme**
 menüsünden izleyebilirsin. Günde en çok altı kez, en az yirmi dakika arayla konuşur; yalnızca pil bitmek üzereyse beklemez.
-Hiçbir bilgiyi kaydedip bir yere göndermez.
+İnternete hiçbir şey göndermez.
 
 ## Mail ve Teams hatırlatmaları (isteğe bağlı)
 
