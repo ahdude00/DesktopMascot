@@ -238,7 +238,10 @@ jobs:
           # Bir çalar: Windows'un ortam denetiminde "müzik, çalıyor"
           $calar = Start-Process powershell.exe -PassThru -WindowStyle Hidden '-NoProfile', '-Command', @'
             $null = [Windows.Media.Playback.MediaPlayer, Windows.Media.Playback, ContentType = WindowsRuntime]
+            $null = [Windows.Media.Core.MediaSource, Windows.Media.Core, ContentType = WindowsRuntime]
             $m = New-Object Windows.Media.Playback.MediaPlayer
+            $m.Source = [Windows.Media.Core.MediaSource]::CreateFromUri([Uri]'file:///C:/Windows/Media/Ring01.wav')
+            $m.IsLoopingEnabled = $true; $m.Play()
             $m.CommandManager.IsEnabled = $false
             $c = $m.SystemMediaTransportControls
             $c.IsEnabled = $true; $c.IsPlayEnabled = $true; $c.IsPauseEnabled = $true
@@ -295,7 +298,7 @@ jobs:
           if (Get-ChildItem $baska) { throw "Bağın gösterdiği klasöre dosya kondu" }
           # Gerçek klasörlere bu komutla dokunulmaz
           New-Item -ItemType Directory -Force "$env:USERPROFILE\Downloads" | Out-Null
-          foreach ($d in "$env:USERPROFILE\Downloads", [Environment]::GetFolderPath('Desktop'), $env:USERPROFILE, 'C:\') {
+          foreach ($d in "$env:USERPROFILE\Downloads", [Environment]::GetFolderPath('Desktop'), $env:USERPROFILE, 'C:/') { # C:\" tırnağı yutardı
             if ((Topla $d) -ne 1) { throw "Reddetmeliydi: $d" }
           }
 
