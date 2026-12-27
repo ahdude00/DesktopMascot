@@ -1918,6 +1918,7 @@ void Brain::openRing()
         items.append({QStringLiteral("💻"), QStringLiteral("Terminal"), [this] { goToTerminal(); }});
     if (m_pet->atEdge())
         items.append({QStringLiteral("👋"), QStringLiteral("Çık"), [this] { m_pet->leaveEdge(); }});
+    items.append(m_reflexes.ringItems());
     m_ring.open(items);
 }
 

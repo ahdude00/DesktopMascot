@@ -535,6 +535,16 @@ void Reflexes::fillMenu(QMenu& m)
     }
 }
 
+QList<Ring::Item> Reflexes::ringItems()
+{
+    QList<Ring::Item> items;
+    for (const std::unique_ptr<ReflexCtx>& c : m_all)
+        for (const Reflex::Action& x : c->m_reflex->actions(*c))
+            if (x.enabled && !x.icon.isEmpty())
+                items.append({x.icon, x.brief, x.run});
+    return items;
+}
+
 void Reflexes::fillTrials(QMenu& m)
 {
     m.clear();

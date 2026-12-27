@@ -14,6 +14,9 @@ std::unique_ptr<Reflex> makeUsb();
 std::unique_ptr<Reflex> makePower();
 std::unique_ptr<Reflex> makeLoad();
 std::unique_ptr<Reflex> makeNet();
+std::unique_ptr<Reflex> makeWindows();
+std::unique_ptr<Reflex> makeNight();
+std::unique_ptr<Reflex> makePajamas();
 
 std::vector<std::unique_ptr<Reflex>> allReflexes()
 {
@@ -30,5 +33,8 @@ std::vector<std::unique_ptr<Reflex>> allReflexes()
     all.push_back(makePower());
     all.push_back(makeLoad());
     all.push_back(makeNet());
+    all.push_back(makeWindows());
+    all.push_back(makeNight());
+    all.push_back(makePajamas());
     return all;
 }
