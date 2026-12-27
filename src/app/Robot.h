@@ -60,7 +60,9 @@ struct Wear {
     double phones = 0, nightcap = 0, party = 0; // kulaklık, gece başlığı, parti şapkası
     double cap = 0;                             // kazandığı/seçilen şapka
     int capKind = 0;                            // hangisi; numaralarını çizen belirler
+    int capRank = 0;                            // 1: elle seçti, Noel şapkasının önüne geçer; 2: yeni kazanıyor, hepsinin
     double glasses = 0;
+    int glassKind = 0;
 };
 struct Cond {
     double hunger = 0, sweat = 0, bloat = 0, tiptoe = 0; // acıkma, terleme, şişme, parmak ucunda durma
@@ -150,6 +152,9 @@ public:
     double earCup = 0;           // 0..1: kolları uzayıp iki elini kulaklarına götürür (Icardi sevinci)
     double desk = 0;             // 0..1: önünde küçük bir masa ve dizüstü bilgisayar, yazı yazar
     double deskGaze = 0;         // 0..1: gözleri ekranda (başını kaldırınca 0)
+    double drum = 0;             // 0..1: önünde küçük davullar; sen yazdıkça tıkırdatır
+    void tap(int side) { m_tap[side > 0] = 1; }
+    double tapping(int side) const { return m_tap[side > 0]; } // eli havada 1 .. davulun üstünde 0
     double santa = 0;            // 0..1: yılbaşı şapkası; ponponu bildirim ışığını taşır
     double hat = 0;              // 0..1: cadı şapkası (süpürgeyle uçarken) zıplayarak belirir
     Wear wear, wearTo;           // şu anki ve hedef; hedefi Reflexes her karede yazar
@@ -176,6 +181,8 @@ private:
     void paintHeld(QPainter& p, QPointF hand) const;
     void paintHat(QPainter& p) const;
     void paintDesk(QPainter& p) const;
+    double gathered() const;
+    double shoulderX() const; // şişince kolları açılır
 
     const Character* m_char;
     Mood m_mood = Mood::Calm;
@@ -190,5 +197,8 @@ private:
     double m_sacT = 0;
     double m_antA = 0, m_antV = 0, m_sq = 0, m_sqV = 0, m_waveT = 0;
     double m_ledOn = 0, m_emitT = 0;
+    double m_tap[2] = {0, 0};
+    double m_bare = 0;         // yeni şapkası gelirken başındakileri çıkarır
+    mutable double m_res = 0;  // en son çizildiği ölçek; giysiler görünmeden önce ona göre yontulur
     std::vector<Particle> m_parts;
 };

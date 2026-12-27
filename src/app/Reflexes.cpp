@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QCursor>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QLineF>
 #include <QMenu>
 #include <QSettings>
@@ -61,6 +62,7 @@ void ReflexCtx::hush(bool on)
 bool ReflexCtx::free() const { return m_all.clear(*this); }
 bool ReflexCtx::quiet() const { return m_all.m_brain.quiet(); }
 bool ReflexCtx::hidden() const { return m_all.m_brain.m_busy; }
+bool ReflexCtx::claude() const { return m_all.m_brain.m_working; }
 bool ReflexCtx::fast() const { return m_all.m_brain.m_fast; }
 double ReflexCtx::idle() const { return m_all.m_brain.m_idle; }
 Mind::User ReflexCtx::user() const { return m_all.m_brain.m_mind.user(); }
@@ -418,10 +420,14 @@ void Reflexes::applyLooks()
         more(w.phones, l.wear.phones);
         more(w.nightcap, l.wear.nightcap);
         more(w.party, l.wear.party);
-        more(w.glasses, l.wear.glasses);
-        if (l.wear.cap > w.cap) {
-            w.cap = std::min(1.0, l.wear.cap);
+        if (l.wear.glasses > w.glasses) {
+            w.glasses = std::min(1.0, l.wear.glasses);
+            w.glassKind = l.wear.glassKind;
+        }
+        if (l.wear.capRank > w.capRank || (l.wear.capRank == w.capRank && l.wear.cap > w.cap)) {
+            w.cap = clampd(l.wear.cap, 0, 1);
             w.capKind = l.wear.capKind;
+            w.capRank = l.wear.capRank;
         }
         more(d.hunger, l.cond.hunger);
         more(d.sweat, l.cond.sweat);
@@ -499,6 +505,8 @@ void Reflexes::updateTrial()
 void Reflexes::fillMenu(QMenu& m)
 {
     m.clear();
+    qDeleteAll(m.findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly));
+    QHash<QString, QMenu*> groups;
     QList<std::pair<ReflexCtx*, Reflex::Action>> extra;
     for (const std::unique_ptr<ReflexCtx>& p : m_all) {
         ReflexCtx* c = p.get();
@@ -514,8 +522,15 @@ void Reflexes::fillMenu(QMenu& m)
     if (!extra.isEmpty())
         m.addSeparator();
     for (const auto& [c, x] : std::as_const(extra)) {
-        QAction* a = m.addAction(x.label);
+        QMenu* to = &m;
+        if (!x.group.isEmpty()) {
+            QMenu*& g = groups[x.group];
+            to = g = g ? g : m.addMenu(x.group);
+        }
+        QAction* a = to->addAction(x.label);
         a->setEnabled(x.enabled);
+        a->setCheckable(x.ticked);
+        a->setChecked(x.ticked);
         QObject::connect(a, &QAction::triggered, &m, x.run);
     }
 }

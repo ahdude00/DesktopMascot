@@ -47,6 +47,7 @@ add_executable(Gardi WIN32
     src/app/Reflex.h src/app/Reflexes.h src/app/Reflexes.cpp src/app/ReflexList.cpp src/app/Job.h
     src/app/AudioWatch.h src/app/AudioWatch.cpp src/app/AudioWin.cpp src/app/Music.h src/app/Music.cpp
     src/app/MusicReflex.cpp src/app/MeetingReflex.cpp src/app/Dance.h src/app/DancePlay.cpp
+    src/app/TypingReflex.cpp
     src/app/Pomodoro.h
     src/app/FileSys.h src/app/FilesWin.cpp src/app/Tidy.h src/app/Tidy.cpp
     src/app/DiskScan.h src/app/DiskScan.cpp src/app/FilesPlay.h src/app/FilesPlay.cpp

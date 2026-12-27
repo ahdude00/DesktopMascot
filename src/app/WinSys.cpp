@@ -173,6 +173,12 @@ double idleSeconds()
     return (GetTickCount() - li.dwTime) / 1000.0;
 }
 
+quint32 lastInput()
+{
+    LASTINPUTINFO li{sizeof(LASTINPUTINFO), 0};
+    return GetLastInputInfo(&li) ? li.dwTime : 0;
+}
+
 bool userBusy()
 {
     QUERY_USER_NOTIFICATION_STATE state;

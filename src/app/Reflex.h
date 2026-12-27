@@ -26,6 +26,8 @@ public:
         QString label;
         std::function<void()> run;
         bool enabled = true;
+        QString group = {};    // doluysa bu adlı alt menüde durur
+        bool ticked = false;   // yanında işaret
     };
 
     virtual ~Reflex() = default;
@@ -95,6 +97,7 @@ public:
     bool free() const;       // sahne boş ve an uygun; küçük hareketler (pet().robot().wave…) bunun içinde
     bool quiet() const;      // sessiz
     bool hidden() const;     // tam ekran uygulama: Gardi görünmüyor
+    bool claude() const;     // Claude çalışıyor (Gardi masasının başında)
     bool fast() const;       // Deneme > Hızlı mod: beklemeleri kısalt
     double idle() const;     // son klavye/fare girdisinden beri saniye (yarım saniyede bir tazelenir)
     Mind::User user() const;
