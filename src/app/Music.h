@@ -3,7 +3,6 @@
 #include "AudioWatch.h"
 
 #include <QHash>
-#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -70,7 +69,8 @@ private:
     QString m_program;
 };
 
-// Başka ses başlayınca müziği duraklatıp sonra yalnızca kendi durdurduğunu sürdürme kararı.
+// Video sesi başlayınca müziği duraklatıp sonra yalnızca kendi durdurduğunu sürdürme kararı. Oyun, sohbet gibi başka
+// programların sesi ne durdurur ne de sürdürmeyi geciktirir.
 class Pauser {
 public:
     enum class Do { Nothing, Pause, Resume };
@@ -83,6 +83,9 @@ public:
     void done(bool ok);      // cevabı geldi
     bool holding() const { return m_st == St::Held || m_st == St::Pausing || m_st == St::Resuming; }
     double rate() const { return m_near || holding() ? .2 : 2; } // yükseklikler ne sıklıkta okunsun
+    // Müziği elle geri açıp birlikte dinlediğin programların özetleri; huy bunları saklar
+    QStringList ignored;
+    bool ignoredChanged = false;
 
 private:
     enum class St { Idle, Pausing, Held, Resuming };
@@ -95,7 +98,8 @@ private:
     double m_at = -1;                        // durduğu yer; kayarsa kullanıcı dokunmuştur
     bool m_near = false, m_mic = false, m_settled = false;
     QString m_app, m_other;                  // çaların kimliği; duraklatmaya yol açan program
-    QSet<QString> m_ignored;                 // bununla birlikte dinlemek istiyor (müziği elle geri açtı)
+    QString m_suspect;                       // müziği elle geri açtın: bu programla birlikte mi dinleyeceksin?
+    double m_both = 0;                       // ne kadar birlikte çaldılar
 };
 
 // Mikrofon bir süredir kullanımda mı (toplantı). Hep mikrofon tutan programlar sayılmaz.

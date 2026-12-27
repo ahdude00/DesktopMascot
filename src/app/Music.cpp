@@ -2,6 +2,7 @@
 
 #include "Util.h"
 
+#include <QCryptographicHash>
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -32,14 +33,31 @@ constexpr Known kPlayers[] = {
     {"mediaplayer32", "wmplayer.exe", true},
     {"vlc", "vlc.exe", true},
 };
+// Sesi video demek olan programlar; müziği yalnızca bunlar durdurur. Oyun, sohbet ve tanınmayanlar yoktur. id doluysa
+// program başka uygulamaları da çalıştırabilir: o kimlikte çalan bir şey de görülmelidir.
+constexpr struct {
+    const char* id;
+    const char* programs;
+} kVideos[] = {
+    {"", "chrome.exe msedge.exe firefox.exe opera.exe brave.exe vivaldi.exe arc.exe chromium.exe browser.exe librewolf.exe waterfox.exe zen.exe"}, // browser.exe: Yandex
+    {"", "mpc-hc.exe mpc-hc64.exe mpc-be.exe mpc-be64.exe mpv.exe mpvnet.exe potplayer.exe potplayer64.exe potplayermini.exe potplayermini64.exe kmplayer.exe kmplayer64.exe gom.exe"},
+    {"", "video.ui.exe netflix.exe primevideo.exe disneyplus.exe"}, // video.ui: Filmler ve TV
+    {"netflix", "wwahost.exe"},
+    {"primevideo", "wwahost.exe"},
+    {"disney", "wwahost.exe"},
+};
+
+bool lists(const char* programs, const QString& program)
+{
+    return QString::fromLatin1(programs).split(QLatin1Char(' ')).contains(QString(program).replace(QLatin1Char(' '), QLatin1Char('_')));
+}
 
 const Known* byProgram(const QString& program)
 {
     if (program.isEmpty())
         return nullptr;
-    const QString name = QString(program).replace(QLatin1Char(' '), QLatin1Char('_'));
     for (const Known& k : kPlayers)
-        if (QString::fromLatin1(k.programs).split(QLatin1Char(' ')).contains(name))
+        if (lists(k.programs, program))
             return &k;
     return nullptr;
 }
@@ -47,7 +65,7 @@ const Known* byProgram(const QString& program)
 const Known* byApp(const QString& app)
 {
     for (const Known& k : kPlayers)
-        if (app.contains(QLatin1String(k.id)) || QString::fromLatin1(k.programs).split(QLatin1Char(' ')).contains(QString(app).replace(QLatin1Char(' '), QLatin1Char('_'))))
+        if (app.contains(QLatin1String(k.id)) || lists(k.programs, app))
             return &k;
     return nullptr;
 }
@@ -72,7 +90,32 @@ QString otherSound(const Audio::Now& n)
     return who;
 }
 
-QString digest(const QString& s) { return QString::number(qHash(s, 0), 16); }
+// Bu programdan gelen ses video mu? Film de müzik de açan çalarda ancak Windows "video" diyorsa.
+bool isVideo(const QString& program, const Audio::Now& n)
+{
+    if (program.isEmpty())
+        return false;
+    const auto runs = [](const Track& t) { return t.status == Track::Status::Playing || t.status == Track::Status::Changing; };
+    if (const Known* k = byProgram(program))
+        return k->films && std::any_of(n.tracks.begin(), n.tracks.end(), [&](const Track& t) { return byApp(t.app) == k && runs(t) && t.kind == Track::Kind::Video; });
+    return std::any_of(std::begin(kVideos), std::end(kVideos), [&](const auto& v) {
+        return lists(v.programs, program)
+            && (!*v.id || std::any_of(n.tracks.begin(), n.tracks.end(), [&](const Track& t) { return runs(t) && t.app.contains(QLatin1String(v.id)); }));
+    });
+}
+
+// Programın saklanabilecek özeti; adı hiçbir yere yazılmaz
+QString digest(const QString& s)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(s.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
+}
+
+void remember(QStringList& list, const QString& mark)
+{
+    list << mark;
+    while (list.size() > 20)
+        list.removeFirst();
+}
 
 } // namespace
 
@@ -278,6 +321,7 @@ constexpr double kDim = 15;    // akışı açık ama sessizse: filmin sakin bir
 constexpr double kLate = 60;   // sürdürmek bu kadar gecikirse vazgeçer
 constexpr double kSkip = 45;   // bu kadar süre fırsat bulamadıysa ikisini birlikte dinliyorsun demektir
 constexpr double kStale = 3 * 3600;
+constexpr double kBoth = 5;    // müziği elle açtıktan sonra ikisi bu kadar birlikte çalarsa: böyle istiyor
 } // namespace
 
 void Pauser::clear()
@@ -287,8 +331,8 @@ void Pauser::clear()
 
 void Pauser::drop(bool byUser)
 {
-    if (byUser && !m_other.isEmpty())
-        m_ignored.insert(m_other);
+    m_suspect = byUser && m_dim < 1 ? m_other : QString(); // video hâlâ sürerken açtı
+    m_both = 0;
     m_st = St::Idle;
     m_app.clear();
     m_other.clear();
@@ -311,15 +355,26 @@ void Pauser::feed(const Audio::Now& n)
     }
     m_offT = 0;
 
-    const QString other = otherSound(n);
-    const bool open = std::any_of(n.sounds.begin(), n.sounds.end(), [](const Audio::Sound& s) { return s.active && !byProgram(s.program); });
+    // Yalnızca videolar; müzikle birlikte dinlemeyi seçtiklerin sayılmaz. Durdurmaya yol açan, türü sonradan belirsizleşse de sayılır.
+    QString other;
+    bool open = false;
+    double best = Audio::kAudible;
+    for (const Audio::Sound& s : n.sounds) {
+        if (!s.active || !((m_st != St::Idle && s.program == m_other) || isVideo(s.program, n)) || (!ignored.isEmpty() && ignored.contains(digest(s.program))))
+            continue;
+        open = true;
+        if (s.peak > best) {
+            best = s.peak;
+            other = s.program;
+        }
+    }
     m_rest = other.isEmpty() ? std::max(0.0, m_rest - std::min(real, 2.5)) : m_rest;
 
     if (m_st == St::Idle) {
         const Track* one = nullptr;
         int playing = 0;
         for (const Track& t : n.tracks)
-            if (const Known* k = byApp(t.app); k && t.status == Track::Status::Playing) {
+            if (const Known* k = byApp(t.app); k && t.status == Track::Status::Playing && !(k->films && t.kind == Track::Kind::Video)) {
                 ++playing;
                 const bool sounds = std::any_of(n.sounds.begin(), n.sounds.end(), [k](const Audio::Sound& s) { return s.active && byProgram(s.program) == k; });
                 if (t.canPause && musical(*k, t) && sounds)
@@ -328,7 +383,14 @@ void Pauser::feed(const Audio::Now& n)
         const bool sure = one && playing == 1 && Audio::mayCommand(n, one->app, false);
         m_near = sure && open;
         m_app = sure ? one->app : QString();
-        const bool counts = sure && m_rest <= 0 && !other.isEmpty() && other != QLatin1String("?") && !m_ignored.contains(other);
+        if (m_rest <= 0)
+            m_suspect.clear(); // o video çoktan bitmiş
+        if (sure && !m_suspect.isEmpty() && other == m_suspect && (m_both += dt) >= kBoth) {
+            remember(ignored, digest(m_suspect));
+            ignoredChanged = true;
+            m_suspect.clear();
+        }
+        const bool counts = sure && m_rest <= 0 && !other.isEmpty();
         m_loud = counts ? std::min(3.0, m_loud + dt) : std::max(0.0, m_loud - dt);
         if (counts)
             m_other = other;
@@ -382,6 +444,7 @@ void Pauser::feed(const Audio::Now& n)
         return;
     }
     if (!other.isEmpty()) {
+        m_other = other;
         m_still = m_dim = m_late = 0;
     } else {
         m_dim += std::min(real, 1.0); // akışı açık ama sessiz: filmin sakin yeri olabilir
@@ -452,9 +515,7 @@ void Meeting::feed(const Audio::Now& n)
         const QString mark = digest(it.key());
         const bool known = always.contains(mark), tooLong = it->seen - it->from > kLong;
         if (tooLong && !known) {
-            always << mark;
-            while (always.size() > 20)
-                always.removeFirst();
+            remember(always, mark);
             alwaysChanged = true;
         }
         if (it->gone > 60) { // gerçekten bıraktı: hep tutanlardan değilmiş

@@ -5,9 +5,11 @@
 #include "Reflex.h"
 #include "Util.h"
 
+#include <QSettings>
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -151,7 +153,7 @@ private:
     int m_beat = 0;
 };
 
-// Müzik çalarken başka bir program ses vermeye başlarsa müziği duraklatır, o susunca yalnızca kendi durdurduğunu sürdürür.
+// Müzik çalarken bir videonun sesi başlarsa müziği duraklatır, o susunca yalnızca kendi durdurduğunu sürdürür.
 class PauseReflex final : public Reflex {
 public:
     QString id() const override { return QStringLiteral("duraklat"); }
@@ -163,6 +165,10 @@ public:
         m_on = on;
         m_ear.listen(0); // cevabı beklenen komut da unutulur: durdurduğunu bir daha açmaz
         m_pauser.clear();
+        if (on)
+            m_pauser.ignored = QSettings().value(keep()).toStringList();
+        else
+            QSettings().remove(keep()); // kapatıp açmak baştan başlatır
         m_sent = false;
         m_line = 0;
     }
@@ -182,6 +188,8 @@ public:
             return;
         for (const Audio::Now& n : m_ear.take())
             m_pauser.feed(n);
+        if (std::exchange(m_pauser.ignoredChanged, false))
+            QSettings().setValue(keep(), m_pauser.ignored);
         if (const std::optional<bool> ok = m_ear.answer(); ok && m_sent) {
             m_sent = false;
             m_pauser.done(*ok);
@@ -209,6 +217,7 @@ public:
     QString selfTest() override { return QStringLiteral("muzik satırındaki çalarlar"); }
 
 private:
+    static QString keep() { return QStringLiteral("duraklat/karisma"); }
     void paused(ReflexCtx& c)
     {
         c.feel(Mood::Wink, 2.5);
