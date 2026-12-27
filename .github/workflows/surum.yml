@@ -218,6 +218,46 @@ jobs:
           $p = Start-Process $gardi '--claude-connect' -PassThru -Wait
           if (-not $p.ExitCode -or [IO.File]::ReadAllText($ayar) -cne "{ // yorum`n}") { throw "Anlamadığı dosyaya dokundu" }
 
+      - name: Kendiliğinden yaptıkları
+        run: |
+          # Her huy Windows'tan bir kez okur; hiçbiri çökmemeli, takılmamalı
+          function Oku($ad) {
+            $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--reflex-test', "`"$PWD\deneme\$ad`"" -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "--reflex-test bitmedi" }
+            if ($p.ExitCode) { throw "--reflex-test hata verdi: $($p.ExitCode)" }
+            $s = Get-Content "deneme\$ad"; Write-Host "huy ${ad}:"; $s | Write-Host; $s
+          }
+          function Ara($s, $r) { if (-not ($s -match $r)) { throw "Beklenen satır yok: $r" } }
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\Downloads" | Out-Null
+
+          # Mikrofon kullanımda: Windows'un gizlilik kaydında bu komut satırı mikrofonu tutuyor görünsün
+          $mik = "Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged\" + (Get-Process -Id $PID).Path.Replace('\', '#')
+          $an = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($mik)
+          $an.SetValue('LastUsedTimeStart', [DateTime]::UtcNow.AddSeconds(-30).ToFileTimeUtc(), 'QWord')
+          $an.SetValue('LastUsedTimeStop', [long]0, 'QWord')
+          # Bir çalar: Windows'un ortam denetiminde "müzik, çalıyor"
+          $calar = Start-Process powershell.exe -PassThru -WindowStyle Hidden '-NoProfile', '-Command', @'
+            $null = [Windows.Media.Playback.MediaPlayer, Windows.Media.Playback, ContentType = WindowsRuntime]
+            $m = New-Object Windows.Media.Playback.MediaPlayer
+            $m.CommandManager.IsEnabled = $false
+            $c = $m.SystemMediaTransportControls
+            $c.IsEnabled = $true; $c.IsPlayEnabled = $true; $c.IsPauseEnabled = $true
+            $c.DisplayUpdater.Type = 'Music'; $c.DisplayUpdater.MusicProperties.Title = 'deneme'; $c.DisplayUpdater.Update()
+            $c.PlaybackStatus = 'Playing'
+            Start-Sleep 60
+          '@
+          Start-Sleep 8
+          $s = Oku 'huylar.txt'
+          Ara $s '^\d+ huy$'
+          Ara $s '^dosya .*okundu=1'; Ara $s '^inen .*okundu=1'; Ara $s '^disk .*toplam=\d.*kok=[1-9]'
+          Ara $s '^muzik .*mikrofon=1.*com=[01] .*denetim=0'
+          if (-not ($s -match '^muzik .*calar=1 calan=1')) { Write-Host "::warning::Deneme çaları ortam denetiminde görünmedi" }
+
+          $an.SetValue('LastUsedTimeStop', [DateTime]::UtcNow.ToFileTimeUtc(), 'QWord'); $an.Close()
+          if (-not $calar.HasExited) { $calar.Kill() }
+          Start-Sleep 2
+          Ara (Oku 'huylar2.txt') '^muzik .*calan=0 mikrofon=0'
+
       - name: Dosya toplama ve geri alma
         run: |
           # Tuzaklı bir klasörde: doğru dosyalar yerine gitmeli, şüpheliler yerinde kalmalı, geri alınca klasör başa dönmeli
@@ -255,17 +295,6 @@ jobs:
           New-Item -ItemType Directory -Force "$env:USERPROFILE\Downloads" | Out-Null
           foreach ($d in "$env:USERPROFILE\Downloads", [Environment]::GetFolderPath('Desktop'), $env:USERPROFILE, 'C:\') {
             if ((Topla $d) -ne 1) { throw "Reddetmeliydi: $d" }
-          }
-
-      - name: Kendiliğinden yaptıkları
-        run: |
-          # Her huy Windows'tan bir kez okur; hiçbiri çökmemeli, takılmamalı
-          $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--reflex-test', "$PWD\deneme\huylar.txt" -PassThru
-          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "--reflex-test bitmedi" }
-          if ($p.ExitCode) { throw "--reflex-test hata verdi: $($p.ExitCode)" }
-          $s = Get-Content deneme\huylar.txt; $s | Write-Host
-          foreach ($r in '^dosya .*okundu=1', '^inen .*okundu=1', '^disk .*toplam=\d.*kok=[1-9]') {
-            if (-not ($s -match $r)) { throw "Beklenen satır yok: $r" }
           }
 
       - name: Karın işlemci yükü
