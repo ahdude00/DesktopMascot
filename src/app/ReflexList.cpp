@@ -5,13 +5,18 @@
 std::unique_ptr<Reflex> makeFiles();
 std::unique_ptr<Reflex> makeArrived();
 std::unique_ptr<Reflex> makeDisk();
+std::unique_ptr<Reflex> makeMusic();
+std::unique_ptr<Reflex> makePause();
+std::unique_ptr<Reflex> makeMeeting();
 
 std::vector<std::unique_ptr<Reflex>> allReflexes()
 {
     std::vector<std::unique_ptr<Reflex>> all;
-    // all.push_back(makeXxx());
     all.push_back(makeFiles());
     all.push_back(makeArrived());
     all.push_back(makeDisk());
+    all.push_back(makeMusic());
+    all.push_back(makePause());
+    all.push_back(makeMeeting());
     return all;
 }

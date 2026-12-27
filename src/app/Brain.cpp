@@ -397,6 +397,7 @@ void Brain::tick()
     if (m_busy) {
         updateBreak(real); // tam ekranda çalışırken de süre işler, hatırlatma çıkınca gelir
         m_reflexes.tick(real); // durumları güncel kalsın; bir şey başlatamazlar
+        updateHush();
         if (m_purr > 0)
             Sound::setPurr(m_purr = 0);
         return;
@@ -464,6 +465,7 @@ void Brain::tick()
     updateCoffee(dt);
     updateInbox(dt);
     m_reflexes.tick(real);
+    updateHush();
     if (const bool q = quiet(); q != m_wasQuiet) { // bir huy da susturabilir (toplantı)
         m_wasQuiet = q;
         if (q)
@@ -2024,6 +2026,34 @@ void Brain::goQuiet()
     m_talkPending = false;
     for (Alert& a : m_alerts)
         a.age = 0;
+}
+
+// Ayarlar hiç değişmez: toplantıda kapanıp açılsa da kar ve oyunlar eskisi gibi döner.
+void Brain::updateHush()
+{
+    if (const bool on = m_reflexes.hushed(); on != m_wasHushed) {
+        m_wasHushed = on;
+        if (on) {
+            m_hushAt = m_clock.elapsed();
+            m_hushWeather = m_snow.weather();
+            m_snow.setWeather(Snow::Weather::Clear);
+            if (m_play.kind() != Playground::Kind::Hatch)
+                m_play.stop();
+        } else {
+            m_snow.setWeather(m_weather >= 0 ? Snow::Weather(m_weather) : m_hushWeather);
+            if (m_weather < 0)
+                m_snow.setWeather(std::nullopt); // birazdan yine kendiliğinden döner
+            const double sec = double(m_clock.elapsed() - m_hushAt) / 1000;
+            m_tellAlerts = std::any_of(m_alerts.begin(), m_alerts.end(), [sec](const Alert& a) { return a.shownFor < sec; });
+        }
+    }
+    if (!m_tellAlerts || m_busy || quiet() || m_away || m_sleeping || m_ring.isOpen() || m_card.isVisible() || m_bubble->isVisible())
+        return;
+    m_tellAlerts = false;
+    if (m_alerts.isEmpty())
+        return;
+    sfx(m_alerts.last().kind == ClaudeEvent::Stop ? Sound::Fx::Done : Sound::Fx::Alert);
+    say(alertText(), settled() ? 8000 : 0);
 }
 
 void Brain::bedtime()
