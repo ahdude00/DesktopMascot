@@ -46,6 +46,9 @@ add_executable(Gardi WIN32
     src/app/Mind.h src/app/Mind.cpp
     src/app/Reflex.h src/app/Reflexes.h src/app/Reflexes.cpp src/app/ReflexList.cpp src/app/Job.h
     src/app/Pomodoro.h
+    src/app/FileSys.h src/app/FilesWin.cpp src/app/Tidy.h src/app/Tidy.cpp
+    src/app/DiskScan.h src/app/DiskScan.cpp src/app/FilesPlay.h src/app/FilesPlay.cpp
+    src/app/DiskCard.h src/app/DiskCard.cpp src/app/FilesReflex.cpp src/app/DiskReflex.cpp
     src/app/Tree.h src/app/Tree.cpp
     src/app/Snow.h src/app/Snow.cpp
     src/app/Arrange.h src/app/Arrange.cpp

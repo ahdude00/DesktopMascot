@@ -10,20 +10,25 @@
 #include "Play.h"
 #include "Snow.h"
 #include "Sound.h"
+#include "Tidy.h"
 #include "WinSys.h"
 #include "Wordle.h"
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileInfo>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
 #include <QSettings>
 #include <QSystemTrayIcon>
+#include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
 #include <cmath>
@@ -644,6 +649,47 @@ int snowBench(const QString& path)
     return 0;
 }
 
+// Geliştirici aracı: yalnızca verilen klasörde, gerçek dosyalarla. Geri alınca klasör başta neyse o olmalı.
+int tidyTest(const QString& dir, const QString& path)
+{
+    QFile out(path);
+    QTemporaryDir log; // kullanıcının geri alma günlüğüne karışmasın
+    const QString root = QDir::cleanPath(QDir::fromNativeSeparators(dir));
+    if (!log.isValid() || !out.open(QIODevice::WriteOnly | QIODevice::Text))
+        return 1;
+    QTextStream ts(&out);
+    const auto same = [](const QString& a, const QString& b) { return QFileInfo(a).canonicalFilePath().compare(QFileInfo(b).canonicalFilePath(), Qt::CaseInsensitive) == 0; };
+    if (same(root, FileSys::downloads()) || !Tidy::allowed(root)) {
+        ts << "bu klasöre dokunulmaz\n";
+        return 1;
+    }
+    const auto write = [&] {
+        QStringList all;
+        QDirIterator it(root, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString p = it.next();
+            all << QDir(root).relativeFilePath(p) + (it.fileInfo().isDir() ? QStringLiteral("/") : QStringLiteral(" %1").arg(it.fileInfo().size()));
+        }
+        all.sort();
+        for (const QString& s : std::as_const(all))
+            ts << "  " << s << "\n";
+        return all;
+    };
+    const auto told = [&ts](const char* what, const Tidy::Done& d) {
+        ts << what << ": tamam=" << int(d.ok) << " tasinan=" << d.moved << " acik=" << d.busy << " kalan=" << d.left << "\n";
+    };
+    ts << "once\n";
+    const QStringList before = write();
+    Tidy::Task t{root, log.path()};
+    t.rest = 0;
+    told("topla", Tidy::tidy(t));
+    write();
+    told("geri al", Tidy::undo(log.path()));
+    const bool back = write() == before;
+    ts << (back ? "ayni" : "FARKLI") << "\n";
+    return back ? 0 : 2;
+}
+
 } // namespace
 
 int main(int argc, char* argv[])
@@ -710,6 +756,9 @@ int main(int argc, char* argv[])
         f.write(Reflexes::selfTest().toUtf8());
         return 0;
     }
+    //   Gardi.exe --tidy-test klasor cikti.txt   (klasörü yaşa bakmadan toplar, geri alır, ikisini de yazar)
+    if (const qsizetype i = args.indexOf(QStringLiteral("--tidy-test")); i >= 0 && i + 2 < args.size())
+        return tidyTest(args.at(i + 1), args.at(i + 2));
     //   Gardi.exe --claude-connect | --claude-disconnect   (ikincisini kaldırma programı da çağırır)
     for (const bool on : {true, false})
         if (args.contains(on ? QStringLiteral("--claude-connect") : QStringLiteral("--claude-disconnect"))) {
