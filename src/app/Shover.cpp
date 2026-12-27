@@ -1,4 +1,5 @@
 #include "Shover.h"
+#include "WinSys.h"
 
 #include <algorithm>
 
@@ -22,7 +23,8 @@ Shover::Shover(const Layout::World& w, const QVector<Layout::Place>& places, int
         Item it;
         it.path = Layout::path(x.frame, p.frame, w.screens[x.screen].work, room);
         it.shadow = x.shadow;
-        it.before = {x.id, x.thread, x.frame.marginsAdded(x.shadow), x.normal, x.zoomed, {}, {}};
+        it.before = {x.id, x.thread, x.frame.marginsAdded(x.shadow), x.normal, x.zoomed, {}, {}, {}};
+        it.rank = p.window;
         m_items.append(it);
     }
     std::sort(m_items.begin(), m_items.end(), [](const Item& a, const Item& b) {
@@ -64,7 +66,9 @@ void Shover::send(Item& it, bool last)
     it.down = !s->zoomed;
     const QRect outer = f.marginsAdded(it.shadow);
     if (s->zoomed && it.before.sent.isEmpty()) {
-        DeskSys::unzoom(it.before.id, outer);
+        it.above = aboveNow(it);
+        it.front = WinSys::foregroundWindow() == it.before.id;
+        DeskSys::unzoom(it.before.id, outer, it.above);
     } else {
         if (!s->zoomed)
             it.shadow = s->shadow; // ekranı kaplarken başkaydı
@@ -79,8 +83,37 @@ void Shover::send(Item& it, bool last)
     it.since = 0;
 }
 
+// Sıra tam indirirken okunur ki oyun sürerken öne getirdiğin pencere de sayılsın. Yalnızca öne geçmesine bizim yol
+// açtığımız, daha düzelmemiş pencerelerin yeri dizmeden önceki sıradan bilinir.
+QVector<quintptr> Shover::aboveNow(const Item& it) const
+{
+    QVector<quintptr> out = Layout::aboveOf(DeskSys::order(), it.before.id);
+    for (const Item& o : m_items)
+        if (!o.above.isEmpty() && o.before.id != it.before.id) {
+            out.removeAll(o.before.id);
+            if (o.rank < it.rank)
+                out.append(o.before.id);
+        }
+    return out;
+}
+
+void Shover::tuck(Item& it)
+{
+    const auto s = DeskSys::spot(it.before.id, it.before.thread);
+    if (s && s->zoomed)
+        return; // daha inmedi
+    if (!s || (!it.front && WinSys::foregroundWindow() == it.before.id) || DeskSys::tuck(it.before.id, it.above)) // ona sen geçtiysen önde kalır
+        it.above.clear();
+}
+
 void Shover::tick(double dt)
 {
+    if ((m_tuckT -= dt) <= 0) {
+        m_tuckT = .05;
+        for (Item& it : m_items)
+            if (!it.above.isEmpty() && !it.lost)
+                tuck(it);
+    }
     if ((m_quiet += dt) > kPatience)
         m_alone = true;
     bool all = true;
@@ -111,6 +144,7 @@ void Shover::tick(double dt)
             continue;
         if (!s->zoomed && s->shadow != it.shadow) // indikten sonra kenarlığı belli oldu
             send(it, true);
+        it.before.owed = it.above;
         it.before.now = s->outer; // en küçük boyuna takılan istenenden büyük kalır: yeri, durduğu yerdir
     }
 }

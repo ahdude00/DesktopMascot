@@ -53,4 +53,11 @@ struct Path {
 // room: itenin sığması için pencerenin yanında kalması gereken yer
 Path path(const QRect& from, const QRect& to, const QRect& work, int room);
 
+// ---- pencerelerin üst üste sırası; listeler üstten alta
+QVector<quintptr> aboveOf(const QVector<quintptr>& order, quintptr id);
+// Öne fırlamış bir pencere hangisinin hemen arkasına geçmeli: üstünde olması gerekenlerin (above) en alttakinin. Yalnız o
+// oynatılır, ötekilerin arasındaki sıra değişmez. group: iletişim kutuları ve sonda kendisi. Sırası doğruysa ya da üstünde
+// olması gerekenlerden açık kalan yoksa 0.
+quintptr behind(const QVector<quintptr>& order, const QVector<quintptr>& above, const QVector<quintptr>& group);
+
 } // namespace Layout

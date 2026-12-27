@@ -23,7 +23,10 @@ struct Spot {
 std::optional<Spot> spot(quintptr id, quint32 thread);        // hemen; kapanmış, küçültülmüş ya da başka masaüstündeyse yok
 bool held(quintptr id);                                       // hemen; şu an fareyle tutuyor musun
 void move(quintptr id, const QRect& outer, bool resize);      // hemen; sırası ve odak değişmez
-void unzoom(quintptr id, const QRect& outer);                 // hemen; ekranı kaplayanı o yere indirir; önce kendi eski yerine döner, etkinleşmez
+QVector<quintptr> order();                                    // hemen; görünen pencereler üstten alta, hep üstte duranlar hariç
+// Hemen; ekranı kaplayanı o yere indirir, etkinleştirmez. Windows inen pencereyi öne getirir: above'dakilerin arkasına döner.
+void unzoom(quintptr id, const QRect& outer, const QVector<quintptr>& above);
+bool tuck(quintptr id, const QVector<quintptr>& above);       // hemen; sırası doğruysa true, değilse yerine yollar
 
 struct Before { // dizmeden önceki hâli
     quintptr id = 0;
@@ -31,6 +34,7 @@ struct Before { // dizmeden önceki hâli
     QRect outer, normal;
     bool zoomed = false;
     QRect sent, now; // bizim koyduğumuz yer; oraya konduktan sonra ölçülen yeri
+    QVector<quintptr> owed; // üstünde olmalıydı ama inerken önlerine geçti, düzeltilemedi
 };
 int putBack(const QVector<Before>& all); // yalnızca bıraktığımız yerde duranları; kaç tanesi geri kondu
 
