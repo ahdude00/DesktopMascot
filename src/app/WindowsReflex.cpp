@@ -87,7 +87,7 @@ public:
         const bool idle = !m_shover && !m_plan.running() && !m_back.running();
         return {{QStringLiteral("Pencereleri şimdi diz"), [this] { begin(-1); }, idle},
                 {QStringLiteral("Pencereleri eski yerine koy"), [this, &c] { undo(c); }, idle && m_undoT > 0 && !m_undo.isEmpty(), {}, false, QStringLiteral("↩️"),
-                 QStringLiteral("Eski yerine")}};
+                 QStringLiteral("Eski yerine"), QStringLiteral("Pencereler")}};
     }
 
     void simulate(ReflexCtx& c) override // çizilen sahte pencerelerle

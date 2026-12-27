@@ -15,6 +15,7 @@
 #include "Shover.h"
 #include "Snow.h"
 #include "Sound.h"
+#include "Sorting.h"
 #include "Tidy.h"
 #include "WinSys.h"
 #include "Wordle.h"
@@ -656,6 +657,26 @@ int snowBench(const QString& path)
     return 0;
 }
 
+QStringList everything(const QString& root, QTextStream& ts) // klasörde ne varsa boyuyla
+{
+    QStringList all;
+    QDirIterator it(root, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString p = it.next();
+        all << QDir(root).relativeFilePath(p) + (it.fileInfo().isDir() ? QStringLiteral("/") : QStringLiteral(" %1").arg(it.fileInfo().size()));
+    }
+    all.sort();
+    for (const QString& s : std::as_const(all))
+        ts << "  " << s << "\n";
+    return all;
+}
+
+bool realFolder(const QString& root) // İndirilenler, Masaüstü, Belgeler, ev…: deneme komutları bunlara dokunmaz
+{
+    const auto same = [](const QString& a, const QString& b) { return QFileInfo(a).canonicalFilePath().compare(QFileInfo(b).canonicalFilePath(), Qt::CaseInsensitive) == 0; };
+    return same(root, FileSys::downloads()) || !Tidy::allowed(root);
+}
+
 // Geliştirici aracı: yalnızca verilen klasörde, gerçek dosyalarla. Geri alınca klasör başta neyse o olmalı.
 int tidyTest(const QString& dir, const QString& path)
 {
@@ -665,23 +686,11 @@ int tidyTest(const QString& dir, const QString& path)
     if (!log.isValid() || !out.open(QIODevice::WriteOnly | QIODevice::Text))
         return 1;
     QTextStream ts(&out);
-    const auto same = [](const QString& a, const QString& b) { return QFileInfo(a).canonicalFilePath().compare(QFileInfo(b).canonicalFilePath(), Qt::CaseInsensitive) == 0; };
-    if (same(root, FileSys::downloads()) || !Tidy::allowed(root)) {
+    if (realFolder(root)) {
         ts << "bu klasöre dokunulmaz\n";
         return 1;
     }
-    const auto write = [&] {
-        QStringList all;
-        QDirIterator it(root, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            const QString p = it.next();
-            all << QDir(root).relativeFilePath(p) + (it.fileInfo().isDir() ? QStringLiteral("/") : QStringLiteral(" %1").arg(it.fileInfo().size()));
-        }
-        all.sort();
-        for (const QString& s : std::as_const(all))
-            ts << "  " << s << "\n";
-        return all;
-    };
+    const auto write = [&] { return everything(root, ts); };
     const auto told = [&ts](const char* what, const Tidy::Done& d) {
         ts << what << ": tamam=" << int(d.ok) << " tasinan=" << d.moved << " acik=" << d.busy << " kalan=" << d.left << "\n";
     };
@@ -693,6 +702,46 @@ int tidyTest(const QString& dir, const QString& path)
     write();
     told("geri al", Tidy::undo(log.path()));
     const bool back = write() == before;
+    ts << (back ? "ayni" : "FARKLI") << "\n";
+    return back ? 0 : 2;
+}
+
+// Geliştirici aracı: verilen klasörün planını yazar, uygular, geri alır. Dönüş: 0 aynı, 1 düzenlenmez, 2 farklı
+int sortTest(const QString& dir, const QString& way, const QString& path)
+{
+    QFile out(path);
+    QTemporaryDir log; // kullanıcının geri alma günlüğüne karışmasın
+    const QStringList ways{QStringLiteral("tur"), QStringLiteral("tarih"), QStringLiteral("akraba"), QStringLiteral("kopya")};
+    const auto w = Sorting::Way(ways.indexOf(way));
+    const QString root = QDir::cleanPath(QDir::fromNativeSeparators(dir));
+    if (!ways.contains(way) || !log.isValid() || !out.open(QIODevice::WriteOnly | QIODevice::Text))
+        return 1;
+    QTextStream ts(&out);
+    if (realFolder(root)) {
+        ts << "bu klasöre dokunulmaz\n";
+        return 1;
+    }
+    Sorting::useLog(log.path());
+    const Sorting::Survey s = Sorting::survey(root);
+    if (s.refusal != Sorting::Refusal::None) {
+        const char* const why[] = {"", "yok", "yer", "proje", "program", "disk", "bos"};
+        ts << "duzenlenmez: " << why[int(s.refusal)] << "\n";
+        return 1;
+    }
+    const Sorting::Proposal& p = s.ways[int(w)];
+    ts << "plan: dosya=" << s.files << " tasinacak=" << p.moving << " klasor=" << p.targets.size() << " bayt=" << p.bytes << " oneri=" << ways[int(s.best)]
+       << " bitti=" << int(s.whole) << "\n";
+    for (const Sorting::Target& t : p.targets)
+        ts << "  " << t.folder << (t.exists ? "/ (var): " : "/: ") << t.files.join(QStringLiteral(" | ")) << "\n";
+    const auto told = [&ts](const char* what, const Sorting::Result& r) {
+        ts << what << ": tamam=" << int(r.ok) << " tasinan=" << r.moved << " acik=" << r.busy << " kalan=" << r.left << "\n";
+    };
+    ts << "once\n";
+    const QStringList before = everything(root, ts);
+    told("duzenle", Sorting::run(s.token, w));
+    everything(root, ts);
+    told("geri al", Sorting::undo());
+    const bool back = everything(root, ts) == before && !Sorting::undoable();
     ts << (back ? "ayni" : "FARKLI") << "\n";
     return back ? 0 : 2;
 }
@@ -936,6 +985,9 @@ int main(int argc, char* argv[])
     //   Gardi.exe --tidy-test klasor cikti.txt   (klasörü yaşa bakmadan toplar, geri alır, ikisini de yazar)
     if (const qsizetype i = args.indexOf(QStringLiteral("--tidy-test")); i >= 0 && i + 2 < args.size())
         return tidyTest(args.at(i + 1), args.at(i + 2));
+    //   Gardi.exe --sort-test klasor tur|tarih|akraba|kopya cikti.txt   (klasörü o yolla düzenler, geri alır, hepsini yazar)
+    if (const qsizetype i = args.indexOf(QStringLiteral("--sort-test")); i >= 0 && i + 3 < args.size())
+        return sortTest(args.at(i + 1), args.at(i + 2), args.at(i + 3));
     //   Gardi.exe --trash-test cikti.txt [ms]   (derleme sunucusu için; trashTest'e bak)
     if (const qsizetype i = args.indexOf(QStringLiteral("--trash-test")); i >= 0 && i + 1 < args.size())
         return trashTest(args.at(i + 1), args.value(i + 2).toInt());
@@ -999,6 +1051,15 @@ int main(int argc, char* argv[])
     // Sağ tık menüsünde yalnızca ayarlar var; komutlar Gardi'nin üstünde (Brain::openRing).
     QMenu menu;
     QAction* dismissA = menu.addAction(QStringLiteral("Bildirimi kapat"), &brain, &Brain::dismissAlerts);
+    // Huyların buraya koydukları: "Bir klasörü düzenle…" ve geri alması. Tepsi menüsü aynı satırları gösterir, onun için
+    // satırlar kalıcıdır, içleri açılırken tazelenir.
+    QList<QAction*> fronts;
+    for (int i = 0; i < 2; ++i)
+        fronts << menu.addAction(QString(), &brain, [&brain, i] {
+            if (const QList<Reflex::Action> all = brain.reflexes().front(); i < all.size() && all[i].enabled)
+                all[i].run();
+        });
+    menu.addSeparator();
 
     QMenu* sound = menu.addMenu(QStringLiteral("Ses"));
     QAction* soundOn = sound->addAction(QStringLiteral("Sesler açık"));
@@ -1199,6 +1260,14 @@ int main(int argc, char* argv[])
         claudeMenu->menuAction()->setVisible(known);
         for (QAction* a : claudeTries)
             a->setVisible(known);
+        const QList<Reflex::Action> front = brain.reflexes().front();
+        for (int i = 0; i < int(fronts.size()); ++i) {
+            fronts[i]->setVisible(i < front.size() && (i == 0 || front[i].enabled)); // geri alınacak bir şey yoksa kalabalık etmez
+            if (i < front.size()) {
+                fronts[i]->setText(front[i].label);
+                fronts[i]->setEnabled(front[i].enabled);
+            }
+        }
         brain.reflexes().fillMenu(*habits);
         habits->menuAction()->setVisible(!habits->isEmpty());
         brain.reflexes().fillTrials(*habitTries);

@@ -1,12 +1,14 @@
 #include "DiskCard.h"
+#include "CardKit.h"
 #include "Util.h"
 #include "WinSys.h"
 
 #include <QFontMetricsF>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPainterPath>
 #include <algorithm>
+
+using namespace CardKit;
 
 namespace {
 
@@ -14,43 +16,6 @@ constexpr double kW = 360, kPad = 14, kHead = 56, kRow = 46, kFoot = 10;
 constexpr double kArm = .5;    // saniye; yeni açılmışken basılamaz
 constexpr double kStay = 45;   // imleç üstünde değilken bu kadar durur
 constexpr int kClose = 100;
-
-const QColor kInk(0x17, 0x22, 0x2A), kDim(0x5C, 0x6B, 0x78), kOutline(0x25, 0x30, 0x3A);
-
-QFont fontOf(int px, QFont::Weight w)
-{
-    QFont f(QStringLiteral("Segoe UI"));
-    f.setPixelSize(px);
-    f.setWeight(w);
-    return f;
-}
-
-// Klasör ya da kâğıt
-void paintIcon(QPainter& p, QPointF c, bool dir)
-{
-    QPainterPath a;
-    if (dir) {
-        a.moveTo(-11, 8);
-        a.lineTo(-11, -8);
-        a.lineTo(-3, -8);
-        a.lineTo(0, -5);
-        a.lineTo(11, -5);
-        a.lineTo(11, 8);
-    } else {
-        a.moveTo(-8, 11);
-        a.lineTo(-8, -11);
-        a.lineTo(3, -11);
-        a.lineTo(8, -6);
-        a.lineTo(8, 11);
-    }
-    a.closeSubpath();
-    a.translate(c);
-    p.fillPath(a, dir ? QColor(0xFF, 0xD0, 0x5E) : QColor(0xF4, 0xF8, 0xFB));
-    p.strokePath(a, QPen(kOutline, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    if (!dir)
-        for (int i = 0; i < 3; ++i)
-            p.fillRect(QRectF(c.x() - 4.5, c.y() - 3 + i * 4, i == 2 ? 5 : 9, 1.6), QColor(0x9A, 0xA7, 0xB3));
-}
 
 } // namespace
 
@@ -139,14 +104,7 @@ void DiskCard::mousePressEvent(QMouseEvent* e)
 void DiskCard::paintEvent(QPaintEvent*)
 {
     QPainter p(this);
-    p.setCompositionMode(QPainter::CompositionMode_Source);
-    p.fillRect(rect(), Qt::transparent);
-    p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-    p.setRenderHint(QPainter::Antialiasing);
-    QPainterPath box;
-    box.addRoundedRect(QRectF(rect()).adjusted(2, 2, -2, -2), 14, 14);
-    p.fillPath(box, Qt::white);
-    p.strokePath(box, QPen(kOutline, 2.5));
+    paintBox(p, rect());
 
     p.setFont(fontOf(15, QFont::DemiBold));
     p.setPen(kInk);
@@ -156,16 +114,7 @@ void DiskCard::paintEvent(QPaintEvent*)
     p.drawText(QRectF(kPad, 29, kW - 60, 17), Qt::AlignLeft | Qt::AlignVCenter,
                (m_free > 0 ? QStringLiteral("%1 boş yer kaldı. ").arg(DiskScan::sizeText(m_free)) : QString())
                    + (m_found.whole ? QStringLiteral("Tıkla, klasöründe göstereyim") : QStringLiteral("Hepsine bakamadım, bulduklarım:")));
-    const QRectF x = closeRect();
-    if (m_hover == kClose) {
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0xE6, 0xEB, 0xF0));
-        p.drawEllipse(x);
-    }
-    p.setPen(QPen(kDim, 2, Qt::SolidLine, Qt::RoundCap));
-    const QPointF c = x.center();
-    p.drawLine(c - QPointF(5, 5), c + QPointF(5, 5));
-    p.drawLine(c - QPointF(5, -5), c + QPointF(5, -5));
+    paintClose(p, closeRect(), m_hover == kClose);
 
     const qint64 most = m_found.top.isEmpty() ? 1 : std::max<qint64>(1, m_found.top.first().bytes);
     for (int i = 0; i < int(m_found.top.size()); ++i) {

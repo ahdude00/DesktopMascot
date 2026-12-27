@@ -6,6 +6,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <atomic>
 
 // Bir klasörün en üstündeki dosyaları türüne göre alt klasörlere koyar ve yaptığını geri alır. Kimseye bir şey sormaz,
 // pencere bilmez; ayrı bir iş parçacığında çalışır.
@@ -50,5 +51,27 @@ Plan plan(const Task& t);
 Done tidy(const Task& t);
 bool undoable(const QString& log);        // geri alınacak bir toplama var mı; yalnızca günlüklerin adına bakar
 Done undo(const QString& log);            // en sonuncusunu
+
+
+// Başkasının hazırladığı planı (Sorting) aynı denetlenmiş yoldan yapmak ve geri almak için
+struct Batch {
+    QString dir;
+    QStringList made;     // olmayan, açılacak klasörler
+    QVector<Move> moves;
+};
+struct Book {
+    QString log;                       // günlüklerin klasörü
+    bool (*place)(const QString& dir); // geri alırken: burası dokunulabilir bir yer mi
+    bool (*folder)(const QString& name); // günlükteki alt klasör adı kabul edilir mi
+    bool remember = false;             // geri alınanlar bir daha kendiliğinden toplanmasın
+    bool synced = false;               // OneDrive'da olup içeriği burada duran dosya ve klasörler de olur
+};
+Done carry(Batch b, const Book& book, const std::atomic<bool>* stop = nullptr); // önce günlük, sonra taşıma
+Done undo(const Book& book);
+QString lastDir(const Book& book);        // undo'nun geri alacağı klasör
+void setAside(const Book& book);          // en son günlük durur ama artık sunulmaz
+bool oddName(const QString& name);        // adı şüpheli: gizli, geçici, bozuk
+bool tooLong(const QString& path);
+QString numbered(const QString& name, int n); // "a.jpg" -> "a (2).jpg"; n < 2: kendisi
 
 } // namespace Tidy

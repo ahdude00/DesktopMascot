@@ -59,6 +59,35 @@ void ReflexCtx::hush(bool on)
     if (!on)
         m_hushLifted = false;
 }
+void ReflexCtx::summon()
+{
+    Brain& b = m_all.m_brain;
+    b.touched();
+    if (b.wantsSleep() || b.m_sleeping)
+        b.wake();
+    if (b.m_play.kind() != Playground::Kind::Hatch) // önce yumurtasından çıksın
+        b.m_play.stop();
+    b.m_pendingPlay = Playground::Kind::None;
+    b.m_pendingChase = false;
+    b.m_wantPlay.reset();
+    b.m_pet->stopChase();
+    b.m_pet->popOut(false, false);
+    b.m_pet->leaveEdge();
+    m_all.m_stage = this;
+    m_all.m_stageUntil = m_all.m_t + kStage;
+}
+void ReflexCtx::hold()
+{
+    if (m_all.clear(*this))
+        m_all.take(*this);
+    m_all.m_brain.pauseAuto(1);
+}
+void ReflexCtx::clearBubble()
+{
+    m_all.m_brain.m_bubbleTimer.stop();
+    m_all.m_brain.restoreBubble();
+}
+bool ReflexCtx::asking() const { return m_all.m_brain.m_card.isVisible(); }
 bool ReflexCtx::free() const { return m_all.clear(*this); }
 bool ReflexCtx::quiet() const { return m_all.m_brain.quiet(); }
 bool ReflexCtx::hidden() const { return m_all.m_brain.m_busy; }
@@ -517,7 +546,8 @@ void Reflexes::fillMenu(QMenu& m)
         a->setChecked(c->m_on);
         QObject::connect(a, &QAction::toggled, &m, [this, c](bool on) { setOn(*c, on); });
         for (const Reflex::Action& x : c->m_reflex->actions(*c))
-            extra.append({c, x});
+            if (!x.front)
+                extra.append({c, x});
     }
     if (!extra.isEmpty())
         m.addSeparator();
@@ -537,12 +567,27 @@ void Reflexes::fillMenu(QMenu& m)
 
 QList<Ring::Item> Reflexes::ringItems()
 {
-    QList<Ring::Item> items;
+    QList<Reflex::Action> all;
     for (const std::unique_ptr<ReflexCtx>& c : m_all)
         for (const Reflex::Action& x : c->m_reflex->actions(*c))
             if (x.enabled && !x.icon.isEmpty())
-                items.append({x.icon, x.brief, x.run});
+                all.append(x);
+    QList<Ring::Item> items;
+    for (const Reflex::Action& x : std::as_const(all)) {
+        const auto same = std::count_if(all.cbegin(), all.cend(), [&x](const Reflex::Action& y) { return y.brief == x.brief; });
+        items.append({x.icon, same > 1 && !x.what.isEmpty() ? x.what : x.brief, x.run});
+    }
     return items;
+}
+
+QList<Reflex::Action> Reflexes::front()
+{
+    QList<Reflex::Action> all;
+    for (const std::unique_ptr<ReflexCtx>& c : m_all)
+        for (const Reflex::Action& x : c->m_reflex->actions(*c))
+            if (x.front)
+                all.append(x);
+    return all;
 }
 
 void Reflexes::fillTrials(QMenu& m)

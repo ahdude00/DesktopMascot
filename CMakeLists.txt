@@ -54,10 +54,12 @@ add_executable(Gardi WIN32
     src/app/DeskPlay.h src/app/DeskPlay.cpp src/app/WindowsReflex.cpp src/app/Night.h src/app/Night.cpp src/app/NightReflex.cpp
     src/app/Pomodoro.h
     src/app/FileSys.h src/app/FilesWin.cpp src/app/Tidy.h src/app/Tidy.cpp
+    src/app/Sorting.h src/app/Sorting.cpp src/app/SortRules.h src/app/SortRules.cpp src/app/Photo.h src/app/Photo.cpp
     src/app/DiskScan.h src/app/DiskScan.cpp src/app/FilesPlay.h src/app/FilesPlay.cpp
     src/app/DiskCard.h src/app/DiskCard.cpp src/app/FilesReflex.cpp src/app/DiskReflex.cpp
     src/app/Drives.h src/app/DrivesWin.cpp src/app/Trash.cpp src/app/TrashReflex.cpp src/app/UsbReflex.cpp
-    src/app/DrivePlay.h src/app/DrivePlay.cpp src/app/PlayStage.h
+    src/app/DrivePlay.h src/app/DrivePlay.cpp src/app/PlayStage.h src/app/PaperKit.h
+    src/app/Sorting.h src/app/SortReflex.cpp src/app/PlanCard.h src/app/PlanCard.cpp src/app/CardKit.h src/app/SortPlay.h src/app/SortPlay.cpp
     src/app/Tree.h src/app/Tree.cpp
     src/app/Snow.h src/app/Snow.cpp
     src/app/Arrange.h src/app/Arrange.cpp

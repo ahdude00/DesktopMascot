@@ -109,6 +109,98 @@ jobs:
           if ($LASTEXITCODE) { throw "gardi-notify hata verdi: $LASTEXITCODE" }
           Stop-Process $p
 
+      - name: Klasörü Gardi'nin üstüne bırakma
+        run: |
+          # Gerçek sürükleme: başka bir program, gerçek fareyle. Gardi "taşıdım" derse Explorer kullanıcının klasörünü siler:
+          # hangi tuş basılı olursa olsun cevap "bağ" ya da "hiçbiri" olmalı, klasör yerinde kalmalı.
+          Set-Content surukle.ps1 -Encoding utf8BOM @'
+          param($klasor, $cikti, [int]$kim)
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing @"
+          using System; using System.Collections.Generic; using System.Drawing; using System.Runtime.InteropServices; using System.Text; using System.Threading; using System.Windows.Forms;
+          public static class S {
+            [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
+            [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+            [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+            delegate bool Each(IntPtr h, IntPtr p);
+            [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr p);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rectangle r);
+            [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+            static string Name(IntPtr h) { var s = new StringBuilder(99); GetWindowText(h, s, 99); return s.ToString(); }
+            static IntPtr pet;
+            static bool On(int x, int y) { return WindowFromPoint(new Point(x, y)) == pet; }
+            static void Find(int pid, List<string> log) {
+              EnumWindows((h, p) => { uint id; GetWindowThreadProcessId(h, out id); Rectangle r; GetWindowRect(h, out r);
+                if (id == pid && IsWindowVisible(h)) { log.Add("pencere " + Name(h) + " " + r.X + "," + r.Y + " - " + r.Width + "," + r.Height); if (Name(h) == "Gardi") pet = h; } return true; }, IntPtr.Zero);
+            }
+            // Gardi'nin gövdesi: penceresinde gerçekten ona denk gelen bir nokta
+            static Point Pet() {
+              Rectangle r; GetWindowRect(pet, out r); // sağ ve alt, genişlik yerinde
+              int x = (r.X + r.Width) / 2, best = 0; Point at = Point.Empty; // ortası en dolu olan nokta
+              for (int y = r.Y; y < r.Height; y += 4) for (int d = -40; d <= 40; d += 4) {
+                int n = 0; for (int k = -16; k <= 16; k += 8) n += (On(x + d + k, y) ? 1 : 0) + (On(x + d, y + k) ? 1 : 0);
+                if (n > best) { best = n; at = new Point(x + d, y); }
+              }
+              return at;
+            }
+            public static List<string> Go(string folder, int pid, string[][] cases) {
+              SetProcessDPIAware(); var log = new List<string>(); Find(pid, log);
+              var f = new Form { Text = "Kaynak", StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(20, 20, 200, 150), TopMost = true }; f.Show(); f.Activate(); Application.DoEvents();
+              foreach (var c in cases) {
+                var allowed = (DragDropEffects)Enum.Parse(typeof(DragDropEffects), c[1]); byte key = c[2] == "shift" ? (byte)0x10 : c[2] == "ctrl" ? (byte)0x11 : (byte)0;
+                Point to = Pet(); SetCursorPos(120, 100); Application.DoEvents(); Thread.Sleep(300);
+                bool down = false; MouseEventHandler hit = (o, e) => { down = true; }; f.MouseDown += hit; // tuş işlenmeden başlarsa sürükleme o an biter
+                for (int i = 0; i < 5 && !down; i++) { f.Activate(); mouse_event(2, 0, 0, 0, UIntPtr.Zero); for (int k = 0; k < 20 && !down; k++) { Application.DoEvents(); Thread.Sleep(20); } if (!down) { mouse_event(4, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(200); } }
+                f.MouseDown -= hit; if (!down) { log.Add(c[0] + ": tuş basılamadı"); continue; }
+                string trail = ""; var data = new DataObject(DataFormats.FileDrop, new[] { folder }); var seen = DragDropEffects.None; GiveFeedbackEventHandler g = (o, e) => { seen = e.Effect; }; f.GiveFeedback += g;
+                var t = new Thread(() => {
+                  Thread.Sleep(300); if (key != 0) keybd_event(key, 0, 0, UIntPtr.Zero);
+                  for (int i = 1; i <= 25; i++) { SetCursorPos(120 + (to.X - 120) * i / 25, 100 + (to.Y - 100) * i / 25); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(25); }
+                  for (int i = 0; i < 16; i++) { // yürüdüyse peşinden gider
+                    if (i % 4 == 0 && i < 12) { Point now = Pet(); if (now != Point.Empty) to = now; }
+                    SetCursorPos(to.X + i % 2, to.Y); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(60);
+                    if (i % 5 == 0) trail += " [" + Name(WindowFromPoint(new Point(to.X + i % 2, to.Y))) + " " + seen + "]";
+                  }
+                  mouse_event(4, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(200); if (key != 0) keybd_event(key, 0, 2, UIntPtr.Zero);
+                });
+                t.Start(); var r = f.DoDragDrop(data, allowed); t.Join(); f.GiveFeedback -= g; object done = data.GetData("Performed DropEffect");
+                log.Add(string.Format("{0}: nokta={1},{2} gorulen={3} sonuc={4} bildirilen={5} iz={6}", c[0], to.X, to.Y, seen, r, done == null ? "yok" : "var", trail));
+                var w = DateTime.Now.AddSeconds(6); while (DateTime.Now < w) { Application.DoEvents(); Thread.Sleep(30); }
+              }
+              return log;
+            }
+          }
+          "@
+          $s = [S]::Go($klasor, $kim, @(@('tussuz', 'Copy, Move, Link', ''), @('shift', 'Copy, Move, Link', 'shift'), @('ctrl', 'Copy, Move, Link', 'ctrl'), @('shift-yine', 'Copy, Move, Link', 'shift'), @('yalniz-tasi', 'Move', ''), @('tussuz-yine', 'Copy, Move, Link', '')))
+          Set-Content $cikti $s -Encoding UTF8
+          '@
+          $k = "$env:RUNNER_TEMP\duzen\birakilan"; New-Item -ItemType Directory -Force $k | Out-Null
+          foreach ($f in 'a.jpg', 'b.jpg', 'c.pdf', 'd.zip', 'e.mp3') { Set-Content "$k\$f" $f }
+          $q = 'HKCU:\Software\myGuard\Gardi'; New-Item "$q\newyear", "$q\hint" -Force | Out-Null
+          Set-ItemProperty $q auto 'false'; Set-ItemProperty "$q\newyear" on 'false'; Set-ItemProperty "$q\hint" ring 'true'
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          $env:QT_LOGGING_RULES = 'qt.qpa.mime=true'; $env:QT_FORCE_STDERR_LOGGING = '1' # Qt ne gördüğünü yazsın
+          $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" -PassThru -RedirectStandardError deneme\qt.txt
+          # Yumurtasından çıksın, yere insin; kimse yok sanıp uyumasın diye imleç arada kıpırdar
+          Add-Type -Namespace W -Name M -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);'
+          1..28 | ForEach-Object { [W.M]::mouse_event(1, ($_ % 2 * 2 - 1) * 9, 3, 0, [UIntPtr]::Zero); Start-Sleep 1 }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -Sta -File surukle.ps1 $k "$PWD\deneme\surukle.txt" $p.Id
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $e = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $e.Width, $e.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$PWD\deneme\surukle.png")
+          $m = New-Object IO.MemoryStream; (New-Object Drawing.Bitmap $b, 640, ([int](640 * $e.Height / $e.Width))).Save($m, [Drawing.Imaging.ImageFormat]::Jpeg)
+          [Convert]::ToBase64String($m.ToArray()) -split '(.{3000})' | Where-Object { $_ } | ForEach-Object { Write-Host "resim $_" }
+          $s = @(Get-Content deneme\surukle.txt -Encoding utf8); $s | ForEach-Object { Write-Host "surukle $_" }
+          Get-Content deneme\qt.txt | Where-Object { $_ -match 'DragEnter|::Drop |accepted: ' } | Group-Object { $_ -replace '0x[0-9a-f]+|QRect\([^)]*\)|\d{3,}', '#' } | ForEach-Object { Write-Host "qt $($_.Count)x $($_.Group[0])" }
+          if ($p.HasExited) { throw "Gardi kapandı: $($p.ExitCode)" }
+          Stop-Process $p; Remove-Item $q -Recurse -Force
+          if ((Get-ChildItem $k -File).Count -ne 5 -or (Get-ChildItem $k -Directory)) { throw "Onaysız bir şey değişti" }
+          if ($s -match 'sonuc=[^ ]*Move|bildirilen=var') { throw "Taşındı dedi: Explorer klasörü silerdi" }
+          foreach ($r in 'tussuz: .*sonuc=Link', 'shift: .*sonuc=Link', 'ctrl: .*sonuc=Link', 'shift-yine: .*sonuc=Link', 'tussuz-yine: .*sonuc=Link', 'yalniz-tasi: .*sonuc=None') { if (-not ($s -match $r)) { throw "Beklenen yok: $r" } }
+
       - name: Masaüstü simgeleri
         run: |
           # Gardi'nin bulduğu simgeleri masaüstü listesinin kendi sayısı ve ızgarasıyla karşılaştırır
@@ -262,6 +354,7 @@ jobs:
           Ara $s '^pil .*okundu=1 pil=0'
           Ara $s '^usb .*haberci=1 bellek=0'; Ara $s '^cop '
           Ara $s '^pencere .*ekran=[1-9]'; Ara $s '^gece .*uygulama='; Ara $s '^pijama '
+          Ara $s '^duzen .*ev-reddi=1'
           Ara $s '^internet .*okundu=1 internet=1 baglanti=1 bagdastirici=1'
           Ara $s '^yorgun .*okundu=1 .*program=\d\d+ '
           $yuk = [double]::Parse(($s -match '^yorgun ' | Select-String 'bakilanlarin_yuku=([\d.]+)').Matches[0].Groups[1].Value, [cultureinfo]::InvariantCulture)
@@ -316,6 +409,63 @@ jobs:
           foreach ($d in "$env:USERPROFILE\Downloads", [Environment]::GetFolderPath('Desktop'), $env:USERPROFILE, 'C:/') { # C:\" tırnağı yutardı
             if ((Topla $d) -ne 1) { throw "Reddetmeliydi: $d" }
           }
+
+      - name: Verilen klasörü düzenleme
+        run: |
+          # Dört yol da tuzaklı bir klasörde: doğru dosya doğru yere, şüpheli yerinde, geri alınca birebir eski hâli
+          $gardi = "$env:RUNNER_TEMP\Gardi\Gardi.exe"
+          $k = "$env:RUNNER_TEMP\duzen\karisik"; $baska = "$env:RUNNER_TEMP\duzen\baska"
+          New-Item -ItemType Directory -Force "$k\Resimler", $baska | Out-Null
+          foreach ($f in 'Teklif_Acme_v1.docx', 'Teklif_Acme_v2.docx', 'Teklif Acme SON 🎉.docx', 'fatura.pdf', 'Resimler\a.jpg', 'a.jpg', 'IMG_20260412_101500.jpg', 'IMG_1.mov', 'IMG_1.aae', 'kisayol.lnk', 'gizli.jpg') { Set-Content -LiteralPath "$k\$f" $f }
+          Set-ItemProperty "$k\fatura.pdf" IsReadOnly $true
+          [IO.File]::SetAttributes("$k\gizli.jpg", 'Hidden')
+          # Çekim tarihi 2025-08-09 olan fotoğraf, yanında aynı adlı kısa filmi
+          Add-Type -AssemblyName System.Drawing
+          $b = New-Object Drawing.Bitmap 32, 32; $b.Save("$k\ham.jpg", [Drawing.Imaging.ImageFormat]::Jpeg)
+          $i = [Drawing.Image]::FromFile("$k\ham.jpg")
+          $o = [Runtime.Serialization.FormatterServices]::GetUninitializedObject([Drawing.Imaging.PropertyItem])
+          $o.Id = 0x9003; $o.Type = 2; $o.Value = [Text.Encoding]::ASCII.GetBytes("2025:08:09 10:11:12`0"); $o.Len = 20; $i.SetPropertyItem($o)
+          $i.Save("$k\IMG_1.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $i.Dispose(); Remove-Item "$k\ham.jpg"
+          # Kopyalar: biri gerçek kopya, biri bulutta, biri aynı dosyanın ikinci adı; aynı boyda ama içeriği farklı bir dosya
+          Set-Content "$k\rapor.pdf" ('x' * 40000); (Get-Item "$k\rapor.pdf").CreationTime = (Get-Date).AddDays(-9)
+          Copy-Item "$k\rapor.pdf" "$k\rapor (1).pdf"; Copy-Item "$k\rapor.pdf" "$k\bulut.pdf"; [IO.File]::SetAttributes("$k\bulut.pdf", 'Offline')
+          Set-Content "$k\baska.pdf" ('x' * 39999 + 'y')
+          Set-Content "$k\tek.zip" ('z' * 9000); cmd /c mklink /H "$k\ikinci-ad.zip" "$k\tek.zip" | Out-Null
+          cmd /c mklink /J "$k\Belgeler" $baska | Out-Null
+          Set-Content "$k\kilitli.png" ('k' * 5000); $kilit = [IO.File]::Open("$k\kilitli.png", 'Open', 'Read', 'None')
+
+          function Duzenle($klasor, $yol) {
+            $p = Start-Process $gardi '--sort-test', "`"$klasor`"", $yol, "`"$PWD\deneme\duzen-$yol.txt`"" -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "--sort-test bitmedi: $klasor" }
+            $script:cikti = @(Get-Content "deneme\duzen-$yol.txt"); $p.ExitCode
+          }
+          function Denetle($yol, [string[]]$kalip, [string[]]$yok = @()) {
+            foreach ($r in $kalip) { if (-not ($cikti -match $r)) { throw "${yol}: beklenen yok: $r" } }
+            foreach ($r in $yok) { if ($cikti -match $r) { throw "${yol}: olmamalıydı: $r" } }
+          }
+          foreach ($yol in 'tur', 'tarih', 'akraba', 'kopya') {
+            $kod = Duzenle $k $yol
+            Write-Host "duzen ${yol}:"; $cikti | Where-Object { $_ -match '^(plan|  .+/( \(var\))?: |duzenle|geri al|ayni|FARKLI)' } | Write-Host
+            if ($kod -ne 0 -or $cikti[-1] -ne 'ayni') { throw "$yol geri alınınca başa dönmedi: $kod" }
+            if (-not (Test-Path "$k\gizli.jpg") -or (Get-ChildItem $baska)) { throw "$yol dokunmaması gerekene dokundu" }
+            switch ($yol) {
+              'tur' { Denetle $yol 'Resimler/ \(var\): .*a\.jpg.*IMG_1\.aae.*IMG_1\.jpg.*IMG_1\.mov', '^duzenle: tamam=1' '^  Belgeler/.*: ' }
+              'tarih' { Denetle $yol '^  2025-08 Ağustos/: IMG_1\.aae \| IMG_1\.jpg \| IMG_1\.mov', '^  2026-04 Nisan/: IMG_20260412' '^  [^ ].*/.*: .*kilitli' }
+              'akraba' { Denetle $yol '^  Teklif Acme/: .*SON 🎉.*v1.*v2' }
+              'kopya' { Denetle $yol '^  Kopyalar/: rapor \(1\)\.pdf$' '^  Kopyalar/.*(bulut|baska|tek|ikinci)' }
+            }
+          }
+          $kilit.Close()
+
+          # Düzenlenmemesi gereken yerler
+          $proje = "$env:RUNNER_TEMP\duzen\proje\resimler"; New-Item -ItemType Directory -Force $proje | Out-Null; Set-Content "$proje\..\package.json" '{}'; Set-Content "$proje\a.jpg" x
+          $prog = "$env:RUNNER_TEMP\duzen\prog"; New-Item -ItemType Directory -Force $prog, "$env:RUNNER_TEMP\duzen\bos" | Out-Null; Set-Content "$prog\a.exe" x; Set-Content "$prog\b.dll" x; Set-Content "$prog\c.jpg" x
+          $veri = "$env:LOCALAPPDATA\deneme-duzen"; New-Item -ItemType Directory -Force $veri | Out-Null; Set-Content "$veri\a.jpg" x
+          foreach ($x in @($proje, 'proje'), @($PWD.Path, 'proje'), @($prog, 'program'), @("$env:RUNNER_TEMP\duzen\bos", 'bos'), @($veri, 'yer|dokunulmaz'), @("$k\Belgeler", 'yer|dokunulmaz'), @("$env:ProgramFiles", 'yer|dokunulmaz'),
+                         @([Environment]::GetFolderPath('Desktop'), 'dokunulmaz'), @([Environment]::GetFolderPath('MyDocuments'), 'dokunulmaz'), @($env:USERPROFILE, 'dokunulmaz|yer'), @('C:/', 'dokunulmaz|yer')) {
+            if ((Duzenle $x[0] 'tur') -ne 1 -or -not ($cikti -match $x[1])) { throw "Reddetmeliydi ($($x[1])): $($x[0]) -> $cikti" }
+          }
+          "duzen: yasak yerler tamam"
 
       - name: Çöp kutusu ve bellek habercisi
         run: |

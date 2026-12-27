@@ -7,6 +7,7 @@
 
 #include <QElapsedTimer>
 #include <QRectF>
+#include <QStringList>
 #include <QVector>
 #include <QWidget>
 #include <memory>
@@ -101,6 +102,11 @@ public:
     void place(QPointF feet, QPointF velocity); // verilen noktadan havaya bırakır
     QString describeWorld() const;              // test/hata ayıklama için platform listesi
 
+    // Explorer'dan üstüne dosya ya da klasör bırakılabilir. Onları alıp götürmez, yalnızca yollarını öğrenir.
+    void setOffers(bool on);
+    // Onun yerine çizilen pencere (yatak, sahne): oraya bırakmak da ona bırakmaktır
+    void shareOffers(QWidget* w);
+
 signals:
     void poked();
     void petted();
@@ -115,8 +121,14 @@ signals:
     void bedPoked();
     void chaseEnded(PetWindow::ChaseEnd how);
     void menuRequested(const QPoint& globalPos);
+    // Bırakan program cevap bekler: bunlara bağlanan hiçbir şey beklememeli
+    void offering(const QStringList& paths); // üstüne getirildi, daha bırakılmadı
+    void offerGone();                        // bırakmadan uzaklaştı
+    void offered(const QStringList& paths);
 
 protected:
+    bool event(QEvent* e) override;
+    bool eventFilter(QObject* o, QEvent* e) override;
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent* e) override;
     void mouseMoveEvent(QMouseEvent* e) override;
@@ -135,6 +147,7 @@ private:
     QPointF feetLocal() const;
     QPointF toRobot(QPointF widgetPos) const;
     bool hit(QPointF widgetPos) const;
+    bool offer(QEvent* e); // sürükleyip bırakma olayıysa işler
     bool headHit(QPointF widgetPos) const;
     double groundAt(double x, double y) const;
     std::optional<Platform> platformAt(double x, double y) const;
@@ -209,6 +222,7 @@ private:
     std::function<std::optional<double>(const QRect&)> m_den;
 
     PetSense m_petSense;
+    bool m_offer = false; // üstünde sürüklenen bir dosya ya da klasör var
     bool m_puppet = false, m_calmFrame = false;
     double m_speedK = 1, m_extraLean = 0;
 

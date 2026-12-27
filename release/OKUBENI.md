@@ -27,6 +27,19 @@ Dosyalar imzalı olmadığı için Windows ilk açılışta "Windows bilgisayar�
   boşsa küçük sürprizler çıkar.
 - **Sürükle bırak:** fırlat, pencerelerin üstüne koy ya da ekranın kenarına bırak, saklansın.
 
+## Bir klasörü düzenletme
+
+Dağınık bir klasörü Gardi'nin üstüne bırak ya da sağ tık menüsünden **Bir klasörü düzenle…** de. İçine bakar, planını
+gösterir; sen **Düzenle** demeden hiçbir dosyaya dokunmaz. Kartın üstünden yolu seçersin:
+
+- **Türüne göre:** resimler, belgeler, videolar…
+- **Tarihine göre:** fotoğraflarda çekildikleri güne bakar.
+- **Birbirine ait:** "teklif_v1, teklif_v2, teklif_son" gibi dosyalar tek klasöre.
+- **Kopyalar:** birebir aynı dosyalar "Kopyalar" klasörüne ayrılır, silinmez.
+
+Beğenmezsen 10 dakika içinde Gardi'ye tıklayıp **Eski yerine** dersin; sonra da sağ tık menüsünden geri alabilirsin. Alt
+klasörlere dokunmaz. Yazılım projelerini, program ve Windows klasörlerini, USB'deki ve ağdaki klasörleri düzenlemez.
+
 ## Kendiliğinden yaptıkları
 
 Bir şey öğrenmen ya da ayarlaman gerekmez; Gardi doğru anda kendisi devreye girer. Bilgisayarında bir şeyi değiştirecekse

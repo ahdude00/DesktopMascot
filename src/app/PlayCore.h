@@ -193,6 +193,7 @@ protected:
     {
         m_owned.push_back(std::make_unique<PlayKit::PropWindow>(pg));
         wins.append(m_owned.back().get());
+        pet->shareOffers(wins.last());
         return m_owned.back().get();
     }
     void say(const QString& text, int ms) { emit pg->said(text, ms); }
