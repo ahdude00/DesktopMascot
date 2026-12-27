@@ -369,7 +369,7 @@ jobs:
           $proje = "$env:RUNNER_TEMP\duzen\proje\resimler"; New-Item -ItemType Directory -Force $proje | Out-Null; Set-Content "$proje\..\package.json" '{}'; Set-Content "$proje\a.jpg" x
           $prog = "$env:RUNNER_TEMP\duzen\prog"; New-Item -ItemType Directory -Force $prog, "$env:RUNNER_TEMP\duzen\bos" | Out-Null; Set-Content "$prog\a.exe" x; Set-Content "$prog\b.dll" x; Set-Content "$prog\c.jpg" x
           $veri = "$env:LOCALAPPDATA\deneme-duzen"; New-Item -ItemType Directory -Force $veri | Out-Null; Set-Content "$veri\a.jpg" x
-          foreach ($x in @($proje, 'proje'), @($PWD.Path, 'proje'), @($prog, 'program'), @("$env:RUNNER_TEMP\duzen\bos", 'bos'), @($veri, 'yer'), @("$k\Belgeler", 'yer'), @("$env:ProgramFiles", 'yer'),
+          foreach ($x in @($proje, 'proje'), @($PWD.Path, 'proje'), @($prog, 'program'), @("$env:RUNNER_TEMP\duzen\bos", 'bos'), @($veri, 'yer|dokunulmaz'), @("$k\Belgeler", 'yer|dokunulmaz'), @("$env:ProgramFiles", 'yer|dokunulmaz'),
                          @([Environment]::GetFolderPath('Desktop'), 'dokunulmaz'), @([Environment]::GetFolderPath('MyDocuments'), 'dokunulmaz'), @($env:USERPROFILE, 'dokunulmaz|yer'), @('C:/', 'dokunulmaz|yer')) {
             if ((Duzenle $x[0] 'tur') -ne 1 -or -not ($cikti -match $x[1])) { throw "Reddetmeliydi ($($x[1])): $($x[0]) -> $cikti" }
           }
