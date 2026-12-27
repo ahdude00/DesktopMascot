@@ -19,6 +19,9 @@ public:
         QRect sent;                  // en son istenen yer
         double since = 0;            // istekten beri, saniye
         double selfT = 0;
+        int rank = 0;                // dizmeden önceki sırası, 0 en üstte
+        QVector<quintptr> above;     // sırası düzelene dek: üstünde olması gerekenler
+        bool front = false;          // inerken öndeki pencereydi
     };
 
     // room: itenin sığacağı yer, fiziksel piksel. unreal: denemede çizilen sahte pencereler, Windows'a dokunulmaz
@@ -37,8 +40,11 @@ public:
 
 private:
     void send(Item& it, bool last);
+    QVector<quintptr> aboveNow(const Item& it) const;
+    void tuck(Item& it);
 
     QVector<Item> m_items;
     bool m_unreal, m_alone = false;
+    double m_tuckT = 0;
     double m_quiet = 0, m_after = 0; // oyundan haber alınmayan süre; hepsi vardıktan sonra geçen
 };

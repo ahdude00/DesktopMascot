@@ -175,42 +175,67 @@ BOOL CALLBACK collectMonitor(HMONITOR m, HDC, LPRECT, LPARAM param)
     return TRUE;
 }
 
-std::vector<HWND> stack() // görünen pencereler, üstten alta
+// Hep üstte duranın arkasına konan pencere de hep üstte olurdu: onlar sıraya hiç girmez
+QVector<quintptr> stack()
 {
-    std::vector<HWND> all;
+    QVector<quintptr> all;
     EnumWindows([](HWND h, LPARAM p) -> BOOL {
-        if (IsWindowVisible(h) && !IsIconic(h))
-            reinterpret_cast<std::vector<HWND>*>(p)->push_back(h);
+        if (IsWindowVisible(h) && !IsIconic(h) && !(GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TOPMOST))
+            reinterpret_cast<QVector<quintptr>*>(p)->append(reinterpret_cast<quintptr>(h));
         return TRUE;
     }, reinterpret_cast<LPARAM>(&all));
     return all;
 }
 
-bool topmost(HWND h) { return (GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; }
+// Pencere, açık iletişim kutularıyla birlikte; en altta kendisi
+QVector<quintptr> groupOf(quintptr id, const QVector<quintptr>& order)
+{
+    QVector<quintptr> out;
+    for (quintptr h : order)
+        if (h != id && GetAncestor(hwndOf(h), GA_ROOTOWNER) == hwndOf(id))
+            out.append(h);
+    out.append(id);
+    return out;
+}
 
-// Ekranı kaplamak pencereyi öne getirir ve etkinleştirir: hepsi eski sırasına döner. İstekler bekletmeden yollandığı
-// için sonuç birkaç kez yoklanır.
-void restack(const std::vector<HWND>& before, const std::vector<HWND>& raised, HWND front)
+constexpr UINT kReorder = SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_NOOWNERZORDER | SWP_NOMOVE | SWP_NOSIZE;
+
+void placeAfter(quintptr after, const QVector<quintptr>& group)
+{
+    for (quintptr h : group) {
+        SetWindowPos(hwndOf(h), hwndOf(after), 0, 0, 0, 0, kReorder);
+        after = h;
+    }
+}
+
+// Az önce istenen, daha yerine gelmemiş bir büyütme ya da indirme pencereyi öne getirecek: hemen arkasından, aynı
+// kuyrukta yerine yollanır ki önde hiç görünmesin
+void placeRaised(quintptr id, const QVector<quintptr>& above)
+{
+    const QVector<quintptr> now = stack(), group = groupOf(id, now);
+    if (const quintptr after = Layout::behind(group + now, above, group))
+        placeAfter(after, group);
+}
+
+struct Raised {
+    quintptr id;
+    QVector<quintptr> above; // önceden üstünde duranlar
+};
+
+// Ekranı kaplamak pencereyi öne getirir ve etkinleştirir: sırası ve öndeki pencere eski hâline döner. İstekler bekletmeden
+// yollandığı için sonuç birkaç kez yoklanır. Bu arada başka bir pencereye geçtiysen ona karışılmaz.
+void settle(const QVector<Raised>& raised, HWND front)
 {
     for (int tries = 0; tries < 12; ++tries) {
         Sleep(60);
-        if (front && IsWindow(front) && GetForegroundWindow() != front)
+        const HWND now = GetForegroundWindow();
+        const bool stolen = now != front && (!now || std::any_of(raised.begin(), raised.end(), [now](const Raised& r) { return hwndOf(r.id) == now; }));
+        bool right = !front || !IsWindow(front) || !stolen;
+        if (!right)
             SetForegroundWindow(front);
-        const std::vector<HWND> now = stack();
-        const auto place = [&](HWND h) { return std::find(now.begin(), now.end(), h); };
-        bool right = true;
-        HWND above = nullptr; // eski sırada üstünde duran, hâlâ açık pencere
-        for (HWND h : before) {
-            if (topmost(h) || place(h) == now.end())
-                continue;
-            const bool wrong = above && place(h) < place(above);
-            const bool waits = std::find(raised.begin(), raised.end(), h) != raised.end() && !IsZoomed(h);
-            if (wrong && std::find(raised.begin(), raised.end(), h) != raised.end())
-                SetWindowPos(h, above, 0, 0, 0, 0, (kQuiet & ~UINT(SWP_NOZORDER)) | SWP_NOMOVE | SWP_NOSIZE);
-            right = right && !wrong && !waits;
-            above = h;
-        }
-        if (right && (!front || GetForegroundWindow() == front))
+        for (const Raised& r : raised) // üstteki önce: alttaki onun arkasına geçebilsin
+            right = DeskSys::tuck(r.id, r.above) && IsZoomed(hwndOf(r.id)) && right;
+        if (right)
             return;
     }
 }
@@ -250,17 +275,30 @@ void move(quintptr id, const QRect& r, bool resize)
     SetWindowPos(hwndOf(id), nullptr, r.x(), r.y(), r.width(), r.height(), kQuiet | (resize ? 0 : SWP_NOSIZE));
 }
 
-void unzoom(quintptr id, const QRect& r)
+QVector<quintptr> order() { return stack(); }
+
+void unzoom(quintptr id, const QRect& r, const QVector<quintptr>& above)
 {
     ShowWindowAsync(hwndOf(id), SW_SHOWNOACTIVATE); // SW_RESTORE etkinleştirirdi
     move(id, r, true);
+    placeRaised(id, above);
+}
+
+bool tuck(quintptr id, const QVector<quintptr>& above)
+{
+    const QVector<quintptr> now = stack(), group = groupOf(id, now);
+    const quintptr after = Layout::behind(now, above, group);
+    if (after)
+        placeAfter(after, group);
+    return after == 0;
 }
 
 int putBack(const QVector<Before>& all)
 {
-    const std::vector<HWND> order = stack();
+    // Sıra, dizmeden öncekidir (inenler hemen arkaya dönmüştü) ama arada senin öne getirdiklerin de yerinde kalır
+    const QVector<quintptr> order = stack();
     const HWND front = GetForegroundWindow();
-    std::vector<HWND> raised;
+    QVector<Raised> raised;
     int n = 0;
     for (const Before& b : all) {
         const HWND h = hwndOf(b.id);
@@ -273,14 +311,17 @@ int putBack(const QVector<Before>& all)
             if (!b.normal.isEmpty() && MonitorFromRect(&n0, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST))
                 move(b.id, b.normal, true);
             ShowWindowAsync(h, SW_SHOWMAXIMIZED);
-            raised.push_back(h);
+            Raised r{b.id, Layout::aboveOf(order, b.id) + b.owed};
+            placeRaised(b.id, r.above);
+            raised.append(r);
         } else if (!SetWindowPos(h, nullptr, b.outer.x(), b.outer.y(), b.outer.width(), b.outer.height(), kQuiet)) {
             continue;
         }
         ++n;
     }
-    if (!raised.empty())
-        restack(order, raised, front);
+    std::sort(raised.begin(), raised.end(), [&order](const Raised& a, const Raised& b) { return order.indexOf(a.id) < order.indexOf(b.id); });
+    if (!raised.isEmpty())
+        settle(raised, front);
     return n;
 }
 

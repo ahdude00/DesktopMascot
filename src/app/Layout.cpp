@@ -230,4 +230,18 @@ Path path(const QRect& from, const QRect& to, const QRect& work, int room)
     return p;
 }
 
+QVector<quintptr> aboveOf(const QVector<quintptr>& order, quintptr id)
+{
+    return order.mid(0, std::max(qsizetype(0), qsizetype(order.indexOf(id))));
+}
+
+quintptr behind(const QVector<quintptr>& order, const QVector<quintptr>& above, const QVector<quintptr>& group)
+{
+    qsizetype low = -1;
+    for (qsizetype i = 0; i < order.size(); ++i)
+        if (above.contains(order[i]) && !group.contains(order[i]))
+            low = i;
+    return low > order.indexOf(group.last()) ? order[low] : 0;
+}
+
 } // namespace Layout
