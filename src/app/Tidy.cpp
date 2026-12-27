@@ -153,12 +153,14 @@ std::optional<Batch> latest(const Book& book, QString* path)
 }
 
 // Yalnızca boşsa kalkar (RemoveDirectory doluyu kaldırmaz); junction'a dönüşmüşse ellenmez
-void dropEmpty(const QString& dir, const QStringList& made)
+void dropEmpty(const QString& dir, const QStringList& made, bool synced)
 {
     for (const QString& f : made)
-        if (const auto e = FileSys::look(join(dir, f)); e && e->dir && e->here())
+        if (const auto e = FileSys::look(join(dir, f)); e && e->dir && e->fit(synced))
             QDir(dir).rmdir(f);
 }
+
+Book downloadsBook(const QString& log) { return {log, Tidy::allowed, [](const QString& f) { return folders().contains(f); }, true, false}; }
 
 } // namespace
 
@@ -335,12 +337,13 @@ Plan plan(const Task& t)
 Done tidy(const Task& t)
 {
     const Plan p = plan(t);
-    return p.ok ? carry({t.dir, p.made, p.moves}, t.log) : Done();
+    return p.ok ? carry({t.dir, p.made, p.moves}, downloadsBook(t.log)) : Done();
 }
 
-Done carry(Batch b, const QString& log, const std::atomic<bool>* stop)
+Done carry(Batch b, const Book& book, const std::atomic<bool>* stop)
 {
     Done out;
+    const QString& log = book.log;
     if (!QDir().mkpath(log))
         return out;
     out.ok = true;
@@ -365,11 +368,11 @@ Done carry(Batch b, const QString& log, const std::atomic<bool>* stop)
             if (b.made.contains(folder))
                 QDir(b.dir).mkdir(folder);
             const auto e = FileSys::look(join(b.dir, folder));
-            ready[folder] = e && e->dir && e->here();
+            ready[folder] = e && e->dir && e->fit(book.synced);
         }
         Moved r = Moved::No;
         for (int n = 2; ready[folder] && written; ++n) {
-            r = FileSys::move(join(b.dir, m.name), join(b.dir, m.to), m.was);
+            r = FileSys::move(join(b.dir, m.name), join(b.dir, m.to), m.was, book.synced);
             if (r != Moved::Taken || n > 20)
                 break;
             // O ad bu arada dolmuş: sıradakini önce günlüğe yazar, sonra dener
@@ -387,7 +390,7 @@ Done carry(Batch b, const QString& log, const std::atomic<bool>* stop)
     }
 
     if (done.isEmpty()) {
-        dropEmpty(b.dir, b.made);
+        dropEmpty(b.dir, b.made, book.synced);
         QFile::remove(path);
     } else if (done.size() < b.moves.size()) {
         b.moves = done;
@@ -399,10 +402,7 @@ Done carry(Batch b, const QString& log, const std::atomic<bool>* stop)
 
 bool undoable(const QString& log) { return !logs(log).isEmpty(); }
 
-Done undo(const QString& log)
-{
-    return undo(Book{log, allowed, [](const QString& f) { return folders().contains(f); }, true});
-}
+Done undo(const QString& log) { return undo(downloadsBook(log)); }
 
 QString lastDir(const Book& book)
 {
@@ -437,7 +437,7 @@ Done undo(const Book& book)
     for (const Move& m : std::as_const(b->moves)) {
         // Klasörün yerine başka bir yere giden bağ konmuş olabilir
         const auto in = FileSys::look(join(b->dir, m.to.section(QLatin1Char('/'), 0, 0)));
-        const Moved r = in && in->dir && in->here() ? FileSys::move(join(b->dir, m.to), join(b->dir, m.name), m.was) : Moved::Gone;
+        const Moved r = in && in->dir && in->fit(book.synced) ? FileSys::move(join(b->dir, m.to), join(b->dir, m.name), m.was, book.synced) : Moved::Gone;
         if (r == Moved::Yes) {
             ++out.moved;
         } else if (r == Moved::Busy || r == Moved::No) { // sonra yeniden denenebilir
@@ -448,7 +448,7 @@ Done undo(const Book& book)
             out.left += !(home && home->id == m.was.id); // zaten eski yerindeyse (taşınamadan kesilmiş) söylenecek bir şey yok
         }
     }
-    dropEmpty(b->dir, b->made);
+    dropEmpty(b->dir, b->made, book.synced);
     if (later.isEmpty()) {
         QFile::remove(path);
     } else {

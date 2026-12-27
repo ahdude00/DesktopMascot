@@ -142,7 +142,7 @@ bool usable(const QString& dir, bool synced)
         || GetFileInformationByHandleEx(h.h, FileRemoteProtocolInfo, &remote, sizeof remote)) // ancak ağdaysa cevap verir
         return false;
     const std::optional<Entry> e = lookAt(h.h);
-    return e && e->dir && (synced ? e->here() : e->plain()) && (!lstrcmpiW(fs, L"NTFS") || !lstrcmpiW(fs, L"ReFS"));
+    return e && e->dir && e->fit(synced) && (!lstrcmpiW(fs, L"NTFS") || !lstrcmpiW(fs, L"ReFS"));
 }
 
 std::optional<Entry> look(const QString& path)
@@ -193,7 +193,7 @@ bool fromWeb(const QString& file)
     return GetFileAttributesW((native(file) + L":Zone.Identifier").c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
-Moved move(const QString& from, const QString& to, const Stamp& same)
+Moved move(const QString& from, const QString& to, const Stamp& same, bool synced)
 {
     // Paylaşımsız açılıyorsa onu başka hiç kimse açık tutmuyor demektir; biz tutarken de kimse açamaz. Çalışan bir
     // programın dosyası ise ancak yazma hakkı istenince kendini belli eder (hiçbir şey yazılmaz).
@@ -209,7 +209,7 @@ Moved move(const QString& from, const QString& to, const Stamp& same)
         return why(GetLastError());
     const Handle h(file);
     const std::optional<Entry> now = lookAt(h.h);
-    if (!now || now->dir || !now->here() || !(*now == same))
+    if (!now || now->dir || !now->fit(synced) || !(*now == same))
         return Moved::Changed;
     // Yazma hakkı başka nedenle verilmediyse dokunulmaz. Salt okunur programın çalışıp çalışmadığı da anlaşılmaz.
     if (!writable && (!now->readOnly || from.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive)))

@@ -571,7 +571,7 @@ QString logDir()
 
 Tidy::Book book()
 {
-    return {logDir(), [](const QString& dir) { return place(QFileInfo(dir).canonicalFilePath()) == Sorting::Refusal::None; }, harmless, false};
+    return {logDir(), [](const QString& dir) { return place(QFileInfo(dir).canonicalFilePath()) == Sorting::Refusal::None; }, harmless, false, true};
 }
 
 } // namespace
@@ -680,7 +680,7 @@ Result run(quint64 token, Way way, const Stop& stop)
         orphans += gone;
         return gone;
     }), moves.end());
-    const Tidy::Done d = Tidy::carry(p.batch, logDir(), stop.get());
+    const Tidy::Done d = Tidy::carry(p.batch, book(), stop.get());
     return {d.ok, d.moved, d.busy, d.left + orphans};
 }
 

@@ -32,6 +32,7 @@ struct Entry : Stamp {
 
     bool plain() const { return !hidden && !link && !cloud; }
     bool here() const { return !hidden && !cloud && (!link || synced); }
+    bool fit(bool syncedToo) const { return syncedToo ? here() : plain(); }
 };
 
 QString downloads();                                        // İndirilenler klasörü
@@ -43,8 +44,8 @@ bool fromWeb(const QString& file);                          // tarayıcının "i
 // Busy: biri açık tutuyor. Taken: orada aynı adda bir şey var. No: izin yok ya da çalışıp çalışmadığı anlaşılamayan program
 enum class Moved { Yes, Busy, Changed, Taken, Gone, No };
 // Yalnızca aynı diskte adını değiştirir: kopyalamaz, üzerine yazmaz. Dosya hâlâ `same` ise ve onu kimse açık tutmuyorsa;
-// denetim ile taşıma aynı tutamaçta yapılır, arasına kimse giremez.
-Moved move(const QString& from, const QString& to, const Stamp& same);
+// denetim ile taşıma aynı tutamaçta yapılır, arasına kimse giremez. synced: OneDrive'daki de (içeriği buradaysa) taşınabilir.
+Moved move(const QString& from, const QString& to, const Stamp& same, bool synced = false);
 
 // Okumak için açık dosya. Başkalarını engellemez, buluttakini indirmez; değişmişse ya da açılamadıysa hiç açılmaz.
 struct Reader {

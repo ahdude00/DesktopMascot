@@ -64,8 +64,9 @@ struct Book {
     bool (*place)(const QString& dir); // geri alırken: burası dokunulabilir bir yer mi
     bool (*folder)(const QString& name); // günlükteki alt klasör adı kabul edilir mi
     bool remember = false;             // geri alınanlar bir daha kendiliğinden toplanmasın
+    bool synced = false;               // OneDrive'da olup içeriği burada duran dosya ve klasörler de olur
 };
-Done carry(Batch b, const QString& log, const std::atomic<bool>* stop = nullptr); // önce günlük, sonra taşıma
+Done carry(Batch b, const Book& book, const std::atomic<bool>* stop = nullptr); // önce günlük, sonra taşıma
 Done undo(const Book& book);
 QString lastDir(const Book& book);        // undo'nun geri alacağı klasör
 void setAside(const Book& book);          // en son günlük durur ama artık sunulmaz
