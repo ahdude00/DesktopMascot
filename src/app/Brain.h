@@ -134,6 +134,7 @@ private:
     void say(const QString& text, int ms = 0, bool always = false); // always: sessizken de (sen istedin)
     void restoreBubble();
     void goQuiet(); // sessizlik başladı
+    void updateHush(); // toplantı: oyun ve kar durur, bitince döner; birikeni bir kez söyler
     QPointF ringCenter() const;
     void pauseAuto(double sec);
     void autoAct();
@@ -281,7 +282,9 @@ private:
     int m_streak = 0;               // çift tıklama hızında art arda tıklama
     QString m_lastSession;          // en son mesaj yazdığın oturum
     qint64 m_quietUntil = -1;
-    bool m_wasQuiet = false;
+    bool m_wasQuiet = false, m_wasHushed = false, m_tellAlerts = false;
+    qint64 m_hushAt = 0;
+    Snow::Weather m_hushWeather = Snow::Weather::Soft; // toplantıdan önceki hava
     int m_saySerial = 0; // kaçıncı söz
     bool m_bedtime = false;         // "Uyu" dedin
     std::optional<Playground::Kind> m_wantPlay; // yere inince başlayacak oyun

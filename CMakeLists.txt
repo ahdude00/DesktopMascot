@@ -45,6 +45,8 @@ add_executable(Gardi WIN32
     src/app/Brain.h src/app/Brain.cpp
     src/app/Mind.h src/app/Mind.cpp
     src/app/Reflex.h src/app/Reflexes.h src/app/Reflexes.cpp src/app/ReflexList.cpp src/app/Job.h
+    src/app/AudioWatch.h src/app/AudioWatch.cpp src/app/AudioWin.cpp src/app/Music.h src/app/Music.cpp
+    src/app/MusicReflex.cpp src/app/MeetingReflex.cpp src/app/Dance.h src/app/DancePlay.cpp
     src/app/Pomodoro.h
     src/app/Tree.h src/app/Tree.cpp
     src/app/Snow.h src/app/Snow.cpp
@@ -63,7 +65,7 @@ if(WIN32)
     configure_file(src/app/gardi.rc.in gardi.rc @ONLY)
     target_sources(Gardi PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gardi.rc)
 endif()
-target_link_libraries(Gardi PRIVATE Qt6::Widgets Qt6::Network Qt6::Multimedia user32 shell32 ole32 oleaut32 uuid dwmapi)
+target_link_libraries(Gardi PRIVATE Qt6::Widgets Qt6::Network Qt6::Multimedia user32 shell32 ole32 oleaut32 uuid dwmapi advapi32 runtimeobject)
 
 # gardi-notify: Claude Code hook'larının çağırdığı, Qt'siz küçük istemci
 add_executable(gardi-notify src/notify/main.cpp src/notify/Payload.h)

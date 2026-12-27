@@ -2,10 +2,16 @@
 
 // Bütün huylar; menüdeki sıraları da budur. Her huyun dosyası bir makeXxx() verir: burada bir bildirim, aşağıda bir satır.
 //   std::unique_ptr<Reflex> makeXxx();
+std::unique_ptr<Reflex> makeMusic();
+std::unique_ptr<Reflex> makePause();
+std::unique_ptr<Reflex> makeMeeting();
 
 std::vector<std::unique_ptr<Reflex>> allReflexes()
 {
     std::vector<std::unique_ptr<Reflex>> all;
     // all.push_back(makeXxx());
+    all.push_back(makeMusic());
+    all.push_back(makePause());
+    all.push_back(makeMeeting());
     return all;
 }

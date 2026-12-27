@@ -1,6 +1,9 @@
 #include "PlayCore.h"
+#include "Dance.h"
 #include "Sculpt.h"
 #include "Snow.h"
+
+#include <utility>
 
 // Kazmayı seven karakterlerin oyunu.
 
@@ -449,50 +452,67 @@ private:
     double m_from = 0, m_hop = 0;
 };
 
-// Sansargillerin oyun dansı: kamburunu çıkarır, kuyruğunu kabartır, yan yan zıplar
+// Sansargillerin oyun dansı: kamburunu çıkarır, kuyruğunu kabartır, yan yan zıplar. Müzik varsa her vuruşta yere basar.
 class Dance final : public Romp {
 public:
     using Romp::Romp;
-    Playground::Kind kind() const override { return Playground::Kind::Dance; }
+    Dance(Playground* pg, DanceCue cue)
+        : Romp(pg), m_cue(std::move(cue))
+    {
+    }
+    Playground::Kind kind() const override { return m_cue.rhythm ? Playground::Kind::Reflex : Playground::Kind::Dance; }
 
 private:
-    void hello() override { say(pick({QStringLiteral("Dans vakti! 💃"), QStringLiteral("Keyfim yerinde! 🎶"), QStringLiteral("Bak şimdi 😼")}), 1800); }
+    void hello() override
+    {
+        if (!m_cue.rhythm)
+            say(pick({QStringLiteral("Dans vakti! 💃"), QStringLiteral("Keyfim yerinde! 🎶"), QStringLiteral("Bak şimdi 😼")}), 1800);
+        else if (!m_cue.line.isEmpty())
+            say(m_cue.line, 3000);
+    }
     void started() override
     {
         m_x0 = m_x;
+        m_from = m_cue.rhythm ? std::ceil(m_cue.rhythm->beat.count(Audio::clock())) : 0;
+        m_last = m_cue.rhythm ? 1 << 30 : 10;
         hold();
     }
+    double beats() const { return m_cue.rhythm ? m_cue.rhythm->beat.count(Audio::clock()) - m_from : m_t / .38; }
     bool play(double dt) override
     {
         Beast& b = robot().beast;
-        constexpr double beat = .38;
-        constexpr int hops = 10;
-        const int n = int(m_t / beat);
-        const double h = m_t / beat - n, end = hops * beat;
-        const double on = smooth(m_t / .25) * (1 - smooth((m_t - end + .15) / .3));
-        b.dance = on;
+        const double c = std::max(0.0, beats());
+        const int n = int(c);
+        const bool cut = m_hurry || (m_cue.rhythm && (m_cue.rhythm->over || m_t > m_cue.sec));
+        if (cut && m_last > std::max(n + 1, 3))
+            m_last = m_cue.rhythm ? n + 1 : std::max(n + 1, 3);
+        const bool over = n >= m_last;
+        if (over)
+            m_out += dt;
+        const double on = smooth(m_t / .25) * (1 - smooth(m_out / .3));
+        // Uzun dansta sekiz vuruşta bir figür değişir: yan yan zıplar, olduğu yerde döner, alçakta kıvırır
+        const int phrase = m_cue.rhythm ? (n / 8) % 3 : 0;
+        const double hop = m_cue.calm || phrase == 2 ? 14 : 34;
+        b.dance = on * (phrase == 2 ? .75 : 1);
         b.bend = .30 * on;
-        (void)dt;
-        if (n != m_beat && n < hops && !(m_hurry && n > 2)) {
+        if (n != m_beat && !over) {
             m_beat = n;
-            if (n % 2 == 0 && n)
+            if (n && (phrase == 1 || n % 2 == 0))
                 m_face = -m_face;
             m_a = m_b;
-            m_b = clampd((n % 2 ? -1 : 1) * rnd(20, 46), -60, 60);
-            sfx(n % 3 == 2 ? Sound::Fx::Giggle : Sound::Fx::Bop, rnd(1.2, 1.5), .35);
+            m_b = clampd((n % 2 ? -1 : 1) * (phrase == 0 ? rnd(20, 46) : phrase == 1 ? 6 : rnd(10, 18)), -60, 60);
+            if (!m_cue.rhythm) // müziğin üstüne ses çıkarmaz
+                sfx(n % 3 == 2 ? Sound::Fx::Giggle : Sound::Fx::Bop, rnd(1.2, 1.5), .35);
             if (snowy() && n)
                 pg->snow()->burst({m_x, m_G - 5}, 0, 6, {0, -110}, 90);
         }
         b.turnTo = m_face;
         b.turn += clampd(m_face - b.turn, -dt * 12, dt * 12);
-        const bool over = m_t > end || (m_hurry && n > 2);
-        const double s = over ? 0 : std::sin(h * kPi);
-        m_y = 34 * S * s;
+        const double h = c - n, s = over ? 0 : std::sin(h * kPi);
+        m_y = hop * S * s;
         m_x = m_x0 + (over ? m_b : lerp(m_a, m_b, smooth(h))) * S;
         m_tilt = 9 * s * (m_beat % 2 ? 1 : -1);
-        if (m_t < end + .3 && !over)
-            return false;
-        if (on > .05 && !m_hurry)
+        if (!over || m_out < .32)
             return false;
         b.dance = b.bend = 0;
         feel(Mood::Happy, 2);
@@ -501,8 +521,9 @@ private:
     bool wet() const override { return false; }
     double tilt() const override { return m_tilt; }
 
-    int m_beat = -1, m_face = 1;
-    double m_x0 = 0, m_a = 0, m_b = 0, m_tilt = 0;
+    DanceCue m_cue;
+    int m_beat = -1, m_face = 1, m_last = 0;
+    double m_x0 = 0, m_a = 0, m_b = 0, m_tilt = 0, m_from = 0, m_out = 0;
 };
 
 // Koşup karnının üstüne atlar, burnuyla karı yararak kayar
@@ -672,6 +693,11 @@ std::unique_ptr<Playground::Activity> makeRomp(Playground* pg, Playground::Kind 
     case Playground::Kind::BigBall: return snow ? std::make_unique<BigBall>(pg) : nullptr;
     default: return nullptr;
     }
+}
+
+std::unique_ptr<Playground::Activity> makeWeaselDance(Playground* pg, const DanceCue& cue)
+{
+    return std::make_unique<Dance>(pg, cue);
 }
 
 std::unique_ptr<Playground::Activity> makeBurrow(Playground* pg)
