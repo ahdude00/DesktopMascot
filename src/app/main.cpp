@@ -999,6 +999,15 @@ int main(int argc, char* argv[])
     // Sağ tık menüsünde yalnızca ayarlar var; komutlar Gardi'nin üstünde (Brain::openRing).
     QMenu menu;
     QAction* dismissA = menu.addAction(QStringLiteral("Bildirimi kapat"), &brain, &Brain::dismissAlerts);
+    // Huyların buraya koydukları: "Bir klasörü düzenle…" ve geri alması. Tepsi menüsü aynı satırları gösterir, onun için
+    // satırlar kalıcıdır, içleri açılırken tazelenir.
+    QList<QAction*> fronts;
+    for (int i = 0; i < 2; ++i)
+        fronts << menu.addAction(QString(), &brain, [&brain, i] {
+            if (const QList<Reflex::Action> all = brain.reflexes().front(); i < all.size() && all[i].enabled)
+                all[i].run();
+        });
+    menu.addSeparator();
 
     QMenu* sound = menu.addMenu(QStringLiteral("Ses"));
     QAction* soundOn = sound->addAction(QStringLiteral("Sesler açık"));
@@ -1199,6 +1208,14 @@ int main(int argc, char* argv[])
         claudeMenu->menuAction()->setVisible(known);
         for (QAction* a : claudeTries)
             a->setVisible(known);
+        const QList<Reflex::Action> front = brain.reflexes().front();
+        for (int i = 0; i < int(fronts.size()); ++i) {
+            fronts[i]->setVisible(i < front.size() && (i == 0 || front[i].enabled)); // geri alınacak bir şey yoksa kalabalık etmez
+            if (i < front.size()) {
+                fronts[i]->setText(front[i].label);
+                fronts[i]->setEnabled(front[i].enabled);
+            }
+        }
         brain.reflexes().fillMenu(*habits);
         habits->menuAction()->setVisible(!habits->isEmpty());
         brain.reflexes().fillTrials(*habitTries);

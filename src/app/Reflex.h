@@ -30,6 +30,8 @@ public:
         bool ticked = false;   // yanında işaret
         QString icon = {};     // doluysa, kullanılabilirken Gardi'nin halkasında da durur
         QString brief = {};    // oradaki kısa adı
+        QString what = {};     // iki huyun kısa adı aynı anda aynıysa onun yerine yazılır: "Pencereler"
+        bool front = false;    // kendiliğinden yapılanların arasında değil, sağ tık menüsünün başında durur
     };
 
     virtual ~Reflex() = default;
@@ -93,12 +95,18 @@ public:
     void sfx(Sound::Fx fx, double pitch = 1, double gain = 1); // çalışırken ve sessizde susar
     void feel(Mood m, double sec);                             // kısa süreli yüz
     ReflexLook& look() { return m_look; }
+    // Kullanıcı ona bir iş verdi: uyuyorsa uyanır, oynuyorsa bırakır, saklandığı yerden çıkar
+    void summon();
+    // Kullanıcının cevabını beklerken her tick'te: sahne onundur, bu sırada kendi hâline dalmaz
+    void hold();
+    void clearBubble(); // sözü biter bitmez kapanır (yerine kart açılıyor); uyarı varsa o görünür
     void hush(bool on); // sürdükçe Gardi sessizdir (toplantı); kullanıcı "Konuş" derse bu seferlik geçersizdir
 
     // ---- durum
     bool free() const;       // sahne boş ve an uygun; küçük hareketler (pet().robot().wave…) bunun içinde
     bool quiet() const;      // sessiz
     bool hidden() const;     // tam ekran uygulama: Gardi görünmüyor
+    bool asking() const;     // Claude'un izin kartı açık: başka kart onunla yarışmaz
     bool claude() const;     // Claude çalışıyor (Gardi masasının başında)
     bool fast() const;       // Deneme > Hızlı mod: beklemeleri kısalt
     double idle() const;     // son klavye/fare girdisinden beri saniye (yarım saniyede bir tazelenir)

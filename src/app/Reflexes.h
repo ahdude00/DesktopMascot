@@ -28,6 +28,7 @@ public:
     void fillMenu(QMenu& m);           // "Kendiliğinden yaptıkları"; gösterilecek bir şey yoksa boş kalır
     void fillTrials(QMenu& m);
     QList<Ring::Item> ringItems(); // huyların halkaya koydukları ("Eski yerine")
+    QList<Reflex::Action> front(); // sağ tık menüsünün başına koydukları ("Bir klasörü düzenle…")
 
     std::optional<Mood> mood() const { return m_mood; }
     bool hushed() const;

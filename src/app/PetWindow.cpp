@@ -5,13 +5,17 @@
 #include "WinSys.h"
 
 #include <QCursor>
+#include <QDropEvent>
 #include <QGuiApplication>
 #include <QLineF>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
+#include <QUrl>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace {
 constexpr double kGravity = 2600;
@@ -61,6 +65,7 @@ PetWindow::PetWindow(QWidget* parent)
     connect(m_bedWin.get(), &BedWindow::poked, this, &PetWindow::bedPoked);
     connect(m_bedWin.get(), &BedWindow::petted, this, &PetWindow::petted);
     connect(m_bedWin.get(), &BedWindow::menuRequested, this, &PetWindow::menuRequested);
+    m_bedWin->installEventFilter(this);
 }
 
 PetWindow::~PetWindow() = default;
@@ -1256,4 +1261,97 @@ void PetWindow::mouseReleaseEvent(QMouseEvent* e)
 void PetWindow::leaveEvent(QEvent*)
 {
     m_petSense.leave();
+}
+
+// ---------------------------------------------------------------- üstüne bırakılanlar
+
+namespace {
+
+// Yerel dosya ve klasör sürükleniyorsa yolları; bir web bağlantısı ya da yazıysa boş
+QStringList localPaths(const QMimeData* data)
+{
+    QStringList all;
+    const QList<QUrl> urls = data ? data->urls() : QList<QUrl>{};
+    for (const QUrl& u : urls) {
+        if (!u.isLocalFile())
+            return {};
+        all << u.toLocalFile();
+    }
+    return all;
+}
+
+// Sürükleyen programa ne yapıldığını bırakılan pencere söyler; "taşındı" denirse Explorer aslını kendisi siler.
+// Burada yalnızca "bağ kuruldu", o olmazsa "kopyalandı" denir: ikisinde de asıl yerinde kalır. setDropAction önerilmeyen
+// bir eylemi sessizce varsayılana çevirir (Shift basılıyken varsayılan "taşı"dır), onun için önce önerilene bakılır ve
+// sonuç yeniden okunur. İkisi de önerilmiyorsa bırakılan kabul edilmez.
+bool acceptHarmless(QDropEvent* e)
+{
+    for (const Qt::DropAction a : {Qt::LinkAction, Qt::CopyAction}) {
+        if (!(e->possibleActions() & a))
+            continue;
+        e->setDropAction(a);
+        if (e->dropAction() == a) {
+            e->accept();
+            return true;
+        }
+    }
+    e->setDropAction(Qt::IgnoreAction);
+    e->ignore();
+    return false;
+}
+
+} // namespace
+
+void PetWindow::setOffers(bool on)
+{
+    setAcceptDrops(on);
+    m_bedWin->setAcceptDrops(on);
+}
+
+void PetWindow::shareOffers(QWidget* w)
+{
+    w->setAcceptDrops(acceptDrops());
+    w->installEventFilter(this);
+}
+
+bool PetWindow::event(QEvent* e) { return offer(e) || QWidget::event(e); }
+bool PetWindow::eventFilter(QObject* o, QEvent* e) { return offer(e) || QWidget::eventFilter(o, e); }
+
+bool PetWindow::offer(QEvent* e)
+{
+    switch (e->type()) {
+    case QEvent::DragEnter: {
+        auto* d = static_cast<QDragEnterEvent*>(e);
+        const QStringList paths = localPaths(d->mimeData());
+        m_offer = !paths.isEmpty() && acceptHarmless(d);
+        if (m_offer)
+            emit offering(paths);
+        else
+            d->ignore();
+        return true;
+    }
+    case QEvent::DragMove: // tuşlar değiştikçe öneri de değişir
+        if (!m_offer || !acceptHarmless(static_cast<QDragMoveEvent*>(e)))
+            e->ignore();
+        return true;
+    case QEvent::DragLeave:
+        if (std::exchange(m_offer, false))
+            emit offerGone();
+        return true;
+    case QEvent::Drop: {
+        auto* d = static_cast<QDropEvent*>(e);
+        const QStringList paths = localPaths(d->mimeData());
+        m_offer = false;
+        if (!paths.isEmpty() && acceptHarmless(d)) {
+            emit offered(paths);
+        } else {
+            d->setDropAction(Qt::IgnoreAction);
+            d->ignore();
+            emit offerGone();
+        }
+        return true;
+    }
+    default:
+        return false;
+    }
 }

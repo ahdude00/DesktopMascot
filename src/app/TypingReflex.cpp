@@ -41,13 +41,6 @@ QString giftLine(int item, bool last)
     return (last ? QStringLiteral("%1! Hepsi tamam, koleksiyon benim 🎉") : QStringLiteral("Sen yazdın, ben kazandım: %1 ✨")).arg(nameOf(item));
 }
 
-// 3'ü, 6'sı…
-QString withSuffix(int n)
-{
-    static const char16_t* const ones[] = {u"ı", u"i", u"si", u"ü", u"ü", u"i", u"sı", u"si", u"i", u"u"};
-    return QStringLiteral("%1'%2").arg(n).arg(n == 10 ? QStringLiteral("u") : QString::fromUtf16(ones[n % 10]));
-}
-
 // ---------------------------------------------------------------- vuruş sayacı
 
 class KeyMeter {
