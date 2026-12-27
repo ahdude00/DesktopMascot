@@ -173,7 +173,7 @@ jobs:
             }
           }
           "@
-          $s = [S]::Go($klasor, $kim, @(@('tussuz', 'Copy, Move, Link', ''), @('shift', 'Copy, Move, Link', 'shift'), @('ctrl', 'Copy, Move, Link', 'ctrl'), @('yalniz-tasi', 'Move', '')))
+          $s = [S]::Go($klasor, $kim, @(@('tussuz', 'Copy, Move, Link', ''), @('shift', 'Copy, Move, Link', 'shift'), @('ctrl', 'Copy, Move, Link', 'ctrl'), @('shift-yine', 'Copy, Move, Link', 'shift'), @('yalniz-tasi', 'Move', ''), @('tussuz-yine', 'Copy, Move, Link', '')))
           Set-Content $cikti $s -Encoding UTF8
           '@
           $k = "$env:RUNNER_TEMP\duzen\birakilan"; New-Item -ItemType Directory -Force $k | Out-Null
@@ -181,16 +181,18 @@ jobs:
           $q = 'HKCU:\Software\myGuard\Gardi'; New-Item "$q\newyear", "$q\hint" -Force | Out-Null
           Set-ItemProperty $q auto 'false'; Set-ItemProperty "$q\newyear" on 'false'; Set-ItemProperty "$q\hint" ring 'true'
           (New-Object -ComObject Shell.Application).MinimizeAll()
-          $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" -PassThru
+          $env:QT_LOGGING_RULES = 'qt.qpa.mime=true'; $env:QT_FORCE_STDERR_LOGGING = '1' # Qt ne gördüğünü yazsın
+          $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" -PassThru -RedirectStandardError deneme\qt.txt
           # Yumurtasından çıksın, yere insin; kimse yok sanıp uyumasın diye imleç arada kıpırdar
-          Add-Type -AssemblyName System.Windows.Forms
-          1..28 | ForEach-Object { [Windows.Forms.Cursor]::Position = New-Object Drawing.Point (300 + $_ % 2 * 40), 200; Start-Sleep 1 }
+          Add-Type -Namespace W -Name M -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);'
+          1..28 | ForEach-Object { [W.M]::mouse_event(1, ($_ % 2 * 2 - 1) * 9, 3, 0, [UIntPtr]::Zero); Start-Sleep 1 }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -Sta -File surukle.ps1 $k "$PWD\deneme\surukle.txt" $p.Id
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $e = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $e.Width, $e.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$PWD\deneme\surukle.png")
           $m = New-Object IO.MemoryStream; (New-Object Drawing.Bitmap $b, 640, ([int](640 * $e.Height / $e.Width))).Save($m, [Drawing.Imaging.ImageFormat]::Jpeg)
           [Convert]::ToBase64String($m.ToArray()) -split '(.{3000})' | Where-Object { $_ } | ForEach-Object { Write-Host "resim $_" }
           $s = @(Get-Content deneme\surukle.txt -Encoding utf8); $s | ForEach-Object { Write-Host "surukle $_" }
+          Get-Content deneme\qt.txt | Where-Object { $_ -match 'Drag|Drop' } | Group-Object { $_ -replace '0x[0-9a-f]+|QPoint\([^)]*\)|\d{3,}', '#' } | ForEach-Object { Write-Host "qt $($_.Count)x $($_.Group[0])" }
           if ($p.HasExited) { throw "Gardi kapandı: $($p.ExitCode)" }
           Stop-Process $p; Remove-Item $q -Recurse -Force
           if ((Get-ChildItem $k -File).Count -ne 5 -or (Get-ChildItem $k -Directory)) { throw "Onaysız bir şey değişti" }
