@@ -250,6 +250,7 @@ jobs:
           $s = Oku 'huylar.txt'
           Ara $s '^\d+ huy$'
           Ara $s '^dosya .*okundu=1'; Ara $s '^inen .*okundu=1'; Ara $s '^disk .*toplam=\d.*kok=[1-9]'
+          Ara $s '^yazma .*songirdi=[1-9]'
           Ara $s '^muzik .*mikrofon=1.*com=[01] .*denetim=0'
           if (-not ($s -match '^muzik .*calar=1 calan=1')) { Write-Host "::warning::Deneme çaları ortam denetiminde görünmedi" }
 
@@ -272,6 +273,7 @@ jobs:
           [IO.File]::SetAttributes("$k\bulut.jpg", 'Offline')
           cmd /c mklink /J "$k\Videolar" $baska | Out-Null
           Copy-Item "$env:SystemRoot\System32\ping.exe" "$k\setup-calisan.exe"
+          Copy-Item "$env:SystemRoot\System32\ping.exe" "$k\x-setup.exe"; Set-ItemProperty "$k\x-setup.exe" IsReadOnly $true
           $calisan = Start-Process "$k\setup-calisan.exe" '-n', '100', '127.0.0.1' -PassThru -WindowStyle Hidden
           $tutamac = [IO.File]::Open("$k\acik.jpg", 'Open', 'Read', 'ReadWrite,Delete')
           function Topla($klasor) {
@@ -287,7 +289,7 @@ jobs:
           if ($s[$t - 1] -ne 'topla: tamam=1 tasinan=5 acik=2 kalan=0') { throw "Beklenmeyen sonuç: $($s[$t - 1])" }
           $sonra = $s[$t..($g - 2)] | ForEach-Object { $_.Trim() -replace ' \d+$' }
           foreach ($f in 'Resimler/a.jpg', 'Resimler/a (2).jpg', 'Belgeler/rapor.pdf', 'Belgeler/çiğ köfte 🎉.pdf', 'Belgeler/salt.pdf', 'Arşivler/paket.zip',
-                         'gizli.jpg', 'bulut.jpg', 'klip.mp4', 'yarim.zip.crdownload', 'film.mkv', 'film.srt', 'acik.jpg', 'son.jpg.', 'bos.jpg', 'setup-calisan.exe') {
+                         'gizli.jpg', 'bulut.jpg', 'klip.mp4', 'yarim.zip.crdownload', 'film.mkv', 'film.srt', 'acik.jpg', 'son.jpg.', 'bos.jpg', 'setup-calisan.exe', 'x-setup.exe') {
             if ($sonra -notcontains $f) { throw "Yerinde değil: $f" }
           }
           if (Get-ChildItem $baska) { throw "Bağın gösterdiği klasöre dosya kondu" }
