@@ -507,7 +507,7 @@ Sorting::Proposal Look::proposal(Sorting::Way w) const
 {
     Sorting::Proposal out;
     out.way = w;
-    QCollator order(QLocale(QLocale::Turkish));
+    QCollator order{QLocale(QLocale::Turkish)};
     order.setNumericMode(true);
     order.setCaseSensitivity(Qt::CaseInsensitive);
     const Plan& p = m_plans[int(w)];
