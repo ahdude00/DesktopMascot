@@ -41,7 +41,7 @@ struct Survey {
     QVector<Proposal> ways;       // her yol için bir tane, Way sırasıyla; yapılacak bir şey yoksa moving = 0
     Way best = Way::Kind;         // önerilen
     bool whole = true;            // süre sınırına takılmadı (kopya araması büyük dosyalarda yarım kalabilir)
-    quint64 token = 0;            // bu bakışın planı; run bunu ister
+    quint64 token = 0;            // bu bakışın planı; run bunu ister. 0: düzenlenemez ya da stop ile kesildi
 };
 
 Survey survey(const QString& dir, const Stop& stop = {});
@@ -55,5 +55,6 @@ Result run(quint64 token, Way way, const Stop& stop = {});
 bool undoable();   // bir klasör düzenlemesi geri alınabilir mi (hemen; menü açılırken çağrılır)
 QString lastDir(); // en son düzenlenen klasör (hemen)
 Result undo();
+void useLog(const QString& dir); // sınama: günlük kullanıcınınkine karışmasın
 
 } // namespace Sorting

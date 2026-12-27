@@ -54,6 +54,7 @@ add_executable(Gardi WIN32
     src/app/DeskPlay.h src/app/DeskPlay.cpp src/app/WindowsReflex.cpp src/app/Night.h src/app/Night.cpp src/app/NightReflex.cpp
     src/app/Pomodoro.h
     src/app/FileSys.h src/app/FilesWin.cpp src/app/Tidy.h src/app/Tidy.cpp
+    src/app/Sorting.h src/app/Sorting.cpp src/app/SortRules.h src/app/SortRules.cpp src/app/Photo.h src/app/Photo.cpp
     src/app/DiskScan.h src/app/DiskScan.cpp src/app/FilesPlay.h src/app/FilesPlay.cpp
     src/app/DiskCard.h src/app/DiskCard.cpp src/app/FilesReflex.cpp src/app/DiskReflex.cpp
     src/app/Drives.h src/app/DrivesWin.cpp src/app/Trash.cpp src/app/TrashReflex.cpp src/app/UsbReflex.cpp

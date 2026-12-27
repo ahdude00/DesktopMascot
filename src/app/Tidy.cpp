@@ -17,6 +17,8 @@
 
 using FileSys::Entry;
 using FileSys::Moved;
+using Tidy::Batch;
+using Tidy::Book;
 
 namespace {
 
@@ -38,26 +40,7 @@ QString low(const QString& s) { return s.toCaseFolded(); }
 QString suffixOf(const QString& name) { return low(name.mid(name.lastIndexOf(QLatin1Char('.')) + 1)); }
 QString stemOf(const QString& name) { return low(name.left(name.lastIndexOf(QLatin1Char('.')))); }
 
-// "a.jpg" -> "a (2).jpg", "a.tar.gz" -> "a (2).tar.gz"
-QString numbered(const QString& name, int n)
-{
-    if (n < 2)
-        return name;
-    qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
-    if (const QString stem = name.left(dot); stem.size() > 4 && stem.endsWith(QLatin1String(".tar"), Qt::CaseInsensitive))
-        dot -= 4;
-    return QStringLiteral("%1 (%2)%3").arg(name.left(dot), QString::number(n), name.mid(dot));
-}
-
 QString join(const QString& dir, const QString& name) { return dir + QLatin1Char('/') + name; }
-bool tooLong(const QString& path) { return path.size() > kMaxPath; }
-
-// Adın kendisi şüpheliyse dokunulmaz: gizli/geçici adlar, günlüğe aynen yazılamayacak bozuk karakterler
-bool oddName(const QString& n)
-{
-    return n.startsWith(QLatin1Char('.')) || n.startsWith(QLatin1Char('~')) || n.endsWith(QLatin1Char(' ')) || n.endsWith(QLatin1Char('.'))
-        || n.contains(QLatin1Char('/')) || n.contains(QLatin1Char('\\')) || QString::fromUtf8(n.toUtf8()) != n;
-}
 
 // ---------------------------------------------------------------- günlük
 
@@ -78,12 +61,6 @@ std::optional<QJsonObject> load(const QString& path)
     return d.isObject() ? std::optional(d.object()) : std::nullopt;
 }
 
-struct Batch {
-    QString dir;
-    QStringList made;
-    QVector<Tidy::Move> moves;
-};
-
 QJsonObject toJson(const Batch& b)
 {
     QJsonArray moves;
@@ -93,14 +70,14 @@ QJsonObject toJson(const Batch& b)
 }
 
 // Günlük elle değiştirilmiş ya da bozulmuş olabilir: yalnızca kendi yazacağımız biçimdeki satırlar kabul edilir
-std::optional<Batch> fromJson(const QJsonObject& o)
+std::optional<Batch> fromJson(const QJsonObject& o, const Book& book)
 {
     Batch b;
     b.dir = o.value(QLatin1String("klasor")).toString();
     if (b.dir.isEmpty() || !o.value(QLatin1String("dosyalar")).isArray())
         return std::nullopt;
     for (const QJsonValue& v : o.value(QLatin1String("acilan")).toArray())
-        if (folders().contains(v.toString()))
+        if (book.folder(v.toString()))
             b.made << v.toString();
     for (const QJsonValue& v : o.value(QLatin1String("dosyalar")).toArray()) {
         const QJsonArray a = v.toArray();
@@ -112,7 +89,7 @@ std::optional<Batch> fromJson(const QJsonObject& o)
         m.was.size = a.at(3).toString().toLongLong(&ok[1]);
         m.was.changed = a.at(4).toString().toLongLong(&ok[2]);
         const QString in = m.to.section(QLatin1Char('/'), 0, 0), as = m.to.section(QLatin1Char('/'), 1);
-        if (!ok[0] || !ok[1] || !ok[2] || m.name.isEmpty() || as.isEmpty() || oddName(m.name) || oddName(as) || !folders().contains(in))
+        if (!ok[0] || !ok[1] || !ok[2] || m.name.isEmpty() || as.isEmpty() || Tidy::oddName(m.name) || Tidy::oddName(as) || !book.folder(in))
             return std::nullopt;
         b.moves.append(m);
     }
@@ -162,17 +139,52 @@ void keep(const QString& log, const QStringList& more)
     save(keptPath(log), {{QStringLiteral("dosyalar"), QJsonArray::fromStringList(all)}});
 }
 
+// En son okunabilen günlük; bozuk olan atlanır
+std::optional<Batch> latest(const Book& book, QString* path)
+{
+    const QStringList all = logs(book.log);
+    for (auto it = all.crbegin(); it != all.crend(); ++it) {
+        *path = join(book.log, *it);
+        if (const auto o = load(*path))
+            if (auto b = fromJson(*o, book))
+                return b;
+    }
+    return std::nullopt;
+}
+
 // Yalnızca boşsa kalkar (RemoveDirectory doluyu kaldırmaz); junction'a dönüşmüşse ellenmez
 void dropEmpty(const QString& dir, const QStringList& made)
 {
     for (const QString& f : made)
-        if (const auto e = FileSys::look(join(dir, f)); e && e->dir && e->plain())
+        if (const auto e = FileSys::look(join(dir, f)); e && e->dir && e->here())
             QDir(dir).rmdir(f);
 }
 
 } // namespace
 
 namespace Tidy {
+
+// "a.jpg" -> "a (2).jpg", "a.tar.gz" -> "a (2).tar.gz"
+QString numbered(const QString& name, int n)
+{
+    if (n < 2)
+        return name;
+    qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
+    if (dot <= 0)
+        dot = name.size();
+    if (const QString stem = name.left(dot); stem.size() > 4 && stem.endsWith(QLatin1String(".tar"), Qt::CaseInsensitive))
+        dot -= 4;
+    return QStringLiteral("%1 (%2)%3").arg(name.left(dot), QString::number(n), name.mid(dot));
+}
+
+bool tooLong(const QString& path) { return path.size() > kMaxPath; }
+
+// Adın kendisi şüpheliyse dokunulmaz: gizli/geçici adlar, günlüğe aynen yazılamayacak bozuk karakterler
+bool oddName(const QString& n)
+{
+    return n.startsWith(QLatin1Char('.')) || n.startsWith(QLatin1Char('~')) || n.endsWith(QLatin1Char(' ')) || n.endsWith(QLatin1Char('.'))
+        || n.contains(QLatin1Char('/')) || n.contains(QLatin1Char('\\')) || QString::fromUtf8(n.toUtf8()) != n;
+}
 
 bool allowed(const QString& path)
 {
@@ -322,15 +334,19 @@ Plan plan(const Task& t)
 
 Done tidy(const Task& t)
 {
-    Done out;
     const Plan p = plan(t);
-    Batch b{t.dir, p.made, p.moves};
-    if (!p.ok || !QDir().mkpath(t.log))
+    return p.ok ? carry({t.dir, p.made, p.moves}, t.log) : Done();
+}
+
+Done carry(Batch b, const QString& log, const std::atomic<bool>* stop)
+{
+    Done out;
+    if (!QDir().mkpath(log))
         return out;
     out.ok = true;
     if (b.moves.isEmpty())
         return out;
-    const QString path = nextLog(t.log);
+    const QString path = nextLog(log);
     if (QFile::exists(path) || !save(path, toJson(b))) { // günlük yoksa taşıma da yok
         out.ok = false;
         return out;
@@ -340,21 +356,25 @@ Done tidy(const Task& t)
     QVector<Move> done;
     bool written = true;
     for (Move& m : b.moves) {
+        if (stop && *stop) {
+            ++out.left;
+            continue;
+        }
         const QString folder = m.to.section(QLatin1Char('/'), 0, 0);
         if (!ready.contains(folder)) {
             if (b.made.contains(folder))
-                QDir(t.dir).mkdir(folder);
-            const auto e = FileSys::look(join(t.dir, folder));
-            ready[folder] = e && e->dir && e->plain();
+                QDir(b.dir).mkdir(folder);
+            const auto e = FileSys::look(join(b.dir, folder));
+            ready[folder] = e && e->dir && e->here();
         }
         Moved r = Moved::No;
         for (int n = 2; ready[folder] && written; ++n) {
-            r = FileSys::move(join(t.dir, m.name), join(t.dir, m.to), m.was);
+            r = FileSys::move(join(b.dir, m.name), join(b.dir, m.to), m.was);
             if (r != Moved::Taken || n > 20)
                 break;
             // O ad bu arada dolmuş: sıradakini önce günlüğe yazar, sonra dener
             m.to = folder + QLatin1Char('/') + numbered(m.name, n);
-            written = !tooLong(join(t.dir, m.to)) && save(path, toJson(b));
+            written = !tooLong(join(b.dir, m.to)) && save(path, toJson(b));
         }
         if (r == Moved::Yes) {
             ++out.moved;
@@ -367,13 +387,13 @@ Done tidy(const Task& t)
     }
 
     if (done.isEmpty()) {
-        dropEmpty(t.dir, b.made);
+        dropEmpty(b.dir, b.made);
         QFile::remove(path);
     } else if (done.size() < b.moves.size()) {
         b.moves = done;
         save(path, toJson(b)); // yazılamazsa eskisi durur, o da doğrudur
     }
-    trim(t.log);
+    trim(log);
     return out;
 }
 
@@ -381,29 +401,43 @@ bool undoable(const QString& log) { return !logs(log).isEmpty(); }
 
 Done undo(const QString& log)
 {
+    return undo(Book{log, allowed, [](const QString& f) { return folders().contains(f); }, true});
+}
+
+QString lastDir(const Book& book)
+{
+    QString path;
+    const auto b = latest(book, &path);
+    return b ? b->dir : QString();
+}
+
+void setAside(const Book& book)
+{
+    QString path;
+    if (latest(book, &path))
+        QFile::rename(path, path + QStringLiteral(".kayip"));
+}
+
+Done undo(const Book& book)
+{
     Done out;
     QString path;
-    std::optional<Batch> b;
-    const QStringList all = logs(log);
-    for (auto it = all.crbegin(); it != all.crend() && !b; ++it) { // bozuk günlük atlanır
-        path = join(log, *it);
-        if (const auto o = load(path))
-            b = fromJson(*o);
-    }
-    if (!b || !allowed(b->dir))
+    std::optional<Batch> b = latest(book, &path);
+    if (!b || !book.place(b->dir))
         return out;
     out.ok = true;
 
     QStringList marks;
     for (const Move& m : std::as_const(b->moves))
         marks << mark(m.name, m.was.id);
-    keep(log, marks); // önce: ortasında kesilirse geri konanlar yeniden toplanmasın
+    if (book.remember)
+        keep(book.log, marks); // önce: ortasında kesilirse geri konanlar yeniden toplanmasın
 
     QVector<Move> later;
     for (const Move& m : std::as_const(b->moves)) {
         // Klasörün yerine başka bir yere giden bağ konmuş olabilir
         const auto in = FileSys::look(join(b->dir, m.to.section(QLatin1Char('/'), 0, 0)));
-        const Moved r = in && in->dir && in->plain() ? FileSys::move(join(b->dir, m.to), join(b->dir, m.name), m.was) : Moved::Gone;
+        const Moved r = in && in->dir && in->here() ? FileSys::move(join(b->dir, m.to), join(b->dir, m.name), m.was) : Moved::Gone;
         if (r == Moved::Yes) {
             ++out.moved;
         } else if (r == Moved::Busy || r == Moved::No) { // sonra yeniden denenebilir

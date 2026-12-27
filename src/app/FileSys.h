@@ -2,10 +2,11 @@
 
 #include <QString>
 #include <QVector>
+#include <memory>
 #include <optional>
 
 // Dosya huylarının Windows'a sorduğu her şey. Yollar mutlak ve '/' iledir. Diske dokunduğu için hepsi ayrı bir iş
-// parçacığından çağrılır; hiçbiri bir dosyanın içini okumaz, silmez, buluttan indirmez.
+// parçacığından çağrılır; hiçbiri bir dosyayı silmez, değiştirmez, buluttan indirmez. İçini yalnızca open() okur.
 namespace FileSys {
 
 // Bir dosyanın "hâlâ o dosya" olduğunu anlatmaya yeten her şey. Günlüğe yazılan da move'un karşılaştırdığı da yalnızca
@@ -27,12 +28,14 @@ struct Entry : Stamp {
     bool link = false;     // kısayol değil: junction, sembolik bağ, bağlanmış disk
     bool cloud = false;    // içeriği bilgisayarda değil
     bool readOnly = false;
+    bool synced = false;   // OneDrive gibi bir klasörde ama içeriği burada; Windows onu da bağ sayar (link de true)
 
     bool plain() const { return !hidden && !link && !cloud; }
+    bool here() const { return !hidden && !cloud && (!link || synced); }
 };
 
 QString downloads();                                        // İndirilenler klasörü
-bool usable(const QString& dir);                            // bu bilgisayarın kendi diskinde, NTFS/ReFS, gerçek bir klasör
+bool usable(const QString& dir, bool synced = false);       // bu bilgisayarın kendi diskinde, NTFS/ReFS, gerçek bir klasör
 std::optional<Entry> look(const QString& path);
 std::optional<QVector<Entry>> list(const QString& dir);     // tamamı okunamadıysa boş
 bool fromWeb(const QString& file);                          // tarayıcının "internetten indi" işareti var
@@ -42,6 +45,14 @@ enum class Moved { Yes, Busy, Changed, Taken, Gone, No };
 // Yalnızca aynı diskte adını değiştirir: kopyalamaz, üzerine yazmaz. Dosya hâlâ `same` ise ve onu kimse açık tutmuyorsa;
 // denetim ile taşıma aynı tutamaçta yapılır, arasına kimse giremez.
 Moved move(const QString& from, const QString& to, const Stamp& same);
+
+// Okumak için açık dosya. Başkalarını engellemez, buluttakini indirmez; değişmişse ya da açılamadıysa hiç açılmaz.
+struct Reader {
+    virtual ~Reader() = default;
+    virtual qint64 read(qint64 at, char* to, qint64 count) = 0; // okunan bayt; sonda 0, hatada -1
+    virtual bool same() const = 0;                              // hâlâ açtığımız dosya
+};
+std::unique_ptr<Reader> open(const QString& path, const Stamp& same);
 
 bool reveal(const QString& path); // Explorer'da seçili gösterir
 struct Space {
