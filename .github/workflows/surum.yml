@@ -218,6 +218,56 @@ jobs:
           $p = Start-Process $gardi '--claude-connect' -PassThru -Wait
           if (-not $p.ExitCode -or [IO.File]::ReadAllText($ayar) -cne "{ // yorum`n}") { throw "Anlamadığı dosyaya dokundu" }
 
+      - name: Dosya toplama ve geri alma
+        run: |
+          # Tuzaklı bir klasörde: doğru dosyalar yerine gitmeli, şüpheliler yerinde kalmalı, geri alınca klasör başa dönmeli
+          $gardi = "$env:RUNNER_TEMP\Gardi\Gardi.exe"
+          $k = "$env:RUNNER_TEMP\indirilenler"; $baska = "$env:RUNNER_TEMP\baska"
+          New-Item -ItemType Directory -Force "$k\Resimler", $baska | Out-Null
+          foreach ($f in 'a.jpg', 'Resimler\a.jpg', 'rapor.pdf', 'çiğ köfte 🎉.pdf', 'salt.pdf', 'paket.zip', 'gizli.jpg', 'bulut.jpg', 'klip.mp4', 'yarim.zip.crdownload', 'film.mkv', 'film.srt', 'acik.jpg') { Set-Content -LiteralPath "$k\$f" $f }
+          [IO.File]::WriteAllText("\\?\$k\son.jpg.", 'x')
+          [IO.File]::WriteAllBytes("$k\bos.jpg", [byte[]]@())
+          Set-ItemProperty "$k\salt.pdf" IsReadOnly $true
+          [IO.File]::SetAttributes("$k\gizli.jpg", 'Hidden')
+          [IO.File]::SetAttributes("$k\bulut.jpg", 'Offline')
+          cmd /c mklink /J "$k\Videolar" $baska | Out-Null
+          Copy-Item "$env:SystemRoot\System32\ping.exe" "$k\setup-calisan.exe"
+          $calisan = Start-Process "$k\setup-calisan.exe" '-n', '100', '127.0.0.1' -PassThru -WindowStyle Hidden
+          $tutamac = [IO.File]::Open("$k\acik.jpg", 'Open', 'Read', 'ReadWrite,Delete')
+          function Topla($klasor) {
+            $p = Start-Process $gardi '--tidy-test', "`"$klasor`"", "`"$PWD\deneme\topla.txt`"" -PassThru
+            if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "--tidy-test bitmedi" }
+            $p.ExitCode
+          }
+          $kod = Topla $k
+          $tutamac.Close(); $calisan.Kill()
+          $s = Get-Content deneme\topla.txt; $s | Write-Host
+          if ($kod -ne 0 -or $s[-1] -ne 'ayni') { throw "Geri alınca klasör başa dönmedi: $kod" }
+          $t = @($s | Select-String '^topla:').LineNumber[0]; $g = @($s | Select-String '^geri al:').LineNumber[0]
+          if ($s[$t - 1] -ne 'topla: tamam=1 tasinan=5 acik=2 kalan=0') { throw "Beklenmeyen sonuç: $($s[$t - 1])" }
+          $sonra = $s[$t..($g - 2)] | ForEach-Object { $_.Trim() -replace ' \d+$' }
+          foreach ($f in 'Resimler/a.jpg', 'Resimler/a (2).jpg', 'Belgeler/rapor.pdf', 'Belgeler/çiğ köfte 🎉.pdf', 'Belgeler/salt.pdf', 'Arşivler/paket.zip',
+                         'gizli.jpg', 'bulut.jpg', 'klip.mp4', 'yarim.zip.crdownload', 'film.mkv', 'film.srt', 'acik.jpg', 'son.jpg.', 'bos.jpg', 'setup-calisan.exe') {
+            if ($sonra -notcontains $f) { throw "Yerinde değil: $f" }
+          }
+          if (Get-ChildItem $baska) { throw "Bağın gösterdiği klasöre dosya kondu" }
+          # Gerçek klasörlere bu komutla dokunulmaz
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\Downloads" | Out-Null
+          foreach ($d in "$env:USERPROFILE\Downloads", [Environment]::GetFolderPath('Desktop'), $env:USERPROFILE, 'C:\') {
+            if ((Topla $d) -ne 1) { throw "Reddetmeliydi: $d" }
+          }
+
+      - name: Kendiliğinden yaptıkları
+        run: |
+          # Her huy Windows'tan bir kez okur; hiçbiri çökmemeli, takılmamalı
+          $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--reflex-test', "$PWD\deneme\huylar.txt" -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "--reflex-test bitmedi" }
+          if ($p.ExitCode) { throw "--reflex-test hata verdi: $($p.ExitCode)" }
+          $s = Get-Content deneme\huylar.txt; $s | Write-Host
+          foreach ($r in '^dosya .*okundu=1', '^inen .*okundu=1', '^disk .*toplam=\d.*kok=[1-9]') {
+            if (-not ($s -match $r)) { throw "Beklenen satır yok: $r" }
+          }
+
       - name: Karın işlemci yükü
         run: |
           $p = Start-Process "$env:RUNNER_TEMP\Gardi\Gardi.exe" '--snow-bench', "$PWD\deneme\kar.txt" -PassThru
