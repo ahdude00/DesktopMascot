@@ -154,18 +154,27 @@ bool fromWeb(const QString& file)
     return GetFileAttributesW((native(file) + L":Zone.Identifier").c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
-Moved move(const QString& from, const QString& to, const Entry& same)
+Moved move(const QString& from, const QString& to, const Stamp& same)
 {
     // Paylaşımsız açılıyorsa onu başka hiç kimse açık tutmuyor demektir; biz tutarken de kimse açamaz. Çalışan bir
     // programın dosyası ise ancak yazma hakkı istenince kendini belli eder (hiçbir şey yazılmaz).
-    const DWORD want = DELETE | FILE_READ_ATTRIBUTES | (same.readOnly ? 0 : FILE_WRITE_DATA);
-    const Handle h(CreateFileW(native(from).c_str(), want, 0, nullptr, OPEN_EXISTING,
-                               FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OPEN_NO_RECALL, nullptr));
-    if (!h)
+    const auto open = [name = native(from)](DWORD more) {
+        return CreateFileW(name.c_str(), DELETE | FILE_READ_ATTRIBUTES | more, 0, nullptr, OPEN_EXISTING,
+                           FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OPEN_NO_RECALL, nullptr);
+    };
+    HANDLE file = open(FILE_WRITE_DATA);
+    const bool writable = file != INVALID_HANDLE_VALUE;
+    if (!writable && GetLastError() == ERROR_ACCESS_DENIED)
+        file = open(0); // salt okunur dosya yazma hakkı vermez; öyle olup olmadığına aşağıda, elimizdeyken bakılır
+    if (file == INVALID_HANDLE_VALUE)
         return why(GetLastError());
+    const Handle h(file);
     const std::optional<Entry> now = lookAt(h.h);
-    if (!now || now->dir || !now->plain() || now->id != same.id || now->size != same.size || now->changed != same.changed)
+    if (!now || now->dir || !now->plain() || !(*now == same))
         return Moved::Changed;
+    // Yazma hakkı başka nedenle verilmediyse dokunulmaz. Salt okunur programın çalışıp çalışmadığı da anlaşılmaz.
+    if (!writable && (!now->readOnly || from.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive)))
+        return Moved::No;
 
     // MoveFile diskler arasında kopyala+sil yapar (QFile ve QDir::rename de ona dayanır). Bu ise yalnızca dizin kaydını
     // değiştirir: başka diske ERROR_NOT_SAME_DEVICE, dolu ada ERROR_ALREADY_EXISTS ile durur.
