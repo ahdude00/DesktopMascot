@@ -390,6 +390,10 @@ void Brain::setAbsent(bool on)
         m_pet->wakeUp();
         m_pet->popOut(false, false);
         m_pet->leaveEdge();
+    } else {
+        m_cameAt = m_clock.elapsed();
+        m_idle = 0;
+        m_away = false;
     }
     showOrHide(on || WinSys::userBusy());
 }
@@ -405,6 +409,8 @@ void Brain::tick()
         const double since = clampd((now - m_lastPoll) / 1000.0, 0, 2);
         m_lastPoll = now;
         m_idle = WinSys::idleSeconds();
+        if (m_cameAt) // o bilgisayara çoktandır dokunulmamış olabilir: gelir gelmez uyumasın
+            m_idle = std::min<double>(m_idle, double(now - *m_cameAt) / 1000);
         m_mind.observe(m_idle, m_fast ? 15 : 60, since);
         const bool busy = WinSys::userBusy();
         showOrHide(busy || m_absent);

@@ -94,12 +94,13 @@ protected:
         robot().walking = 0;
         m_win->want(false);
     }
-    void place(double x)
+    void place(double x, double least = 0) // least: iki yanda en az bu kadar yer
     {
         // Balon ve kart onu izler: dışarıdayken kenarda kalır
         pet->setPuppetFeet({clampd(m_x, m_area.left() + 30 * S, m_area.right() - 30 * S), m_G});
+        const double half = std::max(230 * S, least);
         // Yandaki ekrana taşmaz: orası öbür bilgisayar değil
-        m_win->setArea(QRectF(x - 230 * S, m_G - 420 * S, 460 * S, 436 * S).intersected(QRectF(m_area.left(), m_area.top(), m_area.width(), m_area.height() + 16 * S)));
+        m_win->setArea(QRectF(x - half, m_G - 420 * S, 2 * half, 436 * S).intersected(QRectF(m_area.left(), m_area.top(), m_area.width(), m_area.height() + 16 * S)));
     }
     virtual void paint(QPainter& p) const = 0;
 
@@ -225,7 +226,10 @@ public:
         case St::Off:
             break;
         }
-        place(m_st == St::Away ? m_trip->side > 0 ? double(m_area.right()) : double(m_area.left()) : m_x);
+        if (m_st == St::Away) // etiketin yazısı küçülmez
+            place(m_trip->side > 0 ? m_area.right() : m_area.left(), 150 * S + 90);
+        else
+            place(m_x);
         m_win->update();
     }
 

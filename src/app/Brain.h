@@ -263,6 +263,7 @@ private:
     int m_level = 0;
     bool m_wasSettled = true;
     bool m_absent = false, m_visiting = false;
+    std::optional<qint64> m_cameAt; // misafirken son gelişi
     qint64 m_nagUntil = 0; // seviye arttı: bu ana kadar oyuna dönmez
     double m_actT = 0;
     int m_weather = -1;
