@@ -58,6 +58,7 @@ struct Batch {
     QString dir;
     QStringList made;     // olmayan, açılacak klasörler
     QVector<Move> moves;
+    int stuck = 0;        // geri almak üst üste kaç kez hiçbir şey koyamadı
 };
 struct Book {
     QString log;                       // günlüklerin klasörü

@@ -4,8 +4,8 @@
 #include <QString>
 
 // Gardi'yi Claude Code'un ayar dosyasına (~/.claude/settings.json) bağlar ve çıkarır. Dosyayı baştan yazmaz: yalnızca
-// kendi satırlarını ekler ya da siler, geri kalanı bayt bayt aynı kalır. Her değişiklikten önce yedek alır; dosyayı
-// anlayamazsa hiç dokunmaz.
+// kendi satırlarını ekler ya da siler, geri kalanı bayt bayt aynı kalır. Gardi'nin satırları olmayan hâlinin
+// yedeğini alır ve o yedeğin üstüne hiç yazmaz; dosyayı anlayamazsa hiç dokunmaz.
 namespace ClaudeSetup {
 
 enum class Result {
@@ -17,7 +17,7 @@ enum class Result {
 
 QString folder();       // Claude Code'un ayar klasörü
 QString settingsPath();
-QString backupPath();
+QString backupPath();   // ilk yedek; sonrakiler adının ardına tarih alır
 bool installed();       // bu bilgisayarda Claude Code var mı
 bool connected();       // ayar dosyasında Gardi var mı
 

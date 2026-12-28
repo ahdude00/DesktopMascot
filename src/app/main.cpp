@@ -1200,6 +1200,7 @@ int main(int argc, char* argv[])
 
     QAction* startA = menu.addAction(QStringLiteral("Windows ile başlat"));
     startA->setCheckable(true);
+    WinSys::repairStartup();
     startA->setChecked(WinSys::startupEnabled());
     QObject::connect(startA, &QAction::toggled, [](bool on) { WinSys::setStartupEnabled(on); });
 

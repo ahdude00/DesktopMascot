@@ -34,5 +34,6 @@ void chime();
 
 bool startupEnabled();
 void setStartupEnabled(bool on);
+void repairStartup();                 // kayıtlı program yerinde yoksa (klasör taşınmış) bu programı yazar
 
 } // namespace WinSys

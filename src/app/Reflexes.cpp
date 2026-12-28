@@ -31,7 +31,7 @@ QString keyOf(const Reflex& r) { return QStringLiteral("huy/") + r.id(); }
 // ---------------------------------------------------------------- huyun gördüğü yüz
 
 bool ReflexCtx::mayAct() { return m_all.mayAct(*this); }
-bool ReflexCtx::offer(const QString& text, int ms) { return m_all.offer(*this, text, ms); }
+bool ReflexCtx::offer(const QString& text, int ms, bool again) { return m_all.offer(*this, text, ms, again); }
 bool ReflexCtx::urgent(const QString& text, int ms) { return m_all.urgent(*this, text, ms); }
 void ReflexCtx::tell(const QString& text, int ms) { m_all.m_brain.tell(text, ms); }
 bool ReflexCtx::ask(const QString& question, const QString& yes, const QString& no, std::function<void(Answer)> then)
@@ -237,7 +237,7 @@ bool Reflexes::mayAct(ReflexCtx& c)
     return true;
 }
 
-bool Reflexes::offer(ReflexCtx& c, const QString& text, int ms)
+bool Reflexes::offer(ReflexCtx& c, const QString& text, int ms, bool again)
 {
     Brain& b = m_brain;
     if (!active(c) || !clear(c) || b.m_away)
@@ -250,11 +250,13 @@ bool Reflexes::offer(ReflexCtx& c, const QString& text, int ms)
             return false;
         rollDay();
         const QString mark = QString::number(qHash(text, 0), 16);
-        if (m_said.contains(mark))
+        const bool said = m_said.contains(mark);
+        if (said && !again)
             return true;
         if (!paid && !affordable())
             return false;
-        m_said << mark;
+        if (!said)
+            m_said << mark;
         spend(!paid);
     }
     if (!paid) {

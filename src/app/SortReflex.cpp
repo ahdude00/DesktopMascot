@@ -233,6 +233,10 @@ private:
     }
     void judge(What w, ReflexCtx& c)
     {
+        if (m_st == St::Work || m_back.running()) { // bakılırken "Düzenle" ya da "Geri al" denmiş: süren işin üstüne geçmesin
+            c.tell(QStringLiteral("Önce elimdekini bitireyim 😅"), 2500);
+            return;
+        }
         switch (w) {
         case What::Folder:
             dismiss();

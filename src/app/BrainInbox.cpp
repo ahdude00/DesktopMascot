@@ -112,13 +112,14 @@ void Brain::updateInbox(double dt)
         const auto listed = [&](qint64 id) { return std::any_of(all.begin(), all.end(), [id](const Inbox::Note& n) { return n.id == id; }); };
         // Kapatılan bildirim görülmüştür
         m_notes.erase(std::remove_if(m_notes.begin(), m_notes.end(), [&](const Pending& p) { return !listed(p.note.id); }), m_notes.end());
+        // Yeni olan, bir önceki listede olmayandır. Kimliğin büyüklüğüne bakılmaz: Windows veritabanını yeniden kurunca baştan başlar.
+        QSet<qint64> ids;
         for (const Inbox::Note& n : std::as_const(all)) {
-            if (n.id <= m_lastNote)
-                continue;
-            m_lastNote = n.id;
-            if (m_inboxReady && (n.app == Inbox::App::Mail ? m_mailOn : m_teamsOn))
+            ids.insert(n.id);
+            if (m_inboxReady && !m_noteIds.contains(n.id) && (n.app == Inbox::App::Mail ? m_mailOn : m_teamsOn))
                 m_notes.append({n});
         }
+        m_noteIds = ids;
         m_inboxReady = true; // ilk okumada duranlar eskidir, onları sayıp dökmez
     }
     if (m_inbox.broken() && !std::exchange(m_inboxWarned, true))

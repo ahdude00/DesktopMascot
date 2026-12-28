@@ -78,8 +78,9 @@ public:
     bool mayAct();
 
     // ---- söz. false dönerse SÖYLENMEDİ, sonraki tick'lerde yine dene.
-    // Ortak bütçeden harcar. Bugün aynen söylenmiş söz tekrar söylenmez ama true döner.
-    bool offer(const QString& text, int ms = 4000);
+    // Ortak bütçeden harcar. Bugün aynen söylenmiş söz tekrar söylenmez ama true döner; yeniden gereken uyarıda ve
+    // kullanıcının istediği işin sonucunda again verilir: o zaman aynı söz de söylenir.
+    bool offer(const QString& text, int ms = 4000, bool again = false);
     bool urgent(const QString& text, int ms = 7000); // bütçeye takılmaz: yalnızca gerçekten acil olan. Tekrarını sen önle
     void tell(const QString& text, int ms = 3000);   // menüden istediği bir şeyin cevabı: hemen, her zaman
     // Her seferinde sorulan soru (çöp). true: soruldu ve then bir kez çağrılacak; yalnızca Yes evet demektir.

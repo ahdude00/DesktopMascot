@@ -108,7 +108,7 @@ bool tokenUser(HANDLE process, BYTE (&buf)[256])
 }
 
 // Borunun öbür ucundaki süreç bu kullanıcının mı? Aynı bilgisayardaki başka bir kullanıcı aynı adla boru açıp
-// senin yerine izin veremesin.
+// senin yerine izin veremesin, oturumunun bilgisini alamasın.
 bool serverIsMine(HANDLE pipe)
 {
     ULONG pid = 0;
@@ -156,17 +156,19 @@ int wmain(int argc, wchar_t** argv)
 
     if (!WaitNamedPipeW(pipe.c_str(), 300))
         return 0; // Gardi çalışmıyor
-    HANDLE h = CreateFileW(pipe.c_str(), ask ? GENERIC_READ | GENERIC_WRITE : GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+    // SQOS: boruyu açan süreç bizim yerimize geçemez, yalnızca kim olduğumuzu görebilir
+    HANDLE h = CreateFileW(pipe.c_str(), ask ? GENERIC_READ | GENERIC_WRITE : GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                           FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
     if (h == INVALID_HANDLE_VALUE)
         return 0;
-    const std::string line = "{\"event\":\"" + ev + "\",\"payload\":" + payload + "}\n";
-    if (!ask) {
-        writeWithTimeout(h, line);
-    } else if (serverIsMine(h)) {
-        writeWithTimeout(h, line);
-        if (readLine(h, kAckTimeoutMs) == "wait")
-            printDecision(readLine(h, kAnswerTimeoutMs));
+    if (!serverIsMine(h)) {
+        CloseHandle(h);
+        return 0;
     }
+    const std::string line = "{\"event\":\"" + ev + "\",\"payload\":" + payload + "}\n";
+    writeWithTimeout(h, line);
+    if (ask && readLine(h, kAckTimeoutMs) == "wait")
+        printDecision(readLine(h, kAnswerTimeoutMs));
     CloseHandle(h);
     return 0;
 }
