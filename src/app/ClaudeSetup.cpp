@@ -1,5 +1,6 @@
 #include "ClaudeSetup.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -237,6 +238,24 @@ bool readAll(const QString& path, QByteArray* out)
     return f.error() == QFile::NoError;
 }
 
+// Dosyanın Gardi'den önceki hâlini saklar. Var olan yedeğin üstüne yazılmaz: içerik ondan farklıysa yanına tarihlisi konur.
+// İçinde Gardi'nin satırları olan dosya özgün hâl değildir; onun için ancak hiç yedek yoksa alınır.
+bool backUp(const QByteArray& before)
+{
+    QString path = ClaudeSetup::backupPath();
+    if (QFile::exists(path)) {
+        QByteArray old;
+        if (before.contains("gardi-notify") || (readAll(path, &old) && old == before))
+            return true;
+        const QString dated = path + QDateTime::currentDateTime().toString(QStringLiteral("'-'yyyyMMdd-HHmmss"));
+        path = dated;
+        for (int n = 2; QFile::exists(path); ++n)
+            path = dated + QStringLiteral("-%1").arg(n);
+    }
+    QSaveFile copy(path);
+    return copy.open(QIODevice::WriteOnly) && copy.write(before) == before.size() && copy.commit();
+}
+
 ClaudeSetup::Result save(const QByteArray& before, const QByteArray& after)
 {
     using R = ClaudeSetup::Result;
@@ -247,11 +266,8 @@ ClaudeSetup::Result save(const QByteArray& before, const QByteArray& after)
         return R::Failed;
     const QString path = ClaudeSetup::settingsPath();
     QDir().mkpath(QFileInfo(path).path());
-    if (!before.isEmpty()) {
-        QSaveFile copy(ClaudeSetup::backupPath());
-        if (!copy.open(QIODevice::WriteOnly) || copy.write(before) != before.size() || !copy.commit())
-            return R::Failed;
-    }
+    if (!before.isEmpty() && !backUp(before))
+        return R::Failed;
     QByteArray now;
     if (!readAll(path, &now) || now != before)
         return R::Failed; // bu arada başkası değiştirdi

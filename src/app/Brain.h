@@ -22,6 +22,7 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QTimer>
 #include <optional>
 
@@ -267,7 +268,8 @@ private:
     QVector<Pending> m_notes;
     bool m_mailOn = false, m_teamsOn = false, m_noteText = true;
     bool m_inboxReady = false, m_inboxWarned = false, m_noteBubble = false;
-    qint64 m_lastNote = 0, m_noteGap = 0, m_noteOpenUntil = 0;
+    QSet<qint64> m_noteIds; // son okunan listedeki bildirimler
+    qint64 m_noteGap = 0, m_noteOpenUntil = 0;
     std::optional<Inbox::App> m_noteOpen; // az önce söylediği; tıklayınca açılır
     double m_noteCheckT = 0;
     double m_stepX = 0, m_stepGap = 0; // karda son ayak izinin yeri

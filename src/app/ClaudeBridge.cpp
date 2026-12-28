@@ -92,7 +92,8 @@ void ClaudeBridge::drain(QLocalSocket* s, bool final)
         handleLine(s, line);
 }
 
-// Gelen her olayı kısa bir satır olarak %LOCALAPPDATA%\myGuard\Gardi\events.log dosyasına yazar.
+// Gelen her olayı kısa bir satır olarak %LOCALAPPDATA%\myGuard\Gardi\events.log dosyasına yazar. Bildirimin metni yazılmaz:
+// içinde dosya adı ya da proje bilgisi olabilir.
 static void logEvent(const QString& ev, const QJsonObject& pl)
 {
     QDir().mkpath(QFileInfo(logPath()).path());
@@ -101,11 +102,10 @@ static void logEvent(const QString& ev, const QJsonObject& pl)
         f.remove();
     if (!f.open(QIODevice::Append | QIODevice::Text))
         return;
-    const QString line = QStringLiteral("%1 %2 session=%3 type=%4 msg=%5\n")
+    const QString line = QStringLiteral("%1 %2 session=%3 type=%4\n")
                              .arg(QDateTime::currentDateTime().toString(Qt::ISODate), ev,
                                   pl.value(QStringLiteral("session_id")).toString().left(8),
-                                  pl.value(QStringLiteral("notification_type")).toString(),
-                                  pl.value(QStringLiteral("message")).toString().left(80));
+                                  pl.value(QStringLiteral("notification_type")).toString());
     f.write(line.toUtf8());
 }
 

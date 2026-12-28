@@ -56,9 +56,10 @@ bool Inbox::read(QVector<Note>* out)
     if (sql.open(path.toUtf8().constData(), &db, kReadOnly, nullptr) == 0) {
         sql.timeout(db, 300);
         // Yalnızca ilgilendiğimiz uygulamaların kayıtları istenir; diğerlerinin içeriği hiç okunmaz
+        // Sınır, listenin tamamını alacak kadar geniş: yenisi kapatılınca araya giren eski bir bildirim yeni sanılmasın
         static const char query[] = "SELECT n.Id, h.PrimaryId, n.Payload FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId "
                                     "WHERE n.Type = 'toast' AND (h.PrimaryId LIKE '%outlook%' OR h.PrimaryId LIKE '%teams%' OR h.PrimaryId LIKE '%windowslive.mail%' "
-                                    "OR h.PrimaryId LIKE '%windowslive.calendar%') ORDER BY n.Id DESC LIMIT 60";
+                                    "OR h.PrimaryId LIKE '%windowslive.calendar%') ORDER BY n.Id DESC LIMIT 300";
         sqlite3_stmt* row = nullptr;
         if (sql.prepare(db, query, -1, &row, nullptr) == 0) {
             int code;

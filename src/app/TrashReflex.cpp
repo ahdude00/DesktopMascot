@@ -167,7 +167,7 @@ private:
     {
         if (m_line.isEmpty() || (c.playing() && m_meal->step == Meal::Done && !m_meal->burped))
             return;
-        if (!c.offer(m_line, 5000)) {
+        if (!c.offer(m_line, 5000, true)) {
             m_lineT += dt;
             if (m_lineT < 60 && (m_lineT < 1.5 || !c.free())) // bir uyarının üstüne yazmaz
                 return;

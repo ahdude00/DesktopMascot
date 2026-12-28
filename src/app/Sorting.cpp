@@ -552,6 +552,7 @@ struct Shelf {
     std::vector<Kept> plans;
     quint64 next = 1;
     QString log, last, lastLog; // lastLog: last hangi günlüklerden okundu
+    int undone = 0;             // geri almak günlüklerin adını değiştirmeden sırasını değiştirebilir
     std::mutex work;            // aynı anda tek taşıma ya da geri alma
 };
 Shelf& shelf()
@@ -689,10 +690,11 @@ bool undoable() { return Tidy::undoable(logDir()); }
 QString lastDir()
 {
     const QString log = logDir();
-    const QString state = log + QDir(log).entryList({QStringLiteral("toplama-*.json")}, QDir::Files, QDir::Name).join(QLatin1Char('/'));
+    QString state = log + QDir(log).entryList({QStringLiteral("toplama-*.json")}, QDir::Files, QDir::Name).join(QLatin1Char('/'));
     Shelf& s = shelf();
     {
         const std::lock_guard<std::mutex> hold(s.lock);
+        state += QLatin1Char('/') + QString::number(s.undone);
         if (s.lastLog == state)
             return s.last;
     }
@@ -712,6 +714,10 @@ Result undo()
         const QString dir = Tidy::lastDir(b);
         if (!dir.isEmpty() && !FileSys::look(dir) && FileSys::look(QFileInfo(dir).path()))
             Tidy::setAside(b);
+    }
+    {
+        const std::lock_guard<std::mutex> hold(shelf().lock);
+        ++shelf().undone;
     }
     return {d.ok, d.moved, d.busy, d.left};
 }

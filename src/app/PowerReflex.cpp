@@ -54,7 +54,7 @@ public:
             if (c.urgent(QStringLiteral("Pil %%1 kaldı! Fişi takmazsan bayılırım 🔌").arg(m_sense.percent())))
                 warned(n, 10, c);
         } else if (n == News::Hungry) {
-            if (c.offer(QStringLiteral("Karnım acıktı, pil %%1 🪫 Fişimi takar mısın?").arg(m_sense.percent()), 6000))
+            if (c.offer(QStringLiteral("Karnım acıktı, pil %%1 🪫 Fişimi takar mısın?").arg(m_sense.percent()), 6000, true)) // pil her boşaldığında bir kez
                 warned(n, 20, c);
         } else if (n == News::Fed) {
             if (c.mayAct()) {

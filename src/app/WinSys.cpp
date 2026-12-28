@@ -208,6 +208,17 @@ void setStartupEnabled(bool on)
         run.remove(QStringLiteral("Gardi"));
 }
 
+void repairStartup()
+{
+    if (!startupEnabled())
+        return;
+    QString exe = QSettings(QString::fromLatin1(kRunKey), QSettings::NativeFormat).value(QStringLiteral("Gardi")).toString().trimmed();
+    if (exe.startsWith(QLatin1Char('"')))
+        exe = exe.section(QLatin1Char('"'), 1, 1);
+    if (!QFileInfo::exists(exe)) // yerinde duruyorsa bu ikinci bir kopyadır, ona dokunulmaz
+        setStartupEnabled(true);
+}
+
 bool mouseButtonDown()
 {
     return (GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) | GetAsyncKeyState(VK_MBUTTON)) & 0x8000;

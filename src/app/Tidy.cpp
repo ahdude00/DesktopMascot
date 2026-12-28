@@ -25,6 +25,7 @@ namespace {
 constexpr int kMaxPath = 259;  // bundan uzun yolu birçok program açamaz; oraya taşımayız
 constexpr int kKeep = 50;      // saklanan toplama günlüğü
 constexpr int kMaxKept = 20000;
+constexpr int kStuck = 2;      // geri almak bu kadar kez boşa çıkan günlük sırasını eskilere verir
 constexpr qint64 kMaxLog = 64 * 1024 * 1024;
 
 const QString kPictures = QStringLiteral("Resimler"), kPapers = QStringLiteral("Belgeler"), kVideos = QStringLiteral("Videolar"),
@@ -66,7 +67,10 @@ QJsonObject toJson(const Batch& b)
     QJsonArray moves;
     for (const Tidy::Move& m : b.moves)
         moves.append(QJsonArray{m.name, m.to, QString::number(m.was.id), QString::number(m.was.size), QString::number(m.was.changed)});
-    return {{QStringLiteral("klasor"), b.dir}, {QStringLiteral("acilan"), QJsonArray::fromStringList(b.made)}, {QStringLiteral("dosyalar"), moves}};
+    QJsonObject o{{QStringLiteral("klasor"), b.dir}, {QStringLiteral("acilan"), QJsonArray::fromStringList(b.made)}, {QStringLiteral("dosyalar"), moves}};
+    if (b.stuck > 0)
+        o.insert(QStringLiteral("bosuna"), b.stuck);
+    return o;
 }
 
 // Günlük elle değiştirilmiş ya da bozulmuş olabilir: yalnızca kendi yazacağımız biçimdeki satırlar kabul edilir
@@ -76,6 +80,7 @@ std::optional<Batch> fromJson(const QJsonObject& o, const Book& book)
     b.dir = o.value(QLatin1String("klasor")).toString();
     if (b.dir.isEmpty() || !o.value(QLatin1String("dosyalar")).isArray())
         return std::nullopt;
+    b.stuck = std::clamp(o.value(QLatin1String("bosuna")).toInt(), 0, 1000000);
     for (const QJsonValue& v : o.value(QLatin1String("acilan")).toArray())
         if (book.folder(v.toString()))
             b.made << v.toString();
@@ -139,17 +144,23 @@ void keep(const QString& log, const QStringList& more)
     save(keptPath(log), {{QStringLiteral("dosyalar"), QJsonArray::fromStringList(all)}});
 }
 
-// En son okunabilen günlük; bozuk olan atlanır
+// En son okunabilen günlük; bozuk olan atlanır. Üst üste boşa çıkan, eskilerin önünü tıkamasın diye onlardan sonraya kalır.
 std::optional<Batch> latest(const Book& book, QString* path)
 {
     const QStringList all = logs(book.log);
+    std::optional<Batch> best;
     for (auto it = all.crbegin(); it != all.crend(); ++it) {
-        *path = join(book.log, *it);
-        if (const auto o = load(*path))
-            if (auto b = fromJson(*o, book))
-                return b;
+        const QString at = join(book.log, *it);
+        const auto o = load(at);
+        auto b = o ? fromJson(*o, book) : std::nullopt;
+        if (!b || (best && b->stuck >= best->stuck))
+            continue;
+        best = std::move(b);
+        *path = at;
+        if (best->stuck < kStuck)
+            break;
     }
-    return std::nullopt;
+    return best;
 }
 
 // Yalnızca boşsa kalkar (RemoveDirectory doluyu kaldırmaz); junction'a dönüşmüşse ellenmez
@@ -414,8 +425,14 @@ QString lastDir(const Book& book)
 void setAside(const Book& book)
 {
     QString path;
-    if (latest(book, &path))
-        QFile::rename(path, path + QStringLiteral(".kayip"));
+    if (!latest(book, &path))
+        return;
+    // Kenara konan günlüğün numarası yeniden kullanılır: eskisi duruyorsa rename olmaz, boş bir ad bulunur
+    QString to = path + QStringLiteral(".kayip");
+    for (int n = 2; QFile::exists(to); ++n)
+        to = path + QStringLiteral(".kayip%1").arg(n);
+    if (!QFile::rename(path, to))
+        qWarning("Günlük kenara konamadı: %s", qPrintable(path));
 }
 
 Done undo(const Book& book)
@@ -443,9 +460,10 @@ Done undo(const Book& book)
         } else if (r == Moved::Busy || r == Moved::No) { // sonra yeniden denenebilir
             ++(r == Moved::Busy ? out.busy : out.left);
             later.append(m);
-        } else {
-            const auto home = FileSys::look(join(b->dir, m.name));
-            out.left += !(home && home->id == m.was.id); // zaten eski yerindeyse (taşınamadan kesilmiş) söylenecek bir şey yok
+        } else if (const auto home = FileSys::look(join(b->dir, m.name)); !home || home->id != m.was.id) { // zaten eski yerindeyse (taşınamadan kesilmiş) söylenecek bir şey yok
+            ++out.left;
+            if (r == Moved::Taken) // eski adındaki dosya kalkınca geri konabilir
+                later.append(m);
         }
     }
     dropEmpty(b->dir, b->made, book.synced);
@@ -453,6 +471,7 @@ Done undo(const Book& book)
         QFile::remove(path);
     } else {
         b->moves = later;
+        b->stuck = out.moved > 0 || out.busy > 0 ? 0 : b->stuck + 1;
         save(path, toJson(*b));
     }
     return out;
