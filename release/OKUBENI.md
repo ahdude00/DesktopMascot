@@ -58,6 +58,16 @@ bir şey varsa üstüne yazılmaz.
 bilgisayarı unutturabilirsin de. Dosyalar şifreli gider, internete çıkmaz. Gardi yalnızca doğrudan kabloya bakar; şirket ya da
 ev ağına ancak **Bütün ağlarda ara** dersen sorar.
 
+**Gardi oraya da uğrar.** Eşleştikten sonra kendi programını kablodan öbür bilgisayara yollar; orada bir şey kurman gerekmez.
+Hazır olunca götürdüğü dosyayla buradan çıkıp öbür ekranda belirir, dosyayı bırakır ve döner. Üstüne tıklayıp **Aç** dersen
+gelen dosyayı gösterir. Yanında dursun istersen **Kendiliğinden yaptıkları > Öbür bilgisayar > Gardi oraya gitsin** de. Geri
+çağırmak için ekranın kenarındaki etikete ya da orada Gardi'ye tıklayıp **Dön**'e bas. Kablo çıkarsa kendisi buraya döner; aynı
+anda iki Gardi olmaz.
+
+Eşleşmek, bu bilgisayardaki Gardi'ye öbür bilgisayarda çalışma izni verir: yalnızca kendi bilgisayarlarını eşleştir.
+
+Eski bir Karşılayıcı kullanıyorsan Gardi yenisini götürmeyi teklif eder. Yeni dosyaya orada bir kez çift tıklaman yeter.
+
 Öbür bilgisayardaki Karşılayıcı'yı kaldırmak için penceresindeki **Kaldır**'a bas.
 
 ## Kendiliğinden yaptıkları

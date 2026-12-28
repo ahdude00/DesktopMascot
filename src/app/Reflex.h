@@ -101,6 +101,8 @@ public:
     // Kullanıcının cevabını beklerken her tick'te: sahne onundur, bu sırada kendi hâline dalmaz
     void hold();
     void clearBubble(); // sözü biter bitmez kapanır (yerine kart açılıyor); uyarı varsa o görünür
+    void visiting(bool on); // öbür bilgisayarda: burada kimse yok diye uyumaya dönmez
+    void absent(bool on); // ekranda değildir (misafirken gitmiş); hidden() da true olur
     void hush(bool on); // sürdükçe Gardi sessizdir (toplantı); kullanıcı "Konuş" derse bu seferlik geçersizdir
 
     // ---- durum

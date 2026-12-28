@@ -76,6 +76,8 @@ void ReflexCtx::summon()
     m_all.m_stage = this;
     m_all.m_stageUntil = m_all.m_t + kStage;
 }
+void ReflexCtx::visiting(bool on) { m_all.m_brain.m_visiting = on; }
+void ReflexCtx::absent(bool on) { m_all.m_brain.setAbsent(on); }
 void ReflexCtx::hold()
 {
     if (m_all.clear(*this))

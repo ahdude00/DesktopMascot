@@ -1,4 +1,6 @@
+#include "Character.h"
 #include "FileSys.h"
+#include "Guest.h"
 #include "Job.h"
 #include "LinkCard.h"
 #include "LinkPlay.h"
@@ -12,12 +14,16 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <algorithm>
 #include <map>
 #include <mutex>
+#include <optional>
+#include <set>
 #include <thread>
 #include <utility>
 
@@ -52,6 +58,9 @@ struct Relay {
 
 // Kabloyla bağlı öbür bilgisayar: eşleşir, üstüne bırakılanı götürür. Bağlantının kendisi gardi-link'te; bu bilgisayar
 // yalnızca arar, dinlemez. Hiç eşleşilmediyse ağa hiç çıkılmaz.
+//
+// Oradaki Karşılayıcı'ya kendi programını da yollar (Guest::pack): o hazır olunca Gardi öbür ekranda gerçekten görünür.
+// Aynı anda tek Gardi: buradan çıkınca orada belirir, oradan ayrılınca (ya da kablo çıkınca) buraya döner.
 class LinkReflex final : public Reflex {
 public:
     ~LinkReflex() override
@@ -89,6 +98,10 @@ public:
             if (m_card->isOpen() && !c.hidden())
                 c.hold();
         }
+        if (m_oldGreeter && !c.hidden() && (m_askT -= dt) <= 0) {
+            m_askT = 5;
+            offerGreeter(c);
+        }
         if (const auto dir = m_kind.take())
             decide(*dir, c);
         if (const auto s = m_sending.take())
@@ -96,10 +109,20 @@ public:
         else if (!m_queue.isEmpty() && !m_sending.running())
             scan();
         m_gotT = std::max(0.0, m_gotT - dt);
+        travel(dt, c);
+        if (const auto p = m_packing.take())
+            packed(*p);
         if (m_trip) { // çıkamazsa (pencerenin üstünde, tam ekran…) dosya yine gider, yalnızca sözle söylenir
             c.hold();
-            if (c.play([trip = m_trip](Playground* pg) { return makeTrip(pg, trip); }) || (m_tripT -= dt) <= 0)
+            if (c.play([trip = m_trip](Playground* pg) { return makeTrip(pg, trip); }, [this, &c](bool whole) {
+                    c.visiting(false);
+                    back(whole);
+                })) {
+                m_away = std::exchange(m_trip, nullptr);
+                m_awayT = 0;
+            } else if ((m_tripT -= dt) <= 0) {
                 m_trip.reset();
+            }
         }
         if (!m_line.isEmpty() && !m_trip && !c.playing() && !c.hidden()) { // dönüşünü bekler
             c.tell(std::exchange(m_line, {}), 5000);
@@ -124,6 +147,12 @@ public:
             line(name + (linked(key) ? QStringLiteral(": bağlı") : QStringLiteral(": kablo bekleniyor")), [] {}, false);
             for (const int s : {-1, 1})
                 line(QStringLiteral("    %1").arg(s < 0 ? QStringLiteral("Solumda duruyor") : QStringLiteral("Sağımda duruyor")), [this, key, s] { setSide(key, s); }, true, side(key) == s);
+            if (m_ready.count(key)) {
+                const bool there = m_away && m_awayTo == key;
+                line(there ? QStringLiteral("    Gardi'yi geri çağır") : QStringLiteral("    Gardi oraya gitsin"), [this, key, there, &c] { there ? recall() : visit(key, c); }, there || (!m_away && !m_trip));
+            }
+            if (m_old.count(key))
+                line(QStringLiteral("    Karşılayıcı'yı yenile"), [this, key] { order(key, {greeter()}); }, linked(key));
             line(QStringLiteral("    Unut"), [this, key, &c] {
                 const QString who = nameOf(key);
                 if (m_station && m_station->forget(key))
@@ -171,6 +200,7 @@ private:
         QString name, who;
         Key to{};
         std::shared_ptr<Trip> trip;
+        bool greeter = false; // yeni Karşılayıcı
     };
     struct Order {
         Key to{};
@@ -181,7 +211,7 @@ private:
         Order order;
         int skipped = 0;
     };
-    static constexpr double kGot = 10 * 60, kSetOff = 4; // saniye
+    static constexpr double kGot = 10 * 60, kSetOff = 4, kNoAnswer = 6, kReturn = 12; // saniye
 
     static QString folder() { return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/baglanti"); }
     static QString store() { return folder() + QStringLiteral("/baglanti.gizli"); }
@@ -196,9 +226,11 @@ private:
         m_pet->taker = [this](const QStringList& paths) {
             if (!m_on || paths.isEmpty() || peers().empty())
                 return false;
-            m_dropped = paths;
+            for (const QString& p : paths) // öncekine daha karar verilmediyse birlikte gider
+                if (!m_dropped.contains(p))
+                    m_dropped << p;
             m_kind.forget();
-            m_kind.start([first = paths.first(), n = paths.size()] { return n == 1 && QFileInfo(first).isDir(); });
+            m_kind.start([first = m_dropped.first(), n = m_dropped.size()] { return n == 1 && QFileInfo(first).isDir(); });
             return true;
         };
         m_relay->to = &m_link;
@@ -224,7 +256,11 @@ private:
         Station::Events e;
         e.found = [this, r](const std::vector<gardi::Found>& f) { r->post([this, f] { found(f); }); };
         e.paired = [this, r](const std::optional<gardi::Peer>& p, Failure f) { r->post([this, p, f] { paired(p, f); }); };
-        e.linked = [this, r](const gardi::Linked& l) { r->post([this, l] { offers(); (void)l; }); };
+        e.linked = [this, r](const gardi::Linked& l) { r->post([this, l] { linkedTo(l); }); };
+        e.note = [this, r](const Key& k, const std::string& title, const gardi::Bytes& b) {
+            if (title == "gardi")
+                r->post([this, k, b] { heard(k, QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char*>(b.data()), qsizetype(b.size()))).object()); });
+        };
         e.unlinked = [this, r](const Key& k, Failure f) { r->post([this, k, f] { unlinked(k, f); }); };
         e.progress = [this, r](const gardi::Progress& p) { r->post([this, p] { progress(p); }); };
         e.finished = [this, r](const gardi::Progress& p, const Outcome& x) { r->post([this, p, x] { finished(p, x); }); };
@@ -238,6 +274,13 @@ private:
         m_sending.forget();
         m_queue.clear();
         m_trip.reset();
+        if (m_away)
+            m_away->home = m_away->done = true;
+        m_ready.clear();
+        m_guests.clear();
+        m_packs.clear();
+        m_packing.forget();
+        m_pack.reset();
         for (auto& [id, g] : m_going)
             if (g.trip)
                 g.trip->done = true;
@@ -266,6 +309,7 @@ private:
         if (m_pet)
             m_pet->setOffers(this, m_on && !peers().empty());
     }
+    static QString oldKey(const Key& k) { return QStringLiteral("baglanti/eskiKalsin/") + qs(gardi::hex(k.data(), 8)); }
     static QString sideKey(const Key& k) { return QStringLiteral("baglanti/yan/") + qs(gardi::hex(k.data(), 8)); }
     int side(const Key& k) const { return QSettings().value(sideKey(k), 1).toInt() < 0 ? -1 : 1; }
     void setSide(const Key& k, int s) { QSettings().setValue(sideKey(k), s); }
@@ -273,6 +317,9 @@ private:
     void unlinked(const Key& k, Failure f)
     {
         offers();
+        m_ready.erase(k);
+        if (m_away && m_awayTo == k) // orada kapandı: yalnız kalmayalım
+            m_away->home = true;
         if (f == Failure::NotPaired)
             m_c->offer(QStringLiteral("%1 beni unutmuş 🥺 Sağ tık menümden yeniden ekleyebilirsin").arg(nameOf(k)), 5000, true);
         else if (f == Failure::OtherVersion)
@@ -379,6 +426,136 @@ private:
             Job<bool>().start([path] { return FileSys::reveal(path); });
     }
 
+    // ---------------------------------------------------------------- Misafir Gardi
+
+    void linkedTo(const gardi::Linked& l)
+    {
+        offers();
+        const QString version = qs(l.version);
+        if (!Guest::atLeast(version, 0, 2)) { // eski Karşılayıcı misafir ağırlamayı bilmez
+            if (Guest::atLeast(version, 0, 1) && QFileInfo::exists(greeter())) {
+                m_old.insert(l.key);
+                if (!QSettings().value(oldKey(l.key)).toBool())
+                    m_oldGreeter = l.key;
+            }
+            return;
+        }
+        m_old.erase(l.key);
+        QSettings().remove(oldKey(l.key));
+        m_guests[l.key] = qs(l.package);
+        if (m_pack)
+            givePack(l.key);
+        else if (!m_packing.running())
+            m_packing.start([] { return Guest::pack(folder() + QStringLiteral("/misafir")); });
+    }
+    void packed(const std::optional<Guest::Pack>& p)
+    {
+        m_pack = p;
+        for (const auto& [key, print] : m_guests)
+            givePack(key);
+    }
+    void givePack(const Key& to) // orada başka bir sürüm varsa ya da hiç yoksa
+    {
+        if (!m_pack || !m_station || !linked(to) || m_guests[to] == m_pack->print || m_packs.count(to))
+            return;
+        if (const auto id = m_station->send(to, {pathOf(m_pack->dir)}, gardi::Cargo::Package))
+            m_packs[to] = *id;
+    }
+
+    void tellGuest(const Key& to, const QJsonObject& o)
+    {
+        const QByteArray b = QJsonDocument(o).toJson(QJsonDocument::Compact);
+        if (m_station)
+            m_station->note(to, "gardi", gardi::Bytes(b.begin(), b.end()));
+    }
+    void heard(const Key& from, const QJsonObject& o)
+    {
+        const QString op = o.value(QLatin1String("op")).toString();
+        if (op == QLatin1String("hazir")) {
+            m_ready.insert(from);
+        } else if (m_away && m_awayTo == from) {
+            if (op == QLatin1String("geldim"))
+                m_arrived = true;
+            else if ((m_arrived && op == QLatin1String("gitti")) || op == QLatin1String("olmaz"))
+                m_away->home = true;
+        }
+    }
+
+    void setOff(const std::shared_ptr<Trip>& trip, const Key& to, bool stay, ReflexCtx& c)
+    {
+        if (m_away && m_away->far && m_sent && !m_away->home) // başka bir bilgisayardaydı
+            bringBack();
+        trip->side = side(to);
+        trip->where = nameOf(to);
+        trip->far = m_ready.count(to) > 0;
+        m_awayTo = to;
+        m_stay = stay;
+        m_called = m_arrived = m_sent = false;
+        m_trip = trip; // elindekini bırakınca yola çıkar
+        m_tripT = kSetOff;
+        c.summon();
+    }
+    void visit(const Key& to, ReflexCtx& c) { setOff(std::make_shared<Trip>(), to, true, c); }
+    void recall()
+    {
+        if (!m_away || !m_away->far || std::exchange(m_called, true))
+            return;
+        if (m_sent)
+            tellGuest(m_awayTo, Guest::op("don"));
+        else
+            m_away->home = true; // daha yolda
+        m_awayT = 0;
+    }
+    // Yoldayken her karede: çıkınca oraya haber verir, etikete tıklanınca geri çağırır, cevap gelmezse beklemez
+    void travel(double dt, ReflexCtx& c)
+    {
+        if (!m_away || !m_away->far || m_away->home)
+            return;
+        if (m_away->out && !std::exchange(m_sent, true)) {
+            QJsonObject o = Guest::op("gel");
+            o[QStringLiteral("kim")] = c.pet().robot().character().id();
+            o[QStringLiteral("yan")] = -m_away->side; // sağımdaki ekrana solundan girer
+            o[QStringLiteral("paket")] = m_away->name;
+            o[QStringLiteral("kal")] = m_stay;
+            tellGuest(m_awayTo, o);
+            m_awayT = 0;
+            c.visiting(true);
+        }
+        if (m_away->called)
+            recall();
+        m_awayT += dt;
+        if (m_sent && ((!m_arrived && m_awayT > kNoAnswer) || (m_called && m_awayT > kReturn)))
+            bringBack();
+    }
+    void bringBack() // orada kaldıysa da hemen gizlensin: iki Gardi olmaz
+    {
+        QJsonObject o = Guest::op("don");
+        o[QStringLiteral("hemen")] = true;
+        tellGuest(m_awayTo, o);
+        m_away->home = true;
+    }
+    void back(bool whole) // gösteri bitti; whole değilse yarıda kesildi (bir uyarı onu buraya çağırdı)
+    {
+        if (!m_away)
+            return;
+        if (m_away->far && m_sent && !m_away->home && !whole)
+            bringBack();
+        m_away.reset();
+    }
+
+    void offerGreeter(ReflexCtx& c) // sorar; "evet" derse yenisini sıradan bir dosya gibi götürür
+    {
+        const Key to = *m_oldGreeter;
+        if (c.ask(QStringLiteral("%1 bilgisayarındaki Karşılayıcı eski. Yenisini götüreyim mi? O zaman oraya da uğrarım").arg(nameOf(to)), QStringLiteral("Götür"),
+                  QStringLiteral("Kalsın"), [this, to](ReflexCtx::Answer a) {
+                      if (a == ReflexCtx::Answer::Yes)
+                          order(to, {greeter()});
+                      else if (a == ReflexCtx::Answer::No)
+                          QSettings().setValue(oldKey(to), true); // bir daha sormaz, menüden yapılabilir
+                  }))
+            m_oldGreeter.reset();
+    }
+
     // ---------------------------------------------------------------- götürme
 
     void decide(bool dir, ReflexCtx& c)
@@ -436,15 +613,16 @@ private:
             m_line = QStringLiteral("“%1” içinde götürebileceğim bir şey bulamadım 🤔").arg(shortened(first, 30));
             return;
         }
-        Going g{s.order.paths.size() > 1 ? QStringLiteral("%1 ve %2 öğe daha").arg(shortened(first, 24)).arg(s.order.paths.size() - 1) : shortened(first, 32), who, s.order.to, nullptr};
+        Going g{s.order.paths.size() > 1 ? QStringLiteral("%1 ve %2 öğe daha").arg(shortened(first, 24)).arg(s.order.paths.size() - 1) : shortened(first, 32), who, s.order.to, nullptr, s.order.paths == QStringList{greeter()}};
         const auto early = m_early.find(*s.id); // küçük dosya, biz daha bakmadan varmış olabilir
         if (early != m_early.end() || linked(s.order.to)) {
-            const auto trip = std::make_shared<Trip>();
-            trip->name = g.name;
-            trip->side = side(s.order.to);
-            g.trip = m_trip = trip; // elindekini bırakınca yola çıkar
-            m_tripT = kSetOff;
-            c.summon();
+            // Zaten oraya gidiyor ya da oradaysa ikinci kez yola çıkmaz; varınca orada söyler
+            if (m_awayTo != s.order.to || !(m_trip || (m_away && !m_away->home))) {
+                const auto trip = std::make_shared<Trip>();
+                trip->name = g.name;
+                g.trip = trip;
+                setOff(trip, s.order.to, false, c);
+            }
         } else {
             m_line = QStringLiteral("Aldım. Kablo takılınca “%1” %2 bilgisayarına gider 🔌").arg(g.name, who);
         }
@@ -471,6 +649,12 @@ private:
             arrived(p, o);
             return;
         }
+        if (p.cargo == gardi::Cargo::Package) {
+            m_packs.erase(p.peer);
+            if (o.how == Outcome::Ok && m_pack)
+                m_guests[p.peer] = m_pack->print; // açılınca "hazir" diyecek
+            return;
+        }
         const auto it = m_going.find(p.id);
         if (it == m_going.end()) {
             m_early[p.id] = {p, o};
@@ -485,6 +669,10 @@ private:
         switch (o.how) {
         case Outcome::Ok:
         case Outcome::Partial:
+            if (g.greeter) {
+                m_line = QStringLiteral("Yeni Karşılayıcı %1 bilgisayarının İndirilenler\\Gardi klasöründe. Orada bir kez çift tıkla, gerisi kendiliğinden").arg(g.who);
+                break;
+            }
             m_line = missing == 0 ? QStringLiteral("“%1” artık %2 bilgisayarında 📦").arg(g.name, g.who)
                                   : QStringLiteral("“%1” %2 bilgisayarında, ama %3 dosyayı götüremedim: açık ya da değişiyor olabilir").arg(g.name, g.who).arg(missing);
             break;
@@ -528,6 +716,18 @@ private:
     QString m_line, m_got;
     double m_gotT = 0, m_tripT = 0;
     std::shared_ptr<Trip> m_trip; // başlamayı bekleyen gösteri
+    std::shared_ptr<Trip> m_away; // süren gösteri: yolda ya da öbür ekranda
+    Key m_awayTo{};
+    double m_awayT = 0, m_askT = 5;
+    bool m_stay = false, m_sent = false, m_called = false, m_arrived = false;
+
+    std::map<Key, QString> m_guests;          // orada kurulu misafirin özeti
+    std::set<Key> m_ready;                    // misafiri açılmış, çağrılabilir
+    std::map<Key, gardi::TransferId> m_packs; // gitmekte olan programlar
+    std::optional<Guest::Pack> m_pack;
+    Job<std::optional<Guest::Pack>> m_packing;
+    std::optional<Key> m_oldGreeter;
+    std::set<Key> m_old; // Karşılayıcı'sı misafir ağırlayamayanlar
     std::shared_ptr<Relay> m_relay = std::make_shared<Relay>();
     QObject m_link; // en son: yıkılınca bekleyen haberler de düşer
 };

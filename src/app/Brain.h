@@ -80,6 +80,7 @@ public:
     void setSnowing(bool on);
     int weather() const { return m_weather; } // -1: kendiliğinden döner, yoksa Snow::Weather
     void setWeather(int w);
+    void setAbsent(bool on); // ekranda hiç yok; tam ekran uygulamadaki gibi gizlenir
     void hatch(); // açılışta karakter yumurtasından çıkar
     void fillSnow(); // denemek için: hemen biriktirir
     void celebrate(); // yeni yıl kutlaması
@@ -122,6 +123,7 @@ private:
         double age = 0; // sen bilgisayarın başındayken geçen süre
         int told = 0;   // kaç kez söylendi
     };
+    void showOrHide(bool busy);
     void loadInbox();
     void updateInbox(double dt);
     void openNotes(Inbox::App a);
@@ -260,6 +262,7 @@ private:
     qint64 m_lastFailFace = -10000000;
     int m_level = 0;
     bool m_wasSettled = true;
+    bool m_absent = false, m_visiting = false;
     qint64 m_nagUntil = 0; // seviye arttı: bu ana kadar oyuna dönmez
     double m_actT = 0;
     int m_weather = -1;
