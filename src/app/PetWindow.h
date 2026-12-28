@@ -7,6 +7,7 @@
 
 #include <QElapsedTimer>
 #include <QRectF>
+#include <QSet>
 #include <QStringList>
 #include <QVector>
 #include <QWidget>
@@ -103,7 +104,12 @@ public:
     QString describeWorld() const;              // test/hata ayıklama için platform listesi
 
     // Explorer'dan üstüne dosya ya da klasör bırakılabilir. Onları alıp götürmez, yalnızca yollarını öğrenir.
-    void setOffers(bool on);
+    // who: isteyen huy; en az biri istedikçe açık kalır
+    void setOffers(const void* who, bool on);
+    bool offersToOthers(const void* who) const { return m_takers.size() > int(m_takers.contains(who)); }
+    // Bırakılanı önce o görür (öbür bilgisayara taşıma): true dönerse offered yayılmaz. O da beklememeli.
+    std::function<bool(const QStringList&)> taker;
+    void handOver(const QStringList& paths) { emit offered(paths); } // taker vazgeçti, ötekilere kaldı
     // Onun yerine çizilen pencere (yatak, sahne): oraya bırakmak da ona bırakmaktır
     void shareOffers(QWidget* w);
 
@@ -222,6 +228,7 @@ private:
     std::function<std::optional<double>(const QRect&)> m_den;
 
     PetSense m_petSense;
+    QSet<const void*> m_takers;
     bool m_offer = false; // üstünde sürüklenen bir dosya ya da klasör var
     bool m_puppet = false, m_calmFrame = false;
     double m_speedK = 1, m_extraLean = 0;

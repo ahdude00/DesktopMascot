@@ -1051,10 +1051,10 @@ int main(int argc, char* argv[])
     // Sağ tık menüsünde yalnızca ayarlar var; komutlar Gardi'nin üstünde (Brain::openRing).
     QMenu menu;
     QAction* dismissA = menu.addAction(QStringLiteral("Bildirimi kapat"), &brain, &Brain::dismissAlerts);
-    // Huyların buraya koydukları: "Bir klasörü düzenle…" ve geri alması. Tepsi menüsü aynı satırları gösterir, onun için
+    // Huyların buraya koydukları: "Bir klasörü düzenle…" ve geri alması, "Bilgisayar ekle…". Tepsi menüsü aynı satırları gösterir, onun için
     // satırlar kalıcıdır, içleri açılırken tazelenir.
     QList<QAction*> fronts;
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < 3; ++i)
         fronts << menu.addAction(QString(), &brain, [&brain, i] {
             if (const QList<Reflex::Action> all = brain.reflexes().front(); i < all.size() && all[i].enabled)
                 all[i].run();

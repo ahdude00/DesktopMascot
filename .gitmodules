@@ -1,0 +1,3 @@
+[submodule "gardi-link"]
+	path = gardi-link
+	url = https://github.com/ahdude00/gardi-link

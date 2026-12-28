@@ -38,7 +38,7 @@ public:
     {
         m_on = on;
         if (m_pet)
-            m_pet->setOffers(on);
+            m_pet->setOffers(this, on);
         if (on)
             return;
         letGo();
@@ -119,7 +119,7 @@ private:
     void meet(ReflexCtx& c)
     {
         m_pet = &c.pet();
-        m_pet->setOffers(m_on);
+        m_pet->setOffers(this, m_on);
         QObject::connect(m_pet, &PetWindow::offering, &m_link, [this](const QStringList& paths) {
             m_goneT = 0;
             if (paths == m_over)
