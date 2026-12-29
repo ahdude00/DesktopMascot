@@ -550,7 +550,7 @@ void Reflexes::fillMenu(QMenu& m)
         a->setChecked(c->m_on);
         QObject::connect(a, &QAction::toggled, &m, [this, c](bool on) { setOn(*c, on); });
         for (const Reflex::Action& x : c->m_reflex->actions(*c))
-            if (!x.front)
+            if (!x.front && !x.ring)
                 extra.append({c, x});
     }
     if (!extra.isEmpty())

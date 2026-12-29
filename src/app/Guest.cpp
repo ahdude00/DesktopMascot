@@ -83,6 +83,12 @@ void say(const QJsonObject& line)
     writeAll(QJsonDocument(line).toJson(QJsonDocument::Compact) + '\n');
 }
 
+void command(const QString& line)
+{
+    const std::lock_guard<std::mutex> hold(g_out);
+    writeAll(line.toUtf8() + '\n');
+}
+
 // ---------------------------------------------------------------- paket
 
 namespace {

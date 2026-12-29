@@ -15,6 +15,7 @@ struct Trip {
     bool far = false;     // öbür ekranda görünüyor: home olana kadar dönmez
     bool home = false;    // oradan ayrıldı, dönebilir
     bool out = false;     // oyun yazar: ekrandan çıktı
+    bool bring = false;   // oradan paketle dönüyor: gelince bırakır, paket açılır
     bool called = false;  // oyun yazar: etikete tıklandı, geri çağırılıyor
 };
 
@@ -23,5 +24,5 @@ std::unique_ptr<Playground::Activity> makeTrip(Playground* pg, std::shared_ptr<T
 
 // Misafirken: side'daki kenardan girer; elinde paket varsa yere bırakır, paket açılıp kaybolur
 std::unique_ptr<Playground::Activity> makeArrival(Playground* pg, int side, bool parcel);
-// side'daki kenardan çıkıp gider; sonunda ekranda değildir, sahibi onu gizlemelidir
-std::unique_ptr<Playground::Activity> makeLeaving(Playground* pg, int side);
+// side'daki kenardan çıkıp gider (parcel: üstüne bırakılanı alıp götürür); sonunda ekranda değildir, sahibi onu gizlemelidir
+std::unique_ptr<Playground::Activity> makeLeaving(Playground* pg, int side, bool parcel);
