@@ -23,6 +23,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QSysInfo>
+#include <QVersionNumber>
 #include <algorithm>
 #include <map>
 #include <mutex>
@@ -108,6 +109,11 @@ public:
             m_askT = 1;
             m_oldGreeter ? offerGreeter(c) : offerHelm(c);
         }
+        if (m_waitNew && (m_waitNewT -= dt) <= 0) {
+            const Key k = *std::exchange(m_waitNew, std::nullopt);
+            if (m_stale.count(k))
+                needGreeter(k);
+        }
         if (!m_reach.empty())
             watchScreens(dt);
         follow(dt, c);
@@ -161,7 +167,10 @@ public:
         for (const gardi::Peer& p : peers()) {
             const QString name = shortened(qs(p.name), 28).replace(QLatin1Char('&'), QStringLiteral("&&"));
             const Key key = p.key;
-            line(name + (linked(key) ? QStringLiteral(": bağlı") : QStringLiteral(": kablo bekleniyor")), [] {}, false);
+            line(name + (!linked(key) ? QStringLiteral(": kablo bekleniyor")
+                         : m_old.count(key) ? QStringLiteral(": bağlı, Karşılayıcı eski")
+                         : m_stale.count(key) ? QStringLiteral(": bağlı, Karşılayıcı yenileniyor")
+                                              : QStringLiteral(": bağlı")), [] {}, false);
             line(QStringLiteral("    Ekranının yerini ayarla…"), [this, key, &c] { openPlace(key, c); });
             if (m_ready.count(key)) {
                 const bool there = m_away && m_awayTo == key;
@@ -169,7 +178,7 @@ public:
             }
             if (m_reach.count(key))
                 line(QStringLiteral("    Fare ve klavye kenardan oraya geçsin"), [this, key, &c] { setHelm(key, !helmOn(key), c); }, true, helmOn(key));
-            if (m_reach.count(key) && helmOn(key))
+            if (m_clips.count(key) && helmOn(key))
                 line(QStringLiteral("    Kopyaladıklarım da fareyle geçsin"), [this, key] { setClip(key, !clipOn(key)); }, true, clipOn(key));
             if (m_old.count(key))
                 line(QStringLiteral("    Karşılayıcı'yı yenile"), [this, key] { order(key, {greeter()}); }, linked(key));
@@ -233,7 +242,8 @@ private:
         Order order;
         int skipped = 0;
     };
-    static constexpr double kGot = 10 * 60, kSetOff = 4, kNoAnswer = 6, kReturn = 12, kFollow = 1.5; // saniye
+    static constexpr double kGot = 10 * 60, kSetOff = 4, kNoAnswer = 6, kReturn = 12, kFollow = 1.5, kRenew = 90; // saniye
+    static constexpr int kPushes = 2;
 
     static QString folder() { return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/baglanti"); }
     static QString store() { return folder() + QStringLiteral("/baglanti.gizli"); }
@@ -313,6 +323,10 @@ private:
         m_helm->stop();
         m_clip.reset();
         m_reach.clear();
+        m_clips.clear();
+        m_stale.clear();
+        m_pushes.clear();
+        m_waitNew.reset();
         m_offerHelm.reset();
         m_oldGreeter.reset();
         m_ready.clear();
@@ -576,14 +590,29 @@ private:
         m_old.erase(l.key);
         if (m_oldGreeter == l.key)
             m_oldGreeter.reset();
-        QSettings().remove(oldKey(l.key));
-        if (Guest::atLeast(version, 0, 5) && QFileInfo::exists(helmExe())) {
+        if (!stale(version))
+            QSettings().remove(oldKey(l.key));
+        // Her özellik yalnızca kendine yeten sürümü ister: yenileme gecikirse elindeki çalışmaya devam eder
+        if (Guest::atLeast(version, 0, 5))
+            m_clips.insert(l.key);
+        else
+            m_clips.erase(l.key);
+        if (Guest::atLeast(version, 0, 4) && QFileInfo::exists(helmExe())) {
             m_reach.insert(l.key);
             if (!helmOn(l.key) && QSettings().value(helmAskedKey(l.key)).toInt() < kAsks)
                 m_offerHelm = l.key;
             steer();
         }
         m_guests[l.key] = qs(l.package);
+        m_waitNew.reset();
+        if (stale(version)) {
+            m_stale.insert(l.key);
+            if (m_pushes[l.key] >= kPushes) // iki kez yolladım, yine eskisi açıldı
+                needGreeter(l.key);
+        } else {
+            m_stale.erase(l.key);
+            m_pushes.erase(l.key);
+        }
         if (m_pack)
             givePack(l.key);
         else if (!m_packing.running())
@@ -597,10 +626,26 @@ private:
     }
     void givePack(const Key& to) // orada başka bir sürüm varsa ya da hiç yoksa
     {
-        if (!m_pack || !m_station || !linked(to) || m_guests[to] == m_pack->print || m_packs.count(to))
+        if (!m_pack || !m_station || !linked(to) || m_packs.count(to))
             return;
-        if (const auto id = m_station->send(to, {pathOf(m_pack->dir)}, gardi::Cargo::Package))
+        const bool old = m_stale.count(to) > 0; // paket oradaysa bile Karşılayıcı kendini yenileyememiş: yeniden dener
+        if (old ? m_pushes[to] >= kPushes : m_guests[to] == m_pack->print)
+            return;
+        if (const auto id = m_station->send(to, {pathOf(m_pack->dir)}, gardi::Cargo::Package)) {
             m_packs[to] = *id;
+            m_pushes[to] += old;
+        }
+    }
+    static bool stale(const QString& version) // orada çalışan, bende gelenden eski
+    {
+        const auto theirs = QVersionNumber::fromString(version), mine = QVersionNumber::fromString(QLatin1String(GARDI_LINK_SURUM));
+        return theirs.segmentCount() == 3 && theirs < mine;
+    }
+    void needGreeter(const Key& k) // kendiliğinden olmadı: elle bir çift tık gerekiyor
+    {
+        m_old.insert(k);
+        if (!QSettings().value(oldKey(k)).toBool())
+            m_oldGreeter = k;
     }
 
     void tellGuest(const Key& to, const QJsonObject& o)
@@ -752,11 +797,11 @@ private:
             return;
         if (!m_clip)
             m_clip = std::make_unique<gardi::Clip>();
-        if (from && clipOn(*from) && linked(*from)) {
+        if (from && m_clips.count(*from) && clipOn(*from) && linked(*from)) {
             m_clip->expect(*from);
             m_station->input(*from, gardi::write({gardi::Act::Clip}));
         }
-        if (to && clipOn(*to))
+        if (to && m_clips.count(*to) && clipOn(*to))
             m_clip->offer(*to, [s = m_station, k = *to](const gardi::Bytes& all, const std::atomic<bool>& cancel) { return s->clip(k, all, cancel); });
     }
     void moved(const std::optional<Key>& to)
@@ -800,7 +845,7 @@ private:
     void offerGreeter(ReflexCtx& c) // sorar; "evet" derse yenisini sıradan bir dosya gibi götürür
     {
         const Key to = *m_oldGreeter;
-        if (c.ask(QStringLiteral("%1 bilgisayarındaki Karşılayıcı eski. Yenisini götüreyim mi? O zaman oraya da uğrarım").arg(nameOf(to)), QStringLiteral("Götür"),
+        if (c.ask(QStringLiteral("%1 bilgisayarındaki Karşılayıcı eski, bazı yenilikler orada çalışmaz. Yenisini götüreyim mi?").arg(nameOf(to)), QStringLiteral("Götür"),
                   QStringLiteral("Kalsın"), [this, to](ReflexCtx::Answer a) {
                       if (a == ReflexCtx::Answer::Yes)
                           order(to, {greeter()});
@@ -907,6 +952,10 @@ private:
             m_packs.erase(p.peer);
             if (o.how == Outcome::Ok && m_pack)
                 m_guests[p.peer] = m_pack->print; // açılınca "hazir" diyecek
+            if (o.how == Outcome::Ok && m_stale.count(p.peer)) {
+                m_waitNew = p.peer; // birazdan kopup yeni sürümüyle dönmeli
+                m_waitNewT = kRenew;
+            }
             return;
         }
         const auto it = m_going.find(p.id);
@@ -986,6 +1035,11 @@ private:
     std::shared_ptr<Helm> m_helm = std::make_shared<Helm>(); // bağlantı, bizden sonra da bir an yaşayabilir
     std::unique_ptr<gardi::Clip> m_clip; // fare ilk geçince
     std::set<Key> m_reach; // bağlı ve faremizi alabilen
+    std::set<Key> m_clips; // panomuzu da alabilen
+    std::set<Key> m_stale; // Karşılayıcı'sı bendekinden eski; paketle yenilenmesi beklenir
+    std::map<Key, int> m_pushes; // yenilensin diye kaç kez yolladım
+    std::optional<Key> m_waitNew;
+    double m_waitNewT = 0;
     std::optional<Key> m_offerHelm, m_mouseAt;
     QElapsedTimer m_helmSince;
     double m_mouseT = 0, m_screensT = 0;
