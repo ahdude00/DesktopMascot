@@ -25,7 +25,9 @@ public:
     bool start(const gardi::fs::path& exe, std::shared_ptr<gardi::Station> station, Events events);
     void stop();
     bool running() const { return m_child.running(); }
-    void setPlaces(const std::vector<std::pair<Key, gardi::Box>>& all); // bağlı bilgisayarların ekranları, bununkinin çevresinde
+    // all: bağlı bilgisayarların ekranları, bununkinin çevresinde. shared: bununla aynı monitörde duran, kısayolla geçilir
+    void setPlaces(const std::vector<std::pair<Key, gardi::Box>>& all, const std::optional<Key>& shared);
+    void recall(); // fare oradaysa hemen geri
     void heard(const Key& from, const std::string& line);                          // Station'ın iş parçacığından
 
 private:
