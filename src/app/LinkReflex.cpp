@@ -10,13 +10,16 @@
 #include "PetWindow.h"
 #include "PlayCore.h"
 #include "Reflex.h"
+#include "Sync.h"
 #include "Util.h"
 
 #include "Station.h"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QDesktopServices>
 #include <QElapsedTimer>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -25,6 +28,7 @@
 #include <QSysInfo>
 #include <QVersionNumber>
 #include <algorithm>
+#include <condition_variable>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -61,6 +65,37 @@ struct Relay {
     }
 };
 
+// Eşitlemenin Station'a ulaştığı yer: Station kurulana kadar bekletir, kapanınca bırakır
+struct Wire {
+    std::mutex lock;
+    std::condition_variable wake;
+    std::shared_ptr<Station> station;
+    bool closed = false;
+
+    std::shared_ptr<Station> get()
+    {
+        std::unique_lock<std::mutex> hold(lock);
+        wake.wait(hold, [this] { return station || closed; });
+        return station;
+    }
+    void set(std::shared_ptr<Station> s, bool end)
+    {
+        const std::lock_guard<std::mutex> hold(lock);
+        station.swap(s);
+        closed = end;
+        wake.notify_all();
+    }
+    static gardi::SyncWire of(const std::shared_ptr<Wire>& w)
+    {
+        return {[w](const Key& k, const gardi::Bytes& b) { const auto s = w->get(); return s && s->sync(k, b); },
+                [w](const Key& k, const gardi::fs::path& root, const std::vector<std::string>& paths, const std::string& top) {
+                    const auto s = w->get();
+                    return s ? s->sendInside(k, root, paths, top) : std::nullopt;
+                },
+                [w](const gardi::TransferId& id) { if (const auto s = w->get()) s->cancel(id); }};
+    }
+};
+
 // Kabloyla bağlı öbür bilgisayar: eşleşir, üstüne bırakılanı götürür. Bağlantının kendisi gardi-link'te; bu bilgisayar
 // yalnızca arar, dinlemez. Hiç eşleşilmediyse ağa hiç çıkılmaz.
 //
@@ -77,6 +112,7 @@ public:
         m_relay->close();
         m_helm->stop();
         m_clip.reset(); // süren gönderme yarıda kalır
+        closeSync();
         m_station.reset(); // bağlantıya güle güle der, en çok bir iki saniye sürer
     }
     QString id() const override { return QStringLiteral("baglanti"); }
@@ -106,7 +142,7 @@ public:
                 c.hold();
             if (m_card->isOpen() && m_card->page() == LinkCard::Page::Home && (m_homeT -= dt) <= 0) {
                 m_homeT = .5;
-                fillHome(c); // bağlandı, koptu, yenilendi
+                refill(c); // bağlandı, koptu, yenilendi, taşındı
             }
         }
         if ((m_oldGreeter || m_offerHelm) && !c.hidden() && m_line.isEmpty() && !m_trip && !m_away && (m_askT -= dt) <= 0) {
@@ -120,6 +156,7 @@ public:
         }
         if (!m_reach.empty())
             watchScreens(dt);
+        speakSync(c);
         follow(dt, c);
         if (const auto dir = m_kind.take())
             decide(*dir, c);
@@ -186,6 +223,7 @@ public:
     }
 
 private:
+    enum class View { Home, Folders, Folder }; // kartın sayfası
     struct Going { // götürülen
         QString name, who;
         Key to{};
@@ -204,6 +242,7 @@ private:
     };
     static constexpr double kGot = 10 * 60, kSetOff = 4, kNoAnswer = 6, kReturn = 12, kFollow = 1.5, kRenew = 90; // saniye
     static constexpr int kPushes = 2;
+    static constexpr size_t kFolders = 8;
 
     static QString folder() { return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/baglanti"); }
     static QString store() { return folder() + QStringLiteral("/baglanti.gizli"); }
@@ -236,7 +275,11 @@ private:
         o.data = pathOf(folder());
         o.name = QSysInfo::machineHostName().toStdString();
         o.version = QCoreApplication::applicationVersion().toStdString();
-        o.folder = [](gardi::Cargo kind) {
+        m_wire = std::make_shared<Wire>();
+        m_sync = std::make_shared<gardi::SyncMaster>(o.data, o.name, Wire::of(m_wire), [this, r = m_relay](const gardi::PairId& id, const gardi::SyncState& s) { r->post([this, id, s] { synced(id, s); }); });
+        o.folder = [y = m_sync](gardi::Cargo kind) {
+            if (kind == gardi::Cargo::Sync)
+                return y->folder();
             const QString in = FileSys::downloads();
             if (kind != gardi::Cargo::Files || in.isEmpty()) // bu bilgisayar kimseden program almaz
                 return gardi::fs::path();
@@ -265,10 +308,23 @@ private:
             else
                 h->heard(k, line);
         };
-        e.unlinked = [this, r](const Key& k, Failure f) { r->post([this, k, f] { unlinked(k, f); }); };
-        e.progress = [this, r](const gardi::Progress& p) { r->post([this, p] { progress(p); }); };
-        e.finished = [this, r](const gardi::Progress& p, const Outcome& x) { r->post([this, p, x] { finished(p, x); }); };
+        e.sync = [y = m_sync](const Key& k, const gardi::Bytes& b) { y->heard(k, b); };
+        e.unlinked = [this, r, y = m_sync](const Key& k, Failure f) {
+            y->unlinked(k);
+            r->post([this, k, f] { unlinked(k, f); });
+        };
+        e.progress = [this, r](const gardi::Progress& p) {
+            if (p.cargo != gardi::Cargo::Sync)
+                r->post([this, p] { progress(p); });
+        };
+        e.finished = [this, r, y = m_sync](const gardi::Progress& p, const Outcome& x) {
+            if (p.cargo == gardi::Cargo::Sync)
+                y->finished(p, x);
+            else
+                r->post([this, p, x] { finished(p, x); });
+        };
         m_station = std::make_shared<Station>(std::move(o), std::move(e));
+        m_wire->set(m_station, false);
         offers();
     }
     // Kapanması bir iki saniye sürebilir: Gardi donmasın diye başka yerde
@@ -282,6 +338,8 @@ private:
             m_away->home = m_away->done = true;
         m_helm->stop();
         m_clip.reset();
+        closeSync();
+        m_syncs.clear();
         m_reach.clear();
         m_clips.clear();
         m_stale.clear();
@@ -391,10 +449,21 @@ private:
             m_home = (it == all.end() ? all.front() : *it).key;
         }
         m_sure = false;
+        m_view = View::Home;
         m_screens = DeskSys::screens();
         c.clearBubble();
         card(c);
         fillHome(c);
+    }
+    void refill(ReflexCtx& c)
+    {
+        m_view == View::Home ? fillHome(c) : m_view == View::Folders ? fillFolders() : fillFolder(c);
+    }
+    void go(View v, ReflexCtx& c)
+    {
+        m_view = v;
+        m_sure = false;
+        refill(c);
     }
     void fillHome(ReflexCtx& c)
     {
@@ -425,6 +494,8 @@ private:
                 there ? recall() : visit(k, c);
             },
             there || (m_ready.count(k) && !m_away && !m_trip));
+        row(QStringLiteral("📁"), QStringLiteral("Eşitlenen klasörler"), foldersHint(k), [this, k, &c] { myPairs(k).empty() && m_syncs.count(k) ? chooseSync(k, c) : go(View::Folders, c); },
+            m_syncs.count(k) || !myPairs(k).empty());
         if (m_old.count(k))
             row(QStringLiteral("🔄"), QStringLiteral("Karşılayıcı'yı yenile"), QStringLiteral("Eski sürüm: bazı yenilikler orada çalışmaz"), [this, k] {
                 m_card->close();
@@ -442,6 +513,8 @@ private:
             m_sure = false;
             const QString who = nameOf(k);
             m_card->close();
+            if (m_sync)
+                m_sync->forget(k); // klasörler iki yanda da kalır
             if (m_station && m_station->forget(k))
                 c.tell(QStringLiteral("%1 ile artık konuşmuyoruz 👋").arg(who), 3500);
             offers();
@@ -451,7 +524,205 @@ private:
                               : m_old.count(k)   ? QStringLiteral("Bağlı, Karşılayıcı eski")
                               : m_stale.count(k) ? QStringLiteral("Bağlı, Karşılayıcı yenileniyor")
                                                  : QStringLiteral("Bağlı");
-        m_card->showHome(shortened(nameOf(k), 30), state, rows, peers().size() > 1);
+        m_card->showHome(shortened(nameOf(k), 30), state, rows, QStringLiteral("Bilgisayar ekle"), peers().size() > 1 ? QStringLiteral("Öbür bilgisayar  ›") : QString());
+    }
+
+    // ---------------------------------------------------------------- eşitlenen klasörler
+
+    void closeSync() // Station'dan önce susar
+    {
+        if (m_wire)
+            m_wire->set(nullptr, true);
+        if (m_sync)
+            m_sync->stop();
+        m_sync.reset();
+        m_wire.reset();
+        m_told.clear();
+    }
+    std::vector<gardi::SyncPair> myPairs(const Key& k) const
+    {
+        std::vector<gardi::SyncPair> out;
+        for (const gardi::SyncPair& p : m_sync ? m_sync->pairs() : std::vector<gardi::SyncPair>())
+            if (p.peer == k)
+                out.push_back(p);
+        return out;
+    }
+    std::optional<gardi::SyncPair> pairOf(const gardi::PairId& id) const
+    {
+        for (const gardi::SyncPair& p : m_sync ? m_sync->pairs() : std::vector<gardi::SyncPair>())
+            if (p.id == id)
+                return p;
+        return std::nullopt;
+    }
+    QString foldersHint(const Key& k) const
+    {
+        const auto all = myPairs(k);
+        if (all.empty())
+            return m_syncs.count(k) ? QStringLiteral("Bir klasörü iki bilgisayarda aynı tut") : linked(k) ? QStringLiteral("Karşılayıcı yenilenince") : QStringLiteral("Kablo takılınca");
+        for (const gardi::SyncPair& p : all) {
+            const auto phase = m_sync->state(p.id).phase;
+            const auto t = m_told.find(p.id);
+            if (phase == gardi::SyncState::Held || phase == gardi::SyncState::Failed || (t != m_told.end() && !t->second.clashes.empty()))
+                return QStringLiteral("“%1” sana bakıyor").arg(shortened(qs(p.name), 26));
+        }
+        return QStringLiteral("%1 klasör aynı tutuluyor").arg(all.size());
+    }
+    QString stateText(const gardi::SyncPair& p) const
+    {
+        const gardi::SyncState s = m_sync->state(p.id);
+        switch (s.phase) {
+        case gardi::SyncState::Waiting: return linked(p.peer) ? QStringLiteral("Sırasını bekliyor") : QStringLiteral("Kablo takılınca eşitlenir");
+        case gardi::SyncState::Looking: return QStringLiteral("Bakıyorum…");
+        case gardi::SyncState::Moving: return QStringLiteral("Taşınıyor: %1 / %2 dosya").arg(s.moved).arg(s.total);
+        case gardi::SyncState::Done: return s.skipped ? QStringLiteral("%1 dosya kullanımda, birazdan yeniden").arg(s.skipped) : QStringLiteral("Aynı, %1 dosya").arg(s.files);
+        case gardi::SyncState::Held: return QStringLiteral("%1 dosya silinecek, onayını bekliyor").arg(s.removes);
+        case gardi::SyncState::Failed: return qs(s.trouble);
+        }
+        return {};
+    }
+    void fillFolders()
+    {
+        const Key k = m_home;
+        QList<LinkCard::Row> rows;
+        m_homeRuns.clear();
+        for (const gardi::SyncPair& p : myPairs(k)) {
+            rows << LinkCard::Row{shortened(qs(p.name), 34), stateText(p), QStringLiteral("📁"), {}, true};
+            m_homeRuns.push_back([this, id = p.id] {
+                m_folder = id;
+                m_view = View::Folder;
+                m_sure = false;
+            });
+        }
+        if (rows.isEmpty()) {
+            rows << LinkCard::Row{QStringLiteral("Daha klasör yok"), QStringLiteral("Aşağıdan ekle, iki bilgisayarda aynı kalsın"), QStringLiteral("📁"), {}, false};
+            m_homeRuns.push_back([] {});
+        }
+        const bool room = myPairs(k).size() < kFolders && m_syncs.count(k) && !m_dialog;
+        m_card->showHome(QStringLiteral("Eşitlenen klasörler"), shortened(nameOf(k), 40), rows, room ? QStringLiteral("Klasör ekle") : QString(), QStringLiteral("‹  Geri"));
+    }
+    void fillFolder(ReflexCtx& c)
+    {
+        const auto p = pairOf(m_folder);
+        if (!p)
+            return go(View::Folders, c);
+        const gardi::SyncState s = m_sync->state(p->id);
+        QList<LinkCard::Row> rows;
+        m_homeRuns.clear();
+        const auto row = [&](const QString& icon, const QString& title, const QString& hint, std::function<void()> run, bool enabled = true) {
+            rows << LinkCard::Row{title, hint, icon, {}, enabled};
+            m_homeRuns.push_back(std::move(run));
+        };
+        const gardi::PairId id = p->id;
+        const QString here = qs(gardi::utf8(p->folder)), old = here + QLatin1Char('/') + QLatin1String(gardi::kOldFolder);
+        if (s.phase == gardi::SyncState::Held) {
+            row(QStringLiteral("🗑️"), QStringLiteral("%1 dosya silinsin").arg(s.removes), QStringLiteral("Bir yanda silinmişler, öbüründe de silinir"), [this, id] { m_sync->confirm(id); });
+            row(QStringLiteral("↩️"), QStringLiteral("Geri getir"), QStringLiteral("Silinenler öbür yandan yeniden kopyalanır"), [this, id] { m_sync->reunite(id); });
+        }
+        if (const auto t = m_told.find(id); t != m_told.end() && !t->second.clashes.empty()) {
+            const QString one = QFileInfo(qs(*t->second.clashes.begin())).fileName();
+            const int more = int(t->second.clashes.size()) - 1;
+            row(QStringLiteral("⚠️"), more ? QStringLiteral("%1 dosyanın iki hâli var").arg(more + 1) : QStringLiteral("“%1” iki hâliyle duruyor").arg(shortened(one, 28)),
+                QStringLiteral("İki yanda da değişmişti. Klasörü açıp bak"), [this, id, here, at = qs(*t->second.clashes.begin())] {
+                    openFolder(QFileInfo(here + QLatin1Char('/') + at).path());
+                    m_told[id].clashes.clear();
+                });
+        }
+        static const QString ways[] = {QStringLiteral("İki yönlü"), QStringLiteral("Yalnızca buradan oraya"), QStringLiteral("Yalnızca oradan buraya")};
+        row(QStringLiteral("🔁"), ways[int(p->flow)], QStringLiteral("Değiştirmek için tıkla"), [this, id, next = gardi::Flow((int(p->flow) + 1) % 3)] { m_sync->setFlow(id, next); });
+        row(QStringLiteral("🔄"), QStringLiteral("Şimdi eşitle"), QStringLiteral("Değişince kendiliğinden de olur"), [this, id] { m_sync->syncNow(id); }, linked(p->peer));
+        row(QStringLiteral("📂"), QStringLiteral("Buradaki klasörü aç"), QDir::toNativeSeparators(here), [this, here] { openFolder(here); });
+        row(QStringLiteral("🖥️"), QStringLiteral("Orada: %1").arg(s.there.empty() ? QStringLiteral("daha belli değil") : QDir::toNativeSeparators(qs(s.there))), QStringLiteral("Yeri oradaki Karşılayıcı'dan değişir"), [] {}, false);
+        row(QStringLiteral("🗄️"), QStringLiteral("Eski hâller"), QStringLiteral("Silinen ve üstüne yazılanlar 30 gün durur"), [this, old] { openFolder(old); }, QFileInfo::exists(old));
+        row(QStringLiteral("✋"), m_sure ? QStringLiteral("Emin misin? Bir daha tıkla") : QStringLiteral("Eşitlemeyi bırak"), QStringLiteral("Dosyalar iki yanda da kalır"), [this, id] {
+            if (!std::exchange(m_sure, true))
+                return;
+            m_sure = false;
+            m_sync->remove(id);
+            m_view = View::Folders;
+        });
+        m_card->showHome(shortened(qs(p->name), 30), stateText(*p), rows, {}, QStringLiteral("‹  Geri"));
+    }
+    void openFolder(const QString& path)
+    {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    }
+    void chooseSync(const Key& k, ReflexCtx& c)
+    {
+        if (m_dialog)
+            return;
+        m_card->close();
+        m_dialog = new QFileDialog(nullptr, QStringLiteral("Hangi klasör iki bilgisayarda aynı kalsın?"), QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+        m_dialog->setAttribute(Qt::WA_DeleteOnClose);
+        m_dialog->setFileMode(QFileDialog::Directory);
+        m_dialog->setOption(QFileDialog::ShowDirsOnly);
+        QObject::connect(m_dialog, &QObject::destroyed, &m_link, [this] { m_dialog = nullptr; });
+        QObject::connect(m_dialog, &QFileDialog::fileSelected, &m_link, [this, k, &c](const QString& dir) { addSync(k, dir, c); });
+        m_dialog->show();
+        m_dialog->raise();
+        m_dialog->activateWindow();
+    }
+    void addSync(const Key& k, const QString& dir, ReflexCtx& c)
+    {
+        if (!m_sync || !m_syncs.count(k))
+            return c.tell(QStringLiteral("Bağlantı gitmiş, kablo takılınca yeniden deneyelim 🔌"), 4000);
+        std::vector<gardi::fs::path> others;
+        for (const gardi::SyncPair& p : m_sync->pairs())
+            others.push_back(p.folder);
+        const gardi::fs::path folder = pathOf(dir);
+        if (const std::string why = gardi::folderProblem(folder, others); !why.empty())
+            return c.tell(qs(why) + QStringLiteral(" 🤔"), 6000);
+        const QString name = QDir(dir).dirName();
+        const gardi::PairId id = m_sync->add(k, name.toStdString(), folder, gardi::Flow::Both);
+        m_told[id].fresh = true;
+        c.tell(QStringLiteral("“%1” artık iki bilgisayarda aynı kalacak 📁\nİlkini hazırlıyorum").arg(shortened(name, 30)), 5000);
+    }
+    // Eşitlemeden haber: yalnızca bir şey söylemeye değerse konuşur
+    void synced(const gardi::PairId& id, const gardi::SyncState& s)
+    {
+        const auto p = pairOf(id);
+        if (!p || !m_c)
+            return;
+        Told& t = m_told[id];
+        const QString name = shortened(qs(p->name), 30);
+        if (s.phase == gardi::SyncState::Held) {
+            if (!std::exchange(t.held, true))
+                m_askSync = id;
+        } else if (s.phase == gardi::SyncState::Failed) {
+            if (std::exchange(t.trouble, s.trouble) != s.trouble)
+                m_syncLines << QStringLiteral("“%1” eşitlenemedi: %2 😕").arg(name, qs(s.trouble));
+        } else if (s.phase == gardi::SyncState::Done) {
+            t.held = false;
+            t.trouble.clear();
+            if (m_askSync == id)
+                m_askSync.reset();
+            t.clashes.insert(s.conflicts.begin(), s.conflicts.end()); // kartında, bakılana kadar durur
+            if (!s.conflicts.empty())
+                m_syncLines << (s.conflicts.size() == 1 ? QStringLiteral("“%1” iki yanda da değişmiş, ikisini de sakladım").arg(shortened(QFileInfo(qs(s.conflicts[0])).fileName(), 30))
+                                                       : QStringLiteral("“%1” içinde %2 dosya iki yanda da değişmiş, hepsini sakladım").arg(name).arg(s.conflicts.size()));
+            if (t.fresh && s.brought + s.gave + s.removed == 0) { // ilk eşitleme duruldu
+                t.fresh = false;
+                m_line = QStringLiteral("“%1” iki bilgisayarda da aynı 📁 (%2 dosya)").arg(name).arg(s.files); // az önce istedi: hemen
+            }
+        }
+    }
+    void speakSync(ReflexCtx& c)
+    {
+        if (!m_syncLines.isEmpty() && c.offer(m_syncLines.first(), 6000, true))
+            m_syncLines.removeFirst();
+        if (!m_askSync || c.hidden() || (m_card && m_card->isOpen()))
+            return;
+        const auto p = pairOf(*m_askSync);
+        if (!p)
+            return m_askSync.reset();
+        const int n = m_sync->state(p->id).removes;
+        if (c.ask(QStringLiteral("“%1” klasöründe %2 dosya bir yanda silinmiş. Öbür yanda da sileyim mi?").arg(shortened(qs(p->name), 26)).arg(n),
+                  QStringLiteral("Sil"), QStringLiteral("Geri getir"), [this, id = p->id](ReflexCtx::Answer a) {
+                      if (m_sync && a == ReflexCtx::Answer::Yes)
+                          m_sync->confirm(id);
+                      else if (m_sync && a == ReflexCtx::Answer::No)
+                          m_sync->reunite(id); // cevaplanmadıysa kartında bekler
+                  }, true))
+            m_askSync.reset();
     }
     void nextHome(ReflexCtx& c)
     {
@@ -498,6 +769,7 @@ private:
         offers();
         m_ready.erase(k);
         m_reach.erase(k);
+        m_syncs.erase(k);
         if (m_offerHelm == k)
             m_offerHelm.reset();
         if (m_oldGreeter == k)
@@ -535,8 +807,8 @@ private:
             };
             m_card->onGreeter = [this] { showGreeter(); };
             m_card->onWhere = [this](int i) { where(i); };
-            m_card->onAdd = [this, &c] { pair(c); };
-            m_card->onNext = [this, &c] { nextHome(c); };
+            m_card->onLeft = [this, &c] { m_view == View::Home ? pair(c) : chooseSync(m_home, c); };
+            m_card->onRight = [this, &c] { m_view == View::Home ? nextHome(c) : go(m_view == View::Folder ? View::Folders : View::Home, c); };
             m_card->onChoice = [this, &c](int i) {
                 if (i >= int(m_homeRuns.size()))
                     return;
@@ -546,7 +818,7 @@ private:
                 if (sure)
                     m_sure = false; // araya başka bir satır girdi
                 if (m_card->isOpen() && m_card->page() == LinkCard::Page::Home)
-                    fillHome(c);
+                    refill(c);
             };
             m_card->onPlaced = [this](const QRect& r) {
                 QSettings().setValue(placeKey(m_placing), r.topLeft());
@@ -651,6 +923,10 @@ private:
             m_oldGreeter.reset();
         if (!stale(version))
             QSettings().remove(oldKey(l.key));
+        if (Guest::atLeast(version, 0, 7)) {
+            m_syncs.insert(l.key);
+            m_sync->linked(l.key, l.name);
+        }
         // Her özellik yalnızca kendine yeten sürümü ister: yenileme gecikirse elindeki çalışmaya devam eder
         if (Guest::atLeast(version, 0, 5))
             m_clips.insert(l.key);
@@ -1102,6 +1378,18 @@ private:
     std::optional<Guest::Pack> m_pack;
     Job<std::optional<Guest::Pack>> m_packing;
     std::optional<Key> m_oldGreeter;
+    std::shared_ptr<Wire> m_wire;
+    std::shared_ptr<gardi::SyncMaster> m_sync; // m_station ile birlikte açılır, ondan önce susar
+    std::set<Key> m_syncs;                      // klasör eşitleyebilen
+    struct Told {
+        bool held = false, fresh = false;
+        std::string trouble;
+        std::set<std::string> clashes; // iki yanda da değişmiş olanlar
+    };
+    std::map<gardi::PairId, Told> m_told; // söylenmiş olan bir daha söylenmesin
+    std::optional<gardi::PairId> m_askSync;
+    QStringList m_syncLines;
+    QFileDialog* m_dialog = nullptr;
     std::shared_ptr<Helm> m_helm = std::make_shared<Helm>(); // bağlantı, bizden sonra da bir an yaşayabilir
     std::unique_ptr<gardi::Clip> m_clip; // fare ilk geçince
     std::set<Key> m_reach; // bağlı ve faremizi alabilen
@@ -1116,6 +1404,8 @@ private:
     QVector<Layout::Screen> m_screens; // bu bilgisayarın ekranları
     Key m_placing{};
     Key m_home{}; // sayfası açık olan
+    View m_view = View::Home;
+    gardi::PairId m_folder{};
     std::vector<std::function<void()>> m_homeRuns; // satırların işi
     double m_homeT = 0;
     bool m_sure = false; // "unut"a bir kez basıldı

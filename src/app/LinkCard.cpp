@@ -82,9 +82,9 @@ void LinkCard::open(Page page, int height)
     update();
 }
 
-void LinkCard::showHome(const QString& name, const QString& state, const QList<Row>& rows, bool more)
+void LinkCard::showHome(const QString& name, const QString& state, const QList<Row>& rows, const QString& left, const QString& right)
 {
-    if (m_open && m_page == Page::Home && m_title == name && m_text == state && m_rows == rows && m_more == more)
+    if (m_open && m_page == Page::Home && m_title == name && m_text == state && m_rows == rows && m_left == left && m_right == right)
         return;
     const bool same = m_open && m_page == Page::Home && m_title == name && m_rows.size() == rows.size();
     const int hover = m_hover;
@@ -92,7 +92,8 @@ void LinkCard::showHome(const QString& name, const QString& state, const QList<R
     m_title = name;
     m_text = state;
     m_rows = rows;
-    m_more = more;
+    m_left = left;
+    m_right = right;
     open(Page::Home, kHead + int(m_rows.size()) * kRow + 14 + kFoot);
     if (same) { // yalnızca tazelendi: imlecin altındaki satır basılabilir kalsın
         m_hover = hover;
@@ -225,7 +226,7 @@ QRectF LinkCard::boxRect(int i) const
 QString LinkCard::leftText() const
 {
     switch (m_page) {
-    case Page::Home: return QStringLiteral("Bilgisayar ekle");
+    case Page::Home: return m_left;
     case Page::Search: return QStringLiteral("Karşılayıcı'yı göster");
     case Page::Where: return m_canSort ? QStringLiteral("Klasörü düzenle") : QString();
     default: return {};
@@ -234,7 +235,7 @@ QString LinkCard::leftText() const
 QString LinkCard::rightText() const
 {
     if (m_page == Page::Home)
-        return m_more ? QStringLiteral("Öbür bilgisayar  ›") : QString();
+        return m_right;
     if (m_page == Page::Search)
         return m_wide ? QString() : QStringLiteral("Bütün ağlarda ara");
     return m_page == Page::Where ? QStringLiteral("Vazgeç") : m_page == Page::Place ? QStringLiteral("Tamam") : QString();
@@ -332,9 +333,9 @@ void LinkCard::mousePressEvent(QMouseEvent* e)
         dismiss();
     } else if (m_page == Page::Home && i != Nothing) {
         if (i == Left)
-            call(onAdd);
+            call(onLeft);
         else if (i == Right)
-            call(onNext);
+            call(onRight);
         else
             call(onChoice, i);
     } else if (i == Left && m_page == Page::Search) {

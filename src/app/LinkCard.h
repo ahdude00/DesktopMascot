@@ -19,8 +19,7 @@ public:
     std::function<void()> onPlaceDone;           // ekran yeri sayfası kapandı
 
     std::function<void(int)> onChoice;           // eşleşilen bilgisayarın sayfasında i. satır
-    std::function<void()> onAdd;                 // "Bilgisayar ekle"
-    std::function<void()> onNext;                // birden çok bilgisayar varken sıradaki
+    std::function<void()> onLeft, onRight;       // o sayfanın alttaki düğmeleri
 
     struct Row {
         QString title, hint;
@@ -33,7 +32,7 @@ public:
 
     LinkCard();
     void place(QPointF feet, double S, const QRect& screen); // bundan sonra açılan kart buraya gelir
-    void showHome(const QString& name, const QString& state, const QList<Row>& rows, bool more); // açıkken yeniden çağrılınca tazelenir
+    void showHome(const QString& name, const QString& state, const QList<Row>& rows, const QString& left, const QString& right); // left, right: alttaki düğmeler. Açıkken yeniden çağrılınca tazelenir
     void showSearch();
     void setFound(const QList<Row>& rows);  // yalnızca aramada etkilidir
     void setWide(bool on);                   // bütün ağlara soruluyor
@@ -77,9 +76,9 @@ private:
     QString rightText() const;
 
     Page m_page = Page::Search;
-    QString m_title, m_text, m_trouble, m_code;
+    QString m_title, m_text, m_trouble, m_code, m_left, m_right;
     QList<Row> m_rows;
-    bool m_canSort = false, m_wide = false, m_more = false;
+    bool m_canSort = false, m_wide = false;
     bool m_open = false, m_held = false, m_drag = false;
     int m_hover = Nothing;
     double m_age = 0;

@@ -84,6 +84,17 @@ dayanınca geri gelir. Orada biraz kalırsan Gardi de peşinden gider.
 - Bunu ayrı bir program yapar (`GardiKumanda.exe`) ve yalnızca bu özellik açıkken çalışır. Tuşların hiçbir yere kaydedilmez.
   Güvenlik programları tuşları dinleyen programlara temkinli davranır, uyarı verebilir.
 
+**Bir klasörü iki bilgisayarda aynı tutar.** **Bilgisayar** kartında **Eşitlenen klasörler**'e bas, klasörü seç. Öbür bilgisayarda
+**Belgeler\Gardi** altında aynı adla açılır; başka bir yerde dursun istersen oradaki Karşılayıcı'nın **Klasörler** düğmesinden
+değiştir. Bir şeyi değiştirince birkaç saniye içinde öbür yana da geçer.
+
+- Hiçbir şey kaybolmaz: silinen ve üstüne yazılan dosyanın eski hâli, klasörün içindeki gizli `.gardi-eski`'de 30 gün durur. Kartta
+  **Eski hâller** onu açar.
+- İki yanda da değişmiş dosyanın ikisi de kalır; eskisinin adına "(çakışma, BİLGİSAYAR)" eklenir.
+- Birden çok sayıda dosya silinmişse öbür yanda silmeden önce sorar.
+- Açık duran dosya atlanır, kapatınca gelir. `~$` ile başlayan ve `.tmp` gibi geçici dosyalar eşitlenmez.
+- Yalnızca buradan oraya ya da yalnızca oradan buraya olsun istersen klasörün kartından yönünü değiştir.
+
 Eşleşmek, bu bilgisayardaki Gardi'ye öbür bilgisayarda çalışma ve onu kullanma izni verir: yalnızca kendi bilgisayarlarını eşleştir.
 
 Eski bir Karşılayıcı kullanıyorsan Gardi yenisini götürmeyi teklif eder. Yeni dosyaya orada bir kez çift tıklaman yeter.
