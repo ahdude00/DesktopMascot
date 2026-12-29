@@ -10,6 +10,8 @@
 // Pencereleri dizmenin ve gece görünümünün Windows'a bakan yüzü (DeskWin.cpp). Pencere başlığı, içeriği okunmaz.
 namespace DeskSys {
 
+QVector<Layout::Screen> screens(); // yalnızca ekranlar, fiziksel pikselle
+
 // ---- pencereler. "Hemen" yazanlar beklemez, her karede çağrılabilir; ötekiler ayrı iş parçacığında.
 // limits: en küçük ve en büyük boyları pencerelerin kendisine de sorar (donmuş olan dizilemez sayılır).
 // only: yalnızca adı böyle başlayanlar (--windows-test).

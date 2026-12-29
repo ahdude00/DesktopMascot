@@ -54,7 +54,8 @@ götürür. Klasör bırakırsan götürmesini mi, düzenlemesini mi istediğini
 götürür; Gardi'yi kapatırsan unutur. Kablo yolda çıkarsa kaldığı yerden sürer. Senin dosyan yerinde kalır, orada aynı adda
 bir şey varsa üstüne yazılmaz.
 
-Öbür bilgisayar solundaysa **Kendiliğinden yaptıkları > Öbür bilgisayar** menüsünden söyle, o yana gitsin. Oradan
+Öbür bilgisayarın ekranı nerede duruyorsa **Kendiliğinden yaptıkları > Öbür bilgisayar > Ekranının yerini ayarla…** ile göster:
+küçük resmini sağına, soluna, üstüne ya da altına sürükle. Gardi o yandan çıkar, fare de tam oradan geçer. Aynı menüden
 bilgisayarı unutturabilirsin de. Dosyalar şifreli gider, internete çıkmaz. Gardi yalnızca doğrudan kabloya bakar; şirket ya da
 ev ağına ancak **Bütün ağlarda ara** dersen sorar.
 

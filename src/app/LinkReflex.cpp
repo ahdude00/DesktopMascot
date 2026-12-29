@@ -1,4 +1,5 @@
 #include "Character.h"
+#include "DeskSys.h"
 #include "FileSys.h"
 #include "Guest.h"
 #include "Helm.h"
@@ -105,6 +106,8 @@ public:
             m_askT = 1;
             m_oldGreeter ? offerGreeter(c) : offerHelm(c);
         }
+        if (!m_reach.empty())
+            watchScreens(dt);
         follow(dt, c);
         if (const auto dir = m_kind.take())
             decide(*dir, c);
@@ -157,11 +160,7 @@ public:
             const QString name = shortened(qs(p.name), 28).replace(QLatin1Char('&'), QStringLiteral("&&"));
             const Key key = p.key;
             line(name + (linked(key) ? QStringLiteral(": bağlı") : QStringLiteral(": kablo bekleniyor")), [] {}, false);
-            for (const int s : {-1, 1})
-                line(QStringLiteral("    %1").arg(s < 0 ? QStringLiteral("Solumda duruyor") : QStringLiteral("Sağımda duruyor")), [this, key, s] {
-                    setSide(key, s);
-                    steer();
-                }, true, side(key) == s);
+            line(QStringLiteral("    Ekranının yerini ayarla…"), [this, key, &c] { openPlace(key, c); });
             if (m_ready.count(key)) {
                 const bool there = m_away && m_awayTo == key;
                 line(there ? QStringLiteral("    Gardi'yi geri çağır") : QStringLiteral("    Gardi oraya gitsin"), [this, key, there, &c] { there ? recall() : visit(key, c); }, there || (!m_away && !m_trip));
@@ -280,7 +279,12 @@ private:
             if (title == "gardi")
                 r->post([this, k, b] { heard(k, QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char*>(b.data()), qsizetype(b.size()))).object()); });
         };
-        e.input = [h = m_helm](const Key& k, const std::string& line) { h->heard(k, line); };
+        e.input = [this, r, h = m_helm](const Key& k, const std::string& line) {
+            if (const auto a = gardi::readAct(line); a && a->what == gardi::Act::Screen)
+                r->post([this, k, a = *a] { screenOf(k, a); });
+            else
+                h->heard(k, line);
+        };
         e.unlinked = [this, r](const Key& k, Failure f) { r->post([this, k, f] { unlinked(k, f); }); };
         e.progress = [this, r](const gardi::Progress& p) { r->post([this, p] { progress(p); }); };
         e.finished = [this, r](const gardi::Progress& p, const Outcome& x) { r->post([this, p, x] { finished(p, x); }); };
@@ -334,9 +338,89 @@ private:
             m_pet->setOffers(this, m_on && !peers().empty());
     }
     static QString oldKey(const Key& k) { return QStringLiteral("baglanti/eskiKalsin/") + qs(gardi::hex(k.data(), 8)); }
-    static QString sideKey(const Key& k) { return QStringLiteral("baglanti/yan/") + qs(gardi::hex(k.data(), 8)); }
-    int side(const Key& k) const { return QSettings().value(sideKey(k), 1).toInt() < 0 ? -1 : 1; }
-    void setSide(const Key& k, int s) { QSettings().setValue(sideKey(k), s); }
+
+    // ---------------------------------------------------------------- öbür bilgisayarın ekranı nerede
+
+    static QString placeKey(const Key& k) { return QStringLiteral("baglanti/yer/") + qs(gardi::hex(k.data(), 8)); }
+    static QString screenKey(const Key& k) { return QStringLiteral("baglanti/ekran/") + qs(gardi::hex(k.data(), 8)); }
+    static QString sideKey(const Key& k) { return QStringLiteral("baglanti/yan/") + qs(gardi::hex(k.data(), 8)); } // önceki sürüm: -1 sol, 1 sağ
+    static gardi::Box boxOf(const QRect& r) { return {r.left(), r.top(), r.left() + r.width(), r.top() + r.height()}; }
+    gardi::Desk desk() const
+    {
+        std::vector<gardi::Box> mine;
+        for (const Layout::Screen& s : m_screens)
+            mine.push_back(boxOf(s.whole));
+        return gardi::Desk(std::move(mine));
+    }
+    // Masadaki gerçek boyuna yakın: iki bilgisayarın ekran ölçeği hesaba katılır. Söylemediyse sıradan bir ekran sayılır.
+    QSize sizeOf(const Key& k) const
+    {
+        const QRect r = QSettings().value(screenKey(k), QRect(0, 96, 1920, 1080)).toRect(); // y: ölçeği (dpi)
+        double mine = 1;
+        for (const Layout::Screen& s : m_screens)
+            if (s.whole.contains(0, 0))
+                mine = s.scale;
+        const double times = mine * 96 / std::max(48, r.top());
+        return {std::max(200, int(r.width() * times)), std::max(200, int(r.height() * times))};
+    }
+    // Ekranların değişmiş olabilir: kayıtlı yere en yakın kenara yapışır
+    gardi::Box placeOf(const Key& k) const
+    {
+        const gardi::Desk mine = desk();
+        const QSize size = sizeOf(k);
+        const QSettings s;
+        QPoint at = s.value(placeKey(k)).toPoint();
+        if (!s.contains(placeKey(k))) {
+            const gardi::Box all = mine.all();
+            at = {s.value(sideKey(k), 1).toInt() < 0 ? all.l - size.width() : all.r, (all.t + all.b - size.height()) / 2};
+        }
+        return mine.snap(boxOf(QRect(at, size)));
+    }
+    int side(const Key& k) const // Gardi'nin çıkacağı kenar; öbür ekran üstte ya da alttaysa ona yakın olan
+    {
+        const gardi::Box b = placeOf(k), all = desk().all();
+        return b.l + b.r < all.l + all.r ? -1 : 1;
+    }
+    QString edgeOf(const Key& k) const // farenin dayanacağı kenar
+    {
+        const gardi::Box b = placeOf(k);
+        for (const Layout::Screen& s : m_screens) {
+            const gardi::Box m = boxOf(s.whole);
+            if (b.t < m.b && b.b > m.t && (b.l == m.r || b.r == m.l))
+                return b.l == m.r ? QStringLiteral("sağ") : QStringLiteral("sol");
+            if (b.l < m.r && b.r > m.l && (b.t == m.b || b.b == m.t))
+                return b.t == m.b ? QStringLiteral("alt") : QStringLiteral("üst");
+        }
+        return QStringLiteral("yan");
+    }
+    void openPlace(const Key& k, ReflexCtx& c)
+    {
+        m_screens = DeskSys::screens();
+        m_placing = k;
+        QList<QRect> mine;
+        for (const Layout::Screen& s : m_screens)
+            mine << s.whole;
+        const gardi::Box b = placeOf(k);
+        c.clearBubble(); // yerine kart açılıyor
+        card(c).showPlace(shortened(nameOf(k), 24), mine, {b.l, b.t, b.r - b.l, b.b - b.t});
+    }
+    void screenOf(const Key& k, const gardi::Act& a) // karşıdan geldi: kendi ekranını söyledi
+    {
+        QSettings().setValue(screenKey(k), QRect(0, a.c, a.a, a.b));
+        steer();
+    }
+    void watchScreens(double dt) // monitör takılıp çıkarılabilir
+    {
+        if ((m_screensT -= dt) > 0)
+            return;
+        m_screensT = 2;
+        const auto same = [](const Layout::Screen& a, const Layout::Screen& b) { return a.whole == b.whole && a.scale == b.scale; };
+        const auto now = DeskSys::screens();
+        if (std::equal(now.begin(), now.end(), m_screens.begin(), m_screens.end(), same))
+            return;
+        m_screens = now;
+        steer();
+    }
 
     void unlinked(const Key& k, Failure f)
     {
@@ -380,6 +464,14 @@ private:
             };
             m_card->onGreeter = [this] { showGreeter(); };
             m_card->onWhere = [this](int i) { where(i); };
+            m_card->onPlaced = [this](const QRect& r) {
+                QSettings().setValue(placeKey(m_placing), r.topLeft());
+                steer();
+            };
+            m_card->onPlaceDone = [this, &c] {
+                if (helmOn(m_placing) && m_reach.count(m_placing))
+                    explain(m_placing, c);
+            };
             m_card->onClose = [this] {
                 if (m_station)
                     m_station->search(false);
@@ -474,7 +566,7 @@ private:
         if (m_oldGreeter == l.key)
             m_oldGreeter.reset();
         QSettings().remove(oldKey(l.key));
-        if (Guest::atLeast(version, 0, 3) && QFileInfo::exists(helmExe())) {
+        if (Guest::atLeast(version, 0, 4) && QFileInfo::exists(helmExe())) {
             m_reach.insert(l.key);
             if (!helmOn(l.key) && QSettings().value(helmAskedKey(l.key)).toInt() < kAsks)
                 m_offerHelm = l.key;
@@ -523,6 +615,7 @@ private:
     {
         if (m_away && m_away->far && m_sent && !m_away->home) // başka bir bilgisayardaydı
             bringBack();
+        m_screens = DeskSys::screens();
         trip->side = side(to);
         trip->where = nameOf(to);
         trip->far = m_ready.count(to) > 0;
@@ -597,17 +690,25 @@ private:
         steer();
         if (!on)
             c.tell(QStringLiteral("Tamam, fare ve klavye hep burada 👌"), 3000);
+        else if (!m_helmFailed && !QSettings().contains(placeKey(k)))
+            openPlace(k, c); // önce nerede durduğunu göster; kapanınca nasıl geçileceğini anlatır
         else if (!m_helmFailed)
-            c.tell(QStringLiteral("Ekranın %1 kenarına dayan, %2 bilgisayarına geç 🖱️\nHemen dönmek için Ctrl+Alt+Esc").arg(side(k) < 0 ? QStringLiteral("sol") : QStringLiteral("sağ"), nameOf(k)), 8000);
+            explain(k, c);
+    }
+    void explain(const Key& k, ReflexCtx& c)
+    {
+        c.tell(QStringLiteral("Ekranın %1 kenarına dayan, %2 bilgisayarına geç 🖱️\nHemen dönmek için Ctrl+Alt+Esc").arg(edgeOf(k), nameOf(k)), 8000);
     }
     // Yardımcı yalnızca açılmış ve bağlı bir bilgisayar varken çalışır
     void steer()
     {
-        std::optional<Key> at[2];
+        if (m_screens.isEmpty())
+            m_screens = DeskSys::screens();
+        std::vector<std::pair<Key, gardi::Box>> all;
         for (const Key& k : m_reach)
-            if (std::optional<Key>& to = at[side(k) < 0 ? 0 : 1]; !to && helmOn(k) && linked(k))
-                to = k;
-        if (!at[0] && !at[1])
+            if (helmOn(k) && linked(k))
+                all.emplace_back(k, placeOf(k));
+        if (all.empty())
             return m_helm->stop();
         if (m_helmFailed)
             return;
@@ -618,7 +719,7 @@ private:
             if (!ok)
                 return helmGone();
         }
-        m_helm->setSides(at[0], at[1]);
+        m_helm->setPlaces(all);
     }
     void helmGone()
     {
@@ -857,7 +958,9 @@ private:
     std::set<Key> m_reach; // bağlı ve faremizi alabilen
     std::optional<Key> m_offerHelm, m_mouseAt;
     QElapsedTimer m_helmSince;
-    double m_mouseT = 0;
+    double m_mouseT = 0, m_screensT = 0;
+    QVector<Layout::Screen> m_screens; // bu bilgisayarın ekranları
+    Key m_placing{};
     bool m_helmFailed = false, m_followed = false, m_followTried = true;
     std::set<Key> m_old; // Karşılayıcı'sı misafir ağırlayamayanlar
     std::shared_ptr<Relay> m_relay = std::make_shared<Relay>();

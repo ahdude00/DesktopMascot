@@ -1,5 +1,6 @@
 #include "LinkCard.h"
 #include "CardKit.h"
+#include "Reach.h"
 #include "Util.h"
 
 #include <QClipboard>
@@ -16,6 +17,7 @@ namespace {
 
 constexpr int kW = 400, kPad = 16, kHead = 64, kFoot = 58, kRow = 48, kMost = 5;
 constexpr int kDigits = 6;
+constexpr int kMap = 232; // ekran yeri sayfasındaki harita
 constexpr double kArm = .35; // saniye; yeni belirmişken basılamaz
 constexpr double kBye = 3.5; // "Eşleştik" yazısının süresi
 
@@ -140,9 +142,19 @@ void LinkCard::showWhere(const QString& what, const QList<Row>& rows, bool canSo
     open(Page::Where, kHead + int(m_rows.size()) * kRow + 14 + kFoot);
 }
 
+void LinkCard::showPlace(const QString& name, const QList<QRect>& mine, const QRect& other)
+{
+    m_title = name;
+    m_mine = mine;
+    m_other = other;
+    m_carried.reset();
+    open(Page::Place, kHead + kMap + 30 + kFoot);
+}
+
 void LinkCard::close()
 {
     m_open = m_drag = false;
+    m_carried.reset();
     m_code.clear();
     hide();
 }
@@ -150,6 +162,8 @@ void LinkCard::close()
 void LinkCard::dismiss()
 {
     close();
+    if (m_page == Page::Place && onPlaceDone)
+        return onPlaceDone();
     if (onClose)
         onClose();
 }
@@ -160,6 +174,7 @@ void LinkCard::setHeld(bool on)
         return;
     m_held = on;
     m_drag = false;
+    m_carried.reset();
     if (!m_open)
         return;
     m_age = 0;
@@ -173,7 +188,7 @@ void LinkCard::tick(double dt)
     m_age += dt;
     if (m_page == Page::Done && m_age > kBye && !underMouse())
         close();
-    else if (m_page != Page::Where)
+    else if (m_page != Page::Where && m_page != Page::Place)
         update(); // arama noktaları, imleç
 }
 
@@ -202,7 +217,29 @@ QString LinkCard::rightText() const
 {
     if (m_page == Page::Search)
         return m_wide ? QString() : QStringLiteral("Bütün ağlarda ara");
-    return m_page == Page::Where ? QStringLiteral("Vazgeç") : QString();
+    return m_page == Page::Where ? QStringLiteral("Vazgeç") : m_page == Page::Place ? QStringLiteral("Tamam") : QString();
+}
+
+// Kendi ekranlarının çevresinde dört yana da birer ekranlık yer: sürüklerken ölçek değişmez
+QRectF LinkCard::onMap(const QRectF& r) const
+{
+    QRect all;
+    for (const QRect& m : m_mine)
+        all |= m;
+    const QRectF world = QRectF(all).adjusted(-m_other.width(), -m_other.height(), m_other.width(), m_other.height());
+    const QRectF map(kPad, kHead, width() - 2.0 * kPad, kMap);
+    const double k = std::min((map.width() - 12) / std::max(1.0, world.width()), (map.height() - 12) / std::max(1.0, world.height()));
+    return {map.center() + (r.topLeft() - world.center()) * k, r.size() * k};
+}
+
+QRect LinkCard::snapped(const QRectF& r) const
+{
+    std::vector<gardi::Box> mine;
+    for (const QRect& m : m_mine)
+        mine.push_back({m.left(), m.top(), m.left() + m.width(), m.top() + m.height()});
+    const QRect at(r.topLeft().toPoint(), m_other.size());
+    const gardi::Box b = gardi::Desk(std::move(mine)).snap({at.left(), at.top(), at.left() + at.width(), at.top() + at.height()});
+    return {b.l, b.t, b.r - b.l, b.b - b.t};
 }
 
 int LinkCard::spotAt(QPointF p) const
@@ -222,13 +259,33 @@ int LinkCard::spotAt(QPointF p) const
 
 // ---------------------------------------------------------------- fare ve klavye
 
+void LinkCard::mouseReleaseEvent(QMouseEvent*)
+{
+    m_drag = false;
+    if (!m_carried)
+        return;
+    m_other = snapped(*m_carried);
+    m_carried.reset();
+    update();
+    if (onPlaced)
+        onPlaced(m_other);
+}
+
 void LinkCard::mouseMoveEvent(QMouseEvent* e)
 {
+    if (m_carried) {
+        const double k = onMap(m_other).width() / std::max(1, m_other.width());
+        m_carried->moveTopLeft(QPointF(m_other.topLeft()) + (e->position() - m_grab) / k);
+        update();
+        return;
+    }
     if (m_drag) {
         move((e->globalPosition() - m_dragOff).toPoint());
         return;
     }
     const int h = spotAt(e->position());
+    if (m_page == Page::Place && h == Nothing)
+        setCursor(onMap(m_other).contains(e->position()) ? Qt::OpenHandCursor : Qt::ArrowCursor);
     if (h == m_hover)
         return;
     m_hover = h;
@@ -251,7 +308,7 @@ void LinkCard::mousePressEvent(QMouseEvent* e)
         if (f)
             f(a...);
     };
-    if (i == Close || (i == Right && m_page == Page::Where)) {
+    if (i == Close || (i == Right && (m_page == Page::Where || m_page == Page::Place))) {
         dismiss();
     } else if (i == Left && m_page == Page::Search) {
         call(onGreeter);
@@ -265,6 +322,11 @@ void LinkCard::mousePressEvent(QMouseEvent* e)
     } else if (i >= 0) {
         close();
         call(onWhere, i);
+    } else if (m_page == Page::Place && onMap(m_other).contains(e->position())) {
+        m_carried = QRectF(m_other);
+        m_grab = e->position();
+        setCursor(Qt::ClosedHandCursor);
+        update();
     } else if (e->position().y() < kHead) {
         m_drag = true;
         m_dragOff = e->globalPosition() - QPointF(pos());
@@ -302,6 +364,51 @@ void LinkCard::keyPressEvent(QKeyEvent* e)
 
 // ---------------------------------------------------------------- çizim
 
+void LinkCard::paintPlace(QPainter& p) const
+{
+    const QRectF map(kPad, kHead, width() - 2.0 * kPad, kMap);
+    p.setPen(Qt::NoPen);
+    p.setBrush(kPanel);
+    p.drawRoundedRect(map, 10, 10);
+    const auto screen = [&](const QRectF& r, const QColor& c, const QString& text) {
+        p.setPen(QPen(kOutline, 1.8));
+        p.setBrush(c);
+        p.drawRoundedRect(r.adjusted(1.5, 1.5, -1.5, -1.5), 4, 4);
+        p.setFont(fontOf(12, QFont::DemiBold));
+        p.setPen(kInk);
+        const QRectF in = r.adjusted(5, 2, -5, -2);
+        const QFontMetricsF fm(p.font());
+        if (fm.boundingRect(in, Qt::TextWordWrap, text).height() <= in.height() && fm.horizontalAdvance(text) <= in.width() * 1.9 && text.contains(QLatin1Char(' ')))
+            p.drawText(in, Qt::AlignCenter | Qt::TextWordWrap, text);
+        else
+            line(p, in, text, Qt::AlignHCenter);
+    };
+    for (int i = 0; i < int(m_mine.size()); ++i)
+        screen(onMap(m_mine[i]), QColor(0x9F, 0xD8, 0xF5), m_mine.size() > 1 ? QStringLiteral("Bu %1").arg(i + 1) : QStringLiteral("Bu bilgisayar"));
+    const QRect to = m_carried ? snapped(*m_carried) : m_other;
+    if (m_carried) { // bırakınca duracağı yer
+        p.setPen(QPen(kAmber, 2, Qt::DashLine));
+        p.setBrush(QColor(0xFF, 0xF1, 0xD6));
+        p.drawRoundedRect(onMap(to).adjusted(1.5, 1.5, -1.5, -1.5), 4, 4);
+        p.setOpacity(.8);
+        screen(onMap(*m_carried), kAmber, m_title);
+        p.setOpacity(1);
+    } else {
+        screen(onMap(to), kAmber, m_title);
+    }
+    // Farenin geçeceği yer: iki ekranın değdiği kenar
+    p.setPen(QPen(kGreen, 5, Qt::SolidLine, Qt::RoundCap));
+    for (const QRect& m : m_mine) {
+        const int l = std::max(m.left(), to.left()), r = std::min(m.left() + m.width(), to.left() + to.width());
+        const int t = std::max(m.top(), to.top()), b = std::min(m.top() + m.height(), to.top() + to.height());
+        if ((l == r && b > t) || (t == b && r > l)) {
+            const QRectF e = onMap(QRectF(l, t, r - l, b - t));
+            const QPointF in = l == r ? QPointF(0, 4) : QPointF(4, 0);
+            p.drawLine(e.topLeft() + in, e.bottomRight() - in);
+        }
+    }
+}
+
 void LinkCard::paintEvent(QPaintEvent*)
 {
     QPainter p(this);
@@ -333,6 +440,14 @@ void LinkCard::paintEvent(QPaintEvent*)
         line(p, head, m_title);
         small();
         line(p, sub, m_canSort ? QStringLiteral("Götüreyim mi, düzenleyeyim mi?") : QStringLiteral("Hangi bilgisayara götüreyim?"));
+        break;
+    case Page::Place:
+        line(p, head, QStringLiteral("%1 nerede duruyor?").arg(m_title));
+        small();
+        line(p, sub, QStringLiteral("Sarı ekranı masandaki yerine sürükle"));
+        paintPlace(p);
+        small();
+        p.drawText(QRectF(kPad, kHead + kMap + 6, width() - 2 * kPad, 18), Qt::AlignCenter, QStringLiteral("Fare yeşil çizgiden geçer"));
         break;
     case Page::Code: {
         line(p, head, m_title);

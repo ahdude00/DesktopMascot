@@ -255,6 +255,13 @@ Layout::World look(bool limits, const QString& only)
     return l.world;
 }
 
+QVector<Layout::Screen> screens()
+{
+    Look l;
+    EnumDisplayMonitors(nullptr, nullptr, collectMonitor, reinterpret_cast<LPARAM>(&l));
+    return l.world.screens;
+}
+
 std::optional<Spot> spot(quintptr id, quint32 thread)
 {
     const HWND h = hwndOf(id);
