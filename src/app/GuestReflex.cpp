@@ -6,13 +6,15 @@
 #include "PlayCore.h"
 #include "Reflex.h"
 
+#include <QDir>
 #include <QFileInfo>
 #include <algorithm>
 #include <utility>
 
 namespace {
 
-// Misafirken tek huyu: çağrılınca gelir, getirdiğini verir, işi bitince ya da istenince gider. Gitmişken görünmez.
+// Misafirken tek huyu: çağrılınca gelir, getirdiğini verir, üstüne bırakılanı alıp ana bilgisayara götürür, işi bitince ya da
+// istenince gider. Gitmişken görünmez.
 class GuestReflex final : public Reflex {
 public:
     QString id() const override { return QStringLiteral("misafir"); }
@@ -62,7 +64,7 @@ public:
             }
             if (m_stay) {
                 if (!std::exchange(m_greeted, true))
-                    c.tell(QStringLiteral("Geldim! 👋 Göndermek için üstüme tıkla"), 4000);
+                    c.tell(m_carries ? QStringLiteral("Geldim! 👋 Üstüme dosya bırakırsan ana bilgisayara götürürüm") : QStringLiteral("Geldim! 👋 Dönmem için üstüme tıkla"), 4000);
                 break;
             }
             c.hold(); // kalmaya gelmedi: kendi kendine oyuna dalmaz
@@ -70,7 +72,7 @@ public:
                 leave();
             break;
         case St::Leaving:
-            if (c.play([side = m_side](Playground* pg) { return makeLeaving(pg, side); }, [this, &c](bool) {
+            if (c.play([side = m_side, parcel = !m_bring.isEmpty()](Playground* pg) { return makeLeaving(pg, side, parcel); }, [this, &c](bool) {
                     if (m_st == St::Going)
                         gone(c, "gitti");
                 }))
@@ -128,7 +130,40 @@ private:
                 leave();
         } else if (op == QLatin1String("paket")) {
             got(o);
+        } else if (op == QLatin1String("yapabilir")) {
+            m_carries = o.value(QLatin1String("gotur")).toBool();
+            c.pet().taker = [this, &c](const QStringList& paths) { return take(paths, c); };
+            c.pet().setOffers(this, m_carries);
+        } else if (op == QLatin1String("yolda")) {
+            m_waiting = false;
+            const QString name = o.value(QLatin1String("ad")).toString().left(200);
+            const int more = o.value(QLatin1String("cok")).toInt();
+            if (name.isEmpty()) {
+                c.tell(QStringLiteral("İçinde götürebileceğim bir şey bulamadım 🤔"), 4000);
+                return;
+            }
+            m_bring = more > 0 ? QStringLiteral("%1 ve %2 öğe daha").arg(name).arg(more) : name;
+            leave();
         }
+    }
+
+    bool take(const QStringList& paths, ReflexCtx& c) // üstüne bırakıldı: dosyayı Karşılayıcı gönderir, o paketi taşır
+    {
+        if (m_st != St::Here || m_waiting || m_leave)
+            return false;
+        int n = 0;
+        for (const QString& p : paths)
+            if (p.toUtf8().size() < 8000) { // bir satıra sığmalı
+                Guest::command(QStringLiteral("!yol ") + QDir::toNativeSeparators(p));
+                ++n;
+            }
+        if (!n)
+            return false;
+        Guest::command(QStringLiteral("!gonder"));
+        m_waiting = true; // büyük klasöre bakmak sürebilir
+        m_t = 0;
+        c.clearBubble();
+        return true;
     }
 
     void got(const QJsonObject& o)
@@ -161,8 +196,12 @@ private:
         m_st = St::Out;
         m_line.clear();
         m_parcel.clear();
+        m_waiting = false;
         c.absent(true);
-        Guest::say(Guest::op(why));
+        QJsonObject o = Guest::op(why);
+        if (!m_bring.isEmpty())
+            o[QStringLiteral("paket")] = std::exchange(m_bring, {});
+        Guest::say(o);
     }
     void reveal()
     {
@@ -173,7 +212,9 @@ private:
 
     St m_st = St::Out;
     int m_side = 1;
-    bool m_met = false, m_stay = false, m_greeted = false, m_waiting = false, m_leave = false; // m_waiting: getirdiği daha inmedi
+    bool m_met = false, m_stay = false, m_greeted = false, m_waiting = false, m_leave = false; // m_waiting: getirdiği daha inmedi ya da verdiğine bakılıyor
+    bool m_carries = false; // buradaki Karşılayıcı gönderebiliyor
+    QString m_bring;        // ana bilgisayara götürdüğü
     QString m_parcel, m_line, m_early, m_got;
     double m_t = 0, m_gotT = 0, m_earlyT = 0;
 };

@@ -721,8 +721,10 @@ private:
         } else if (m_away && m_awayTo == from) {
             if (op == QLatin1String("geldim"))
                 m_arrived = true;
-            else if ((m_arrived && op == QLatin1String("gitti")) || op == QLatin1String("olmaz"))
+            else if ((m_arrived && op == QLatin1String("gitti")) || op == QLatin1String("olmaz")) {
+                m_away->bring = !o.value(QLatin1String("paket")).toString().isEmpty(); // orada üstüne bir şey bırakıldı
                 m_away->home = true;
+            }
         }
     }
 
@@ -786,6 +788,10 @@ private:
             return;
         if (m_away->far && m_sent && !m_away->home && !whole)
             bringBack();
+        if (m_away->bring && m_mouseAt == m_awayTo) { // fare hâlâ orada: paketi bırakıp yanına döner
+            m_followTried = false;
+            m_mouseT = -5;
+        }
         m_away.reset();
         m_followed = false;
     }
@@ -1049,14 +1055,19 @@ private:
 
     void arrived(const gardi::Progress& p, const Outcome& o)
     {
-        if (o.places.empty())
+        if (o.places.empty()) {
+            if (o.how == Outcome::NoSpace)
+                m_line = QStringLiteral("%1 bilgisayarından “%2” geliyordu ama burada yer yok 😕").arg(nameOf(p.peer), shortened(qs(p.name), 30));
+            else if (o.how == Outcome::Failed)
+                m_line = QStringLiteral("%1 bilgisayarından “%2” gelemedi 😕 Orada, yerinde duruyor").arg(nameOf(p.peer), shortened(qs(p.name), 30));
             return;
+        }
         m_got = qs(gardi::utf8(o.places.front()));
         m_gotT = kGot;
         const QString name = shortened(qs(p.name), 30);
         m_line = (p.items > 1 ? QStringLiteral("%1 bilgisayarından “%2” ve %3 öğe daha geldi 📦").arg(nameOf(p.peer), name).arg(p.items - 1)
                               : QStringLiteral("%1 bilgisayarından “%2” geldi 📦").arg(nameOf(p.peer), name))
-            + QStringLiteral("\nTıklarsan açarım");
+            + (o.missedCount ? QStringLiteral(", ama %1 dosya eksik").arg(o.missedCount) : QString()) + QStringLiteral("\nTıklayıp Gelenler dersen açarım");
     }
 
     ReflexCtx* m_c = nullptr;

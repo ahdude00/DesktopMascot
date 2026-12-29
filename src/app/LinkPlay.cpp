@@ -143,6 +143,40 @@ protected:
         p.restore();
     }
 
+    static constexpr double kDown = .55, kPop = 1.25, kUnpacked = kPop + .7; // paketin yere varması, açılması, bitişi
+    void unpacking(int side, double dt) // m_t: bırakmaya başlayalı
+    {
+        hold(m_t < .25 ? 1 : 0, dt);
+        pet->glance({-side * .7, .6}, .2);
+        if (m_t - dt < kDown && m_t >= kDown)
+            sfx(Sound::Fx::Bop, 1.1, .8);
+        if (m_t - dt < kPop && m_t >= kPop) {
+            sfx(Sound::Fx::Tada);
+            robot().wave(1.4);
+        }
+    }
+    void unpack(QPainter& p, int side) const
+    {
+        // Kucağından yana, yere: küçük bir sıçramayla
+        const double u = smooth((m_t - .1) / (kDown - .1)), gone = smooth((m_t - kPop) / .5);
+        p.save();
+        const Robot& r = pet->robot();
+        const double mouth = animal() ? r.character().grip(r).x() + r.beast.turn * 6 : 0;
+        p.translate(m_x + (mouth * (1 - u) - side * 105 * u) * S, m_G);
+        p.scale(S, S);
+        p.setOpacity(1 - gone);
+        const double from = animal() ? r.character().grip(r).y() + 52 : -22;
+        p.translate(0, from * (1 - u) - 70 * std::sin(u * kPi) - 40 * gone);
+        paintParcel(p, .92 + .35 * gone);
+        p.setPen(roundPen(QColor(0xFF, 0xB0, 0x2E), 4));
+        for (int i = 0; gone > 0 && i < 8; ++i) { // açılırken saçılan ışıklar
+            const double a = kPi * (i + .5) / 8;
+            const QPointF d(-std::cos(a), -std::sin(a));
+            p.drawLine(QPointF(0, -26) + d * (34 + 46 * gone), QPointF(0, -26) + d * (46 + 58 * gone));
+        }
+        p.restore();
+    }
+
     PropWindow* m_win = nullptr;
     QRect m_area;
     bool m_cut = false;
@@ -219,8 +253,16 @@ public:
             }
             break;
         case St::Back:
-            hold(0, dt);
-            if (walk(-m_trip->side, dt, m_home, far))
+            hold(m_trip->bring ? 1 : 0, dt);
+            if (walk(-m_trip->side, dt, m_home, far)) {
+                if (!m_trip->bring)
+                    return finish();
+                enter(St::Put);
+            }
+            break;
+        case St::Put:
+            unpacking(m_trip->side, dt);
+            if (m_t > kUnpacked)
                 return finish();
             break;
         case St::Off:
@@ -234,7 +276,7 @@ public:
     }
 
 private:
-    enum class St { Take, Go, Away, Back, Off };
+    enum class St { Take, Go, Away, Back, Put, Off };
     static constexpr double kPatience = 20; // orada görünmüyorsa bundan uzun bekletmez, döner
 
     void enter(St s)
@@ -258,7 +300,9 @@ private:
         if (m_st == St::Away)
             return tag(p);
         figure(p);
-        if (m_st != St::Back && !m_trip->name.isEmpty())
+        if (m_st == St::Put)
+            unpack(p, m_trip->side);
+        else if (m_st == St::Back ? m_trip->bring : !m_trip->name.isEmpty())
             carried(p, m_st == St::Take ? 1 - std::min(1.0, m_t * m_t / (kDrop * kDrop)) : 0);
     }
 
@@ -339,17 +383,11 @@ public:
                 sfx(Sound::Fx::Hi);
             }
         } else {
-            hold(m_parcel && m_t < .25 ? 1 : 0, dt);
-            if (m_parcel) {
-                pet->glance({-m_side * .7, .6}, .2);
-                if (m_t - dt < kDown && m_t >= kDown)
-                    sfx(Sound::Fx::Bop, 1.1, .8);
-                if (m_t - dt < kPop && m_t >= kPop) {
-                    sfx(Sound::Fx::Tada);
-                    robot().wave(1.4);
-                }
-            }
-            if (m_t > (m_parcel ? kPop + .7 : .5)) {
+            if (m_parcel)
+                unpacking(m_side, dt);
+            else
+                hold(0, dt);
+            if (m_t > (m_parcel ? kUnpacked : .5)) {
                 land();
                 m_st = St::Off;
                 return;
@@ -361,7 +399,6 @@ public:
 
 private:
     enum class St { Come, Put, Off };
-    static constexpr double kDown = .55, kPop = 1.25; // yere varması, açılması
 
     void paint(QPainter& p) const override
     {
@@ -372,24 +409,7 @@ private:
             return;
         if (m_st == St::Come)
             return carried(p);
-        // Kucağından yana, yere: küçük bir sıçramayla
-        const double u = smooth((m_t - .1) / (kDown - .1)), gone = smooth((m_t - kPop) / .5);
-        p.save();
-        const Robot& r = pet->robot();
-        const double mouth = animal() ? r.character().grip(r).x() + r.beast.turn * 6 : 0;
-        p.translate(m_x + (mouth * (1 - u) - m_side * 105 * u) * S, m_G);
-        p.scale(S, S);
-        p.setOpacity(1 - gone);
-        const double from = animal() ? r.character().grip(r).y() + 52 : -22;
-        p.translate(0, from * (1 - u) - 70 * std::sin(u * kPi) - 40 * gone);
-        paintParcel(p, .92 + .35 * gone);
-        p.setPen(roundPen(QColor(0xFF, 0xB0, 0x2E), 4));
-        for (int i = 0; gone > 0 && i < 8; ++i) { // açılırken saçılan ışıklar
-            const double a = kPi * (i + .5) / 8;
-            const QPointF d(-std::cos(a), -std::sin(a));
-            p.drawLine(QPointF(0, -26) + d * (34 + 46 * gone), QPointF(0, -26) + d * (46 + 58 * gone));
-        }
-        p.restore();
+        unpack(p, m_side);
     }
 
     const int m_side;
@@ -400,8 +420,8 @@ private:
 
 class Leaving final : public Walker {
 public:
-    Leaving(Playground* pg, int side)
-        : Walker(pg), m_side(side)
+    Leaving(Playground* pg, int side, bool parcel)
+        : Walker(pg), m_side(side), m_parcel(parcel)
     {
     }
 
@@ -412,7 +432,10 @@ public:
         m_area = pet->screenArea();
         open(clampd(fx(), m_area.left() + 60 * S, m_area.right() - 60 * S));
         m_from = m_x;
-        robot().wave(1.3);
+        if (m_parcel)
+            sfx(Sound::Fx::Sprout, 1.1, .8);
+        else
+            robot().wave(1.3);
         return true;
     }
     bool done() const override { return m_off; }
@@ -421,7 +444,12 @@ public:
         if (m_off)
             return;
         m_t += dt;
-        if (m_cut || (m_t > .7 && walk(m_side, dt, outside(m_side), std::abs(outside(m_side) - m_from)))) {
+        hold(m_parcel ? smooth((m_t - .1) / .3) : 0, dt);
+        if (m_parcel && m_t - dt < kDrop && m_t >= kDrop) {
+            robot().squashImpulse(3.5);
+            sfx(Sound::Fx::Pop, .8);
+        }
+        if (m_cut || (m_t > (m_parcel ? 1 : .7) && walk(m_side, dt, outside(m_side), std::abs(outside(m_side) - m_from)))) {
             // Yere konmaz: bir sonraki gelişinde buradan başlar, o zamana kadar gizlidir
             robot().walking = 0;
             m_win->want(false);
@@ -433,9 +461,15 @@ public:
     }
 
 private:
-    void paint(QPainter& p) const override { figure(p); }
+    void paint(QPainter& p) const override
+    {
+        figure(p);
+        if (m_parcel)
+            carried(p, 1 - std::min(1.0, m_t * m_t / (kDrop * kDrop)));
+    }
 
     const int m_side;
+    const bool m_parcel;
     double m_from = 0;
     bool m_off = false;
 };
@@ -444,4 +478,4 @@ private:
 
 std::unique_ptr<Playground::Activity> makeTrip(Playground* pg, std::shared_ptr<Trip> trip) { return std::make_unique<Going>(pg, std::move(trip)); }
 std::unique_ptr<Playground::Activity> makeArrival(Playground* pg, int side, bool parcel) { return std::make_unique<Arrival>(pg, side, parcel); }
-std::unique_ptr<Playground::Activity> makeLeaving(Playground* pg, int side) { return std::make_unique<Leaving>(pg, side); }
+std::unique_ptr<Playground::Activity> makeLeaving(Playground* pg, int side, bool parcel) { return std::make_unique<Leaving>(pg, side, parcel); }

@@ -14,7 +14,10 @@ class Character;
 //   ana -> misafir  {"op":"gel","kim":"porsuk","yan":-1,"paket":"Tatil","kal":false}   hangi kenardan, elinde ne var, kalacak mı
 //                   {"op":"don","hemen":true}
 //   Karşılayıcı     {"op":"paket","sonuc":0,"eksik":0,"ad":"Tatil","yer":"C:/…"}       dosya geldi
-//   misafir -> ana  {"op":"hazir"}  {"op":"geldim"}  {"op":"olmaz"}  {"op":"gitti"}
+//                   {"op":"yapabilir","gotur":true}                                  üstüne bırakılanı gönderebilir
+//                   {"op":"yolda","ad":"Tatil","cok":0}                             bırakılan yola çıktı; ad boşsa verilecek bir şey yok
+//   misafir -> Karşılayıcı  !yol C:/…  (her öğe için), sonra !gonder
+//   misafir -> ana  {"op":"hazir"}  {"op":"geldim"}  {"op":"olmaz"}  {"op":"gitti","paket":"Tatil"}   paket: getirdiği
 namespace Guest {
 
 bool active();        // bu süreç misafir
@@ -24,6 +27,7 @@ extern std::function<void(const QString&)> become; // karakteri değiştirir; Br
 // Girişten okur; satırlar ana iş parçacığında gelir. Giriş kapanınca (Karşılayıcı gitti, kablo çıktı) program biter.
 void listen(std::function<void(const QJsonObject&)> hear);
 void say(const QJsonObject& line);
+void command(const QString& line); // Karşılayıcı'ya, "!" ile başlar: öbür bilgisayara geçmez
 QJsonObject op(const char* name);
 
 // ---- ana bilgisayarda: öbürüne gidecek program

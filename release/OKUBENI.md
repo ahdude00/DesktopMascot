@@ -65,6 +65,12 @@ gelen dosyayı gösterir. Yanında dursun istersen aynı kartta **Gardi oraya gi
 çağırmak için ekranın kenarındaki etikete ya da orada Gardi'ye tıklayıp **Dön**'e bas. Kablo çıkarsa kendisi buraya döner; aynı
 anda iki Gardi olmaz.
 
+**Öbür bilgisayardan buraya da gönderirsin.** Gelenler bu bilgisayarın **İndirilenler\Gardi** klasörüne konur. Üç yolu var:
+
+- Gardi oradayken dosyayı ya da klasörü üstüne bırak: paketi alıp buraya getirir.
+- Orada dosyaya sağ tıkla, **Gönder > Gardi (ana bilgisayara)** de. Windows 11'de önce **Diğer seçenekleri göster**'e bas.
+- Karşılayıcı'nın penceresine bırak.
+
 **Fare ve klavye de geçer.** Gardi bağlanınca sorar; sonradan **Bilgisayar** kartındaki **Fare ve klavye** anahtarından
 açıp kapatabilirsin. Ekranın öbür bilgisayardan yana olan kenarına kısaca dayan, imleç oraya geçer. Karşı kenara
 dayanınca geri gelir. Orada biraz kalırsan Gardi de peşinden gider.
