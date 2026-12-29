@@ -69,6 +69,9 @@ anda iki Gardi olmaz.
 satırından açıp kapatabilirsin. Ekranın öbür bilgisayardan yana olan kenarına kısaca dayan, imleç oraya geçer. Karşı kenara
 dayanınca geri gelir. Orada biraz kalırsan Gardi de peşinden gider.
 
+- **Kopyaladıkların da seninle geçer:** burada kopyala, oraya geç, yapıştır; dönerken de aynısı. Metin, biçimli metin ve resim
+  gider. Kopyaladığın dosyalar gitmez, onları Gardi'nin üstüne bırak. Parola yöneticilerinin gizli işaretledikleri de gitmez.
+  İstemezsen **Kendiliğinden yaptıkları > Öbür bilgisayar** menüsünden kapat.
 - **Ctrl+Alt+Esc** her durumda hemen geri getirir. Kablo çıkınca ve ekran kilitlenince de kendiliğinden döner.
 - Tam ekran oyunda ve sunumda, bir şeyi sürüklerken ve ekranın köşelerinde geçmez.
 - Orada yönetici olarak açılmış pencerelere ve Windows'un izin ekranına uzanamaz; onları o bilgisayarın kendi faresiyle kullan.

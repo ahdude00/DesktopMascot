@@ -1,4 +1,5 @@
 #include "Character.h"
+#include "Clip.h"
 #include "DeskSys.h"
 #include "FileSys.h"
 #include "Guest.h"
@@ -74,6 +75,7 @@ public:
         }
         m_relay->close();
         m_helm->stop();
+        m_clip.reset(); // süren gönderme yarıda kalır
         m_station.reset(); // bağlantıya güle güle der, en çok bir iki saniye sürer
     }
     QString id() const override { return QStringLiteral("baglanti"); }
@@ -167,6 +169,8 @@ public:
             }
             if (m_reach.count(key))
                 line(QStringLiteral("    Fare ve klavye kenardan oraya geçsin"), [this, key, &c] { setHelm(key, !helmOn(key), c); }, true, helmOn(key));
+            if (m_reach.count(key) && helmOn(key))
+                line(QStringLiteral("    Kopyaladıklarım da fareyle geçsin"), [this, key] { setClip(key, !clipOn(key)); }, true, clipOn(key));
             if (m_old.count(key))
                 line(QStringLiteral("    Karşılayıcı'yı yenile"), [this, key] { order(key, {greeter()}); }, linked(key));
             line(QStringLiteral("    Unut"), [this, key, &c] {
@@ -279,6 +283,12 @@ private:
             if (title == "gardi")
                 r->post([this, k, b] { heard(k, QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char*>(b.data()), qsizetype(b.size()))).object()); });
         };
+        e.clip = [this, r](const Key& k, gardi::Bytes all) {
+            r->post([this, k, all = std::move(all)]() mutable {
+                if (m_clip && clipOn(k))
+                    m_clip->take(k, std::move(all));
+            });
+        };
         e.input = [this, r, h = m_helm](const Key& k, const std::string& line) {
             if (const auto a = gardi::readAct(line); a && a->what == gardi::Act::Screen)
                 r->post([this, k, a = *a] { screenOf(k, a); });
@@ -301,6 +311,7 @@ private:
         if (m_away)
             m_away->home = m_away->done = true;
         m_helm->stop();
+        m_clip.reset();
         m_reach.clear();
         m_offerHelm.reset();
         m_oldGreeter.reset();
@@ -566,7 +577,7 @@ private:
         if (m_oldGreeter == l.key)
             m_oldGreeter.reset();
         QSettings().remove(oldKey(l.key));
-        if (Guest::atLeast(version, 0, 4) && QFileInfo::exists(helmExe())) {
+        if (Guest::atLeast(version, 0, 5) && QFileInfo::exists(helmExe())) {
             m_reach.insert(l.key);
             if (!helmOn(l.key) && QSettings().value(helmAskedKey(l.key)).toInt() < kAsks)
                 m_offerHelm = l.key;
@@ -731,10 +742,28 @@ private:
         }
         steer();
     }
+    static QString clipKey(const Key& k) { return QStringLiteral("baglanti/pano/") + qs(gardi::hex(k.data(), 8)); }
+    static bool clipOn(const Key& k) { return QSettings().value(clipKey(k), true).toBool(); }
+    void setClip(const Key& k, bool on) { QSettings().setValue(clipKey(k), on); }
+    // Fareyle birlikte kopyalanan da geçer: giderken buradaki oraya, dönerken oradaki buraya
+    void carryClip(const std::optional<Key>& from, const std::optional<Key>& to)
+    {
+        if (!m_station)
+            return;
+        if (!m_clip)
+            m_clip = std::make_unique<gardi::Clip>();
+        if (from && clipOn(*from) && linked(*from)) {
+            m_clip->expect(*from);
+            m_station->input(*from, gardi::write({gardi::Act::Clip}));
+        }
+        if (to && clipOn(*to))
+            m_clip->offer(*to, [s = m_station, k = *to](const gardi::Bytes& all, const std::atomic<bool>& cancel) { return s->clip(k, all, cancel); });
+    }
     void moved(const std::optional<Key>& to)
     {
         if (m_mouseAt == to)
             return;
+        carryClip(m_mouseAt, to);
         m_mouseAt = to;
         m_mouseT = 0;
         m_followTried = false;
@@ -955,6 +984,7 @@ private:
     Job<std::optional<Guest::Pack>> m_packing;
     std::optional<Key> m_oldGreeter;
     std::shared_ptr<Helm> m_helm = std::make_shared<Helm>(); // bağlantı, bizden sonra da bir an yaşayabilir
+    std::unique_ptr<gardi::Clip> m_clip; // fare ilk geçince
     std::set<Key> m_reach; // bağlı ve faremizi alabilen
     std::optional<Key> m_offerHelm, m_mouseAt;
     QElapsedTimer m_helmSince;
