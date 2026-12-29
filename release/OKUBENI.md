@@ -40,6 +40,47 @@ gösterir; sen **Düzenle** demeden hiçbir dosyaya dokunmaz. Kartın üstünden
 Beğenmezsen 10 dakika içinde Gardi'ye tıklayıp **Eski yerine** dersin; sonra da sağ tık menüsünden geri alabilirsin. Alt
 klasörlere dokunmaz. Yazılım projelerini, program ve Windows klasörlerini, USB'deki ve ağdaki klasörleri düzenlemez.
 
+## Öbür bilgisayara dosya götürme
+
+İki bilgisayarı bir Ethernet kablosuyla birbirine bağla. Bu bilgisayarda yönetici izni ya da IP ayarı gerekmez.
+
+1. Sağ tık menüsünden **Bilgisayar ekle…** de, **Karşılayıcı'yı göster**'e bas. Açılan klasördeki `Karsilayici.exe`'yi bir
+   bellekle öbür bilgisayara taşı.
+2. Orada çift tıkla, **Başla** de, Windows'un sorusunu onayla. Ekranda altı haneli bir kod çıkar.
+3. Gardi'nin kartında o bilgisayarı seç, kodu yaz. Bu bir kez yapılır; sonra kabloyu takman yeter.
+
+Artık üstüne bıraktığın dosyayı kucağına alıp ekranın kenarından çıkar, öbür bilgisayarın **İndirilenler\Gardi** klasörüne
+götürür. Klasör bırakırsan götürmesini mi, düzenlemesini mi istediğini sorar. Kablo takılı değilse aklında tutar, takılınca
+götürür; Gardi'yi kapatırsan unutur. Kablo yolda çıkarsa kaldığı yerden sürer. Senin dosyan yerinde kalır, orada aynı adda
+bir şey varsa üstüne yazılmaz.
+
+Öbür bilgisayarın ekranı nerede duruyorsa **Kendiliğinden yaptıkları > Öbür bilgisayar > Ekranının yerini ayarla…** ile göster:
+küçük resmini sağına, soluna, üstüne ya da altına sürükle. Gardi o yandan çıkar, fare de tam oradan geçer. Aynı menüden
+bilgisayarı unutturabilirsin de. Dosyalar şifreli gider, internete çıkmaz. Gardi yalnızca doğrudan kabloya bakar; şirket ya da
+ev ağına ancak **Bütün ağlarda ara** dersen sorar.
+
+**Gardi oraya da uğrar.** Eşleştikten sonra kendi programını kablodan öbür bilgisayara yollar; orada bir şey kurman gerekmez.
+Hazır olunca götürdüğü dosyayla buradan çıkıp öbür ekranda belirir, dosyayı bırakır ve döner. Üstüne tıklayıp **Aç** dersen
+gelen dosyayı gösterir. Yanında dursun istersen **Kendiliğinden yaptıkları > Öbür bilgisayar > Gardi oraya gitsin** de. Geri
+çağırmak için ekranın kenarındaki etikete ya da orada Gardi'ye tıklayıp **Dön**'e bas. Kablo çıkarsa kendisi buraya döner; aynı
+anda iki Gardi olmaz.
+
+**Fare ve klavye de geçer.** Gardi bağlanınca sorar; sonradan sağ tık menüsündeki **Fareyi ve klavyeyi öbür ekrana da geçir**
+satırından açıp kapatabilirsin. Ekranın öbür bilgisayardan yana olan kenarına kısaca dayan, imleç oraya geçer. Karşı kenara
+dayanınca geri gelir. Orada biraz kalırsan Gardi de peşinden gider.
+
+- **Ctrl+Alt+Esc** her durumda hemen geri getirir. Kablo çıkınca ve ekran kilitlenince de kendiliğinden döner.
+- Tam ekran oyunda ve sunumda, bir şeyi sürüklerken ve ekranın köşelerinde geçmez.
+- Orada yönetici olarak açılmış pencerelere ve Windows'un izin ekranına uzanamaz; onları o bilgisayarın kendi faresiyle kullan.
+- Bunu ayrı bir program yapar (`GardiKumanda.exe`) ve yalnızca bu özellik açıkken çalışır. Tuşların hiçbir yere kaydedilmez.
+  Güvenlik programları tuşları dinleyen programlara temkinli davranır, uyarı verebilir.
+
+Eşleşmek, bu bilgisayardaki Gardi'ye öbür bilgisayarda çalışma ve onu kullanma izni verir: yalnızca kendi bilgisayarlarını eşleştir.
+
+Eski bir Karşılayıcı kullanıyorsan Gardi yenisini götürmeyi teklif eder. Yeni dosyaya orada bir kez çift tıklaman yeter.
+
+Öbür bilgisayardaki Karşılayıcı'yı kaldırmak için penceresindeki **Kaldır**'a bas.
+
 ## Kendiliğinden yaptıkları
 
 Bir şey öğrenmen ya da ayarlaman gerekmez; Gardi doğru anda kendisi devreye girer. Bilgisayarında bir şeyi değiştirecekse
@@ -62,7 +103,7 @@ Bir şey öğrenmen ya da ayarlaman gerekmez; Gardi doğru anda kendisi devreye 
 
 Hepsini sağ tık menüsünde **Kendiliğinden yaptıkları** altından tek tek kapatabilirsin; nasıl göründüklerini **Deneme**
 menüsünden izleyebilirsin. Günde en çok altı kez, en az yirmi dakika arayla konuşur; yalnızca pil bitmek üzereyse beklemez.
-İnternete hiçbir şey göndermez.
+İnternete hiçbir şey göndermez; dosyalarını yalnızca senin eşleştirdiğin bilgisayara, sen isteyince götürür.
 
 ## Mail ve Teams hatırlatmaları (isteğe bağlı)
 
@@ -106,6 +147,6 @@ izinler terminalde sorulmaya devam eder.
 ## Üçüncü taraf yazılımlar
 
 Gardi, Qt 6'yı (LGPL 3.0) ve Qt Multimedia ile gelen FFmpeg kütüphanelerini (LGPL 2.1) ayrı DLL dosyaları olarak
-kullanır; onları kendi derlediğin uyumlu sürümlerle değiştirebilirsin. Lisans metinleri `lisanslar` klasöründedir.
+kullanır; onları kendi derlediğin uyumlu sürümlerle değiştirebilirsin. Bağlantının şifrelemesi Monocypher'dır (BSD-2). Lisans metinleri `lisanslar` klasöründedir.
 Kaynak kodları: https://download.qt.io/archive/qt/ ve https://ffmpeg.org. Microsoft Visual C++ çalışma zamanı
 dosyaları Microsoft'un yeniden dağıtım koşullarıyla birlikte gelir.

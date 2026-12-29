@@ -10,6 +10,7 @@
 #include "Layout.h"
 #include "Mind.h"
 #include "Night.h"
+#include "Guest.h"
 #include "PetWindow.h"
 #include "Play.h"
 #include "Shover.h"
@@ -916,6 +917,43 @@ int nightTest(const QString& path)
     return ok ? 0 : 2;
 }
 
+// Öbür bilgisayarda misafir: Karşılayıcı açar. Ayarı kendine ait; tepsisi, Claude'u, süsleri yoktur, çağrılana kadar görünmez.
+int guestMain(QApplication& app)
+{
+    {
+        QSettings s;
+        for (const char* off : {"newyear/on", "pomodoro", "claude/on"})
+            s.setValue(QLatin1String(off), false);
+        s.setValue(QStringLiteral("hint/ring"), true);
+    }
+    Sound::init();
+    PetWindow pet;
+    Bubble bubble;
+    Brain brain(&pet, &bubble);
+    brain.setAbsent(true);
+    Guest::become = [&brain](const QString& id) {
+        if (const Character& c = Character::byId(id); &c != &brain.character())
+            brain.setCharacter(c);
+    };
+    QMenu menu;
+    const auto fill = [&] {
+        menu.clear();
+        for (const Reflex::Action& a : brain.reflexes().front())
+            menu.addAction(a.label, &brain, a.run)->setEnabled(a.enabled);
+        menu.addSeparator();
+        QAction* sound = menu.addAction(QStringLiteral("Sesler açık"));
+        sound->setCheckable(true);
+        sound->setChecked(Sound::enabled());
+        QObject::connect(sound, &QAction::toggled, [](bool on) { Sound::setEnabled(on); });
+        brain.closeRing();
+    };
+    QObject::connect(&menu, &QMenu::aboutToShow, &brain, fill);
+    fill();
+    QObject::connect(&pet, &PetWindow::menuRequested, &menu, [&menu](const QPoint& at) { menu.popup(at); });
+    QObject::connect(&brain.playground(), &Playground::menuRequested, &menu, [&menu](const QPoint& at) { menu.popup(at); });
+    return app.exec();
+}
+
 } // namespace
 
 int main(int argc, char* argv[])
@@ -926,6 +964,14 @@ int main(int argc, char* argv[])
     app.setQuitOnLastWindowClosed(false);
 
     const QStringList args = app.arguments();
+    if (args.contains(QStringLiteral("--misafir"))) {
+        QCoreApplication::setApplicationName(QStringLiteral("Gardi Misafir"));
+        Guest::begin();
+        return guestMain(app);
+    }
+    //   Gardi.exe --misafir-paketi klasor   (öbür bilgisayara gidecek programı oraya hazırlar)
+    if (const qsizetype i = args.indexOf(QStringLiteral("--misafir-paketi")); i >= 0 && i + 1 < args.size())
+        return Guest::pack(QDir(args.at(i + 1)).absolutePath()) ? 0 : 1;
     if (const qsizetype i = args.indexOf(QStringLiteral("--sheet")); i >= 0 && i + 1 < args.size())
         return renderSheet(args.at(i + 1), Character::byId(args.value(i + 2)));
     if (const qsizetype i = args.indexOf(QStringLiteral("--physics-test")); i >= 0 && i + 1 < args.size())
@@ -1051,10 +1097,10 @@ int main(int argc, char* argv[])
     // Sağ tık menüsünde yalnızca ayarlar var; komutlar Gardi'nin üstünde (Brain::openRing).
     QMenu menu;
     QAction* dismissA = menu.addAction(QStringLiteral("Bildirimi kapat"), &brain, &Brain::dismissAlerts);
-    // Huyların buraya koydukları: "Bir klasörü düzenle…" ve geri alması. Tepsi menüsü aynı satırları gösterir, onun için
+    // Huyların buraya koydukları: "Bir klasörü düzenle…" ve geri alması, "Bilgisayar ekle…", fareyi geçirme. Tepsi menüsü aynı satırları gösterir, onun için
     // satırlar kalıcıdır, içleri açılırken tazelenir.
     QList<QAction*> fronts;
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < 4; ++i)
         fronts << menu.addAction(QString(), &brain, [&brain, i] {
             if (const QList<Reflex::Action> all = brain.reflexes().front(); i < all.size() && all[i].enabled)
                 all[i].run();

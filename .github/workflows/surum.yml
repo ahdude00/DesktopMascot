@@ -30,6 +30,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          submodules: true # gardi-link: öbür bilgisayarla bağlantı
 
       - name: Sürüm numarası
         id: surum
@@ -79,7 +80,7 @@ jobs:
           Copy-Item "$($crt.FullName)\*.dll" $paket
           Copy-Item release\OKUBENI.md $paket
           Copy-Item release\lisanslar $paket -Recurse
-          foreach ($f in 'Gardi.exe', 'gardi-notify.exe', 'Qt6Core.dll', 'Qt6Multimedia.dll', 'platforms\qwindows.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') {
+          foreach ($f in 'Gardi.exe', 'gardi-notify.exe', 'Karsilayici.exe', 'GardiKumanda.exe', 'lisanslar\Monocypher.txt', 'Qt6Core.dll', 'Qt6Multimedia.dll', 'platforms\qwindows.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') {
             if (-not (Test-Path "$paket\$f")) { throw "Pakette eksik: $f" }
           }
           Get-ChildItem $paket -Recurse -File | Sort-Object Length -Descending | Select-Object -First 12 Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}} | Format-Table
@@ -95,6 +96,35 @@ jobs:
             if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "$exe $arg bitmedi" }
             if ($p.ExitCode -ne 0) { throw "$exe $arg hata verdi: $($p.ExitCode)" }
           }
+          # Karşılayıcı öbür bilgisayara tek başına taşınır: boş bir klasörde, yanında hiçbir DLL olmadan açılmalı
+          $tek = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\tek"; Copy-Item "$paket\Karsilayici.exe" $tek
+          $k = Start-Process "$tek\Karsilayici.exe" '--deneme', "`"$tek\veri`"" -PassThru
+          for ($i = 0; $i -lt 50 -and -not (Test-Path "$tek\veri\kod.txt"); $i++) { Start-Sleep -Milliseconds 200 }
+          if ($k.HasExited -or (Get-Content "$tek\veri\kod.txt") -notmatch '^\d{6}$') { throw "Karşılayıcı kod göstermedi" }
+          Stop-Process $k
+          # Misafir Gardi: öbür bilgisayara gidecek klasör yalnız başına açılmalı, çağrılınca gelmeli, girişi kapanınca bitmeli
+          $misafir = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\misafir"
+          Calistir "$paket\Gardi.exe" '--misafir-paketi', "`"$misafir`""
+          $surum = @(Get-ChildItem $misafir -Directory)
+          if ($surum.Count -ne 1 -or $surum[0].Name -notmatch '^surum-[0-9a-f]{16}$') { throw "Misafir paketi yanlış: $($surum.Name)" }
+          "misafir paketi: {0:N1} MB, {1} dosya" -f ((Get-ChildItem $surum[0] -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), (Get-ChildItem $surum[0] -Recurse -File).Count
+          $b = [Diagnostics.ProcessStartInfo]::new("$($surum[0])\Gardi.exe", '--misafir')
+          $b.UseShellExecute = $false; $b.RedirectStandardInput = $true; $b.RedirectStandardOutput = $true
+          $b.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot" # derleme sunucusundaki Qt'yi bulmasın
+          $g = [Diagnostics.Process]::Start($b)
+          function Duy($ne) {
+            $t = $g.StandardOutput.ReadLineAsync()
+            if (-not $t.Wait(20000) -or $t.Result -ne "{`"op`":`"$ne`"}") { throw "Misafir '$ne' demedi: $($t.IsCompleted ? $t.Result : 'sustu')" }
+            "misafir: $ne"
+          }
+          Duy 'hazir'
+          $g.StandardInput.WriteLine('{"op":"gel","kim":"porsuk","yan":-1,"paket":"rapor.pdf","kal":false}'); $g.StandardInput.Flush()
+          Duy 'geldim'
+          $g.StandardInput.WriteLine('{"op":"paket","sonuc":0,"eksik":0,"ad":"rapor.pdf","yer":""}'); $g.StandardInput.Flush()
+          Duy 'gitti'
+          $g.StandardInput.Close()
+          if (-not $g.WaitForExit(5000)) { $g.Kill(); throw "Misafir kapanmadı" }
+          if ($g.ExitCode) { throw "Misafir hata verdi: $($g.ExitCode)" }
           Calistir "$paket\Gardi.exe" '--sheet', "$PWD\deneme\gardi.png"
           Calistir "$paket\Gardi.exe" '--sheet', "$PWD\deneme\porsuk.png", 'porsuk'
           Calistir "$paket\Gardi.exe" '--mind-test', "$PWD\deneme\davranis.txt"
@@ -355,6 +385,7 @@ jobs:
           Ara $s '^usb .*haberci=1 bellek=0'; Ara $s '^cop '
           Ara $s '^pencere .*ekran=[1-9]'; Ara $s '^gece .*uygulama='; Ara $s '^pijama '
           Ara $s '^duzen .*ev-reddi=1'
+          Ara $s '^baglanti .*eslesme=0 kart=[1-9].*karsilayici=1'
           Ara $s '^internet .*okundu=1 internet=1 baglanti=1 bagdastirici=1'
           Ara $s '^yorgun .*okundu=1 .*program=\d\d+ '
           $yuk = [double]::Parse(($s -match '^yorgun ' | Select-String 'bakilanlarin_yuku=([\d.]+)').Matches[0].Groups[1].Value, [cultureinfo]::InvariantCulture)

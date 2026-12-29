@@ -1302,10 +1302,14 @@ bool acceptHarmless(QDropEvent* e)
 
 } // namespace
 
-void PetWindow::setOffers(bool on)
+void PetWindow::setOffers(const void* who, bool on)
 {
-    setAcceptDrops(on);
-    m_bedWin->setAcceptDrops(on);
+    if (on)
+        m_takers.insert(who);
+    else
+        m_takers.remove(who);
+    setAcceptDrops(!m_takers.isEmpty());
+    m_bedWin->setAcceptDrops(!m_takers.isEmpty());
 }
 
 void PetWindow::shareOffers(QWidget* w)
@@ -1343,7 +1347,10 @@ bool PetWindow::offer(QEvent* e)
         const QStringList paths = localPaths(d->mimeData());
         m_offer = false;
         if (!paths.isEmpty() && acceptHarmless(d)) {
-            emit offered(paths);
+            if (taker && taker(paths))
+                emit offerGone();
+            else
+                emit offered(paths);
         } else {
             d->setDropAction(Qt::IgnoreAction);
             d->ignore();

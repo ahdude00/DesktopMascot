@@ -353,6 +353,51 @@ void Brain::wordle(int length)
 
 // ---------------------------------------------------------------- ana döngü
 
+// Tam ekran uygulama ya da sunum varken Gardi tamamen gizlenir; misafirken gittiğinde de
+void Brain::showOrHide(bool busy)
+{
+    if (busy == m_busy)
+        return;
+    m_busy = busy;
+    m_play.setShown(!busy);
+    if (busy) {
+        m_pet->hide();
+        m_snow.setShown(false);
+        m_festive.setShown(false);
+        m_icons.watch(false);
+        m_tree.hide();
+        m_ring.dismiss();
+        m_ring.hide();
+        releaseAsks({}); // görünmeyen kart Claude'u bekletmesin
+        m_bubble->hide();
+    } else {
+        m_festive.setShown(true);
+        applyFestive();
+        m_snow.setShown(true); // önce kar ve ağaç, sonra Gardi: önlerinde dursun
+        if (m_newYear)
+            m_tree.show();
+        m_pet->show();
+        restoreBubble();
+    }
+}
+
+void Brain::setAbsent(bool on)
+{
+    m_absent = on;
+    if (on) { // yarım bir şey bırakmaz: bir sonraki gelişinde müsait olsun
+        m_play.drop();
+        m_sleeping = false;
+        m_pet->wakeUp();
+        m_pet->popOut(false, false);
+        m_pet->leaveEdge();
+    } else {
+        m_cameAt = m_clock.elapsed();
+        m_idle = 0;
+        m_away = false;
+    }
+    showOrHide(on || WinSys::userBusy());
+}
+
 void Brain::tick()
 {
     const double real = clampd(m_frame.nsecsElapsed() / 1e9, 0, 5); // mola sayacı kare atlansa da şaşmasın
@@ -364,32 +409,11 @@ void Brain::tick()
         const double since = clampd((now - m_lastPoll) / 1000.0, 0, 2);
         m_lastPoll = now;
         m_idle = WinSys::idleSeconds();
+        if (m_cameAt) // o bilgisayara çoktandır dokunulmamış olabilir: gelir gelmez uyumasın
+            m_idle = std::min<double>(m_idle, double(now - *m_cameAt) / 1000);
         m_mind.observe(m_idle, m_fast ? 15 : 60, since);
         const bool busy = WinSys::userBusy();
-        if (busy != m_busy) {
-            // Tam ekran uygulama ya da sunum: Gardi tamamen gizlenir.
-            m_busy = busy;
-            m_play.setShown(!busy);
-            if (busy) {
-                m_pet->hide();
-                m_snow.setShown(false);
-                m_festive.setShown(false);
-                m_icons.watch(false);
-                m_tree.hide();
-                m_ring.dismiss();
-                m_ring.hide();
-                releaseAsks({}); // görünmeyen kart Claude'u bekletmesin
-                m_bubble->hide();
-            } else {
-                m_festive.setShown(true);
-                applyFestive();
-                m_snow.setShown(true); // önce kar ve ağaç, sonra Gardi: önlerinde dursun
-                if (m_newYear)
-                    m_tree.show();
-                m_pet->show();
-                restoreBubble();
-            }
-        }
+        showOrHide(busy || m_absent);
     }
     m_shaker.tick(real);
     if (!m_busy)
@@ -410,7 +434,7 @@ void Brain::tick()
         if (!away)
             onUserBack();
     }
-    if (!m_sleeping && !m_working && m_idle > sleepAfter && settled()
+    if (!m_sleeping && !m_working && !m_visiting && m_idle > sleepAfter && settled()
         && (m_pet->mode() == PetWindow::Mode::Ground || m_pet->atEdge())) {
         m_sleeping = true;
         m_pet->stopWalking();

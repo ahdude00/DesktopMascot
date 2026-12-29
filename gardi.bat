@@ -31,6 +31,14 @@ if /i "%~1"=="temiz" if exist "build\CMakeCache.txt" (
     rmdir /s /q build
 )
 
+rem ---- Ayri depodaki baglanti parcasi (gardi-link)
+if exist ".git" git submodule update --init >nul 2>&1
+if not exist "gardi-link\CMakeLists.txt" (
+    echo gardi-link klasoru bos. Git kurulu ve internet acikken su komutu calistir:
+    echo    git submodule update --init
+    goto hata
+)
+
 rem ---- Ilk kurulum: Qt'yi bul, projeyi hazirla
 if exist "build\CMakeCache.txt" goto derle
 set "QT=%QT_KLASOR%"
