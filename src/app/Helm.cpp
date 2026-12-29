@@ -44,19 +44,39 @@ void Helm::stop()
     }
 }
 
-void Helm::setPlaces(const std::vector<std::pair<Key, gardi::Box>>& all)
+void Helm::recall()
+{
+    {
+        const std::lock_guard<std::mutex> hold(m_lock);
+        if (!m_at)
+            return;
+        if (m_station)
+            m_station->input(*m_at, gardi::write({gardi::Act::Leave}));
+        m_at.reset();
+    }
+    m_child.send("birak");
+    m_events.moved(std::nullopt);
+}
+
+void Helm::setPlaces(const std::vector<std::pair<Key, gardi::Box>>& all, const std::optional<Key>& shared)
 {
     bool lost = false;
     std::string line = "yerler";
+    int common = -1;
     {
         const std::lock_guard<std::mutex> hold(m_lock);
         m_open.clear();
-        for (const auto& [key, box] : all) {
+        const auto number = [this](const Key& key) {
             auto it = std::find(m_known.begin(), m_known.end(), key);
             if (it == m_known.end())
                 it = m_known.insert(m_known.end(), key);
             m_open.push_back(key);
-            for (const int n : {int(it - m_known.begin()), box.l, box.t, box.r, box.b})
+            return int(it - m_known.begin());
+        };
+        if (shared)
+            common = number(*shared);
+        for (const auto& [key, box] : all) {
+            for (const int n : {number(key), box.l, box.t, box.r, box.b})
                 line += ' ' + std::to_string(n);
         }
         if (m_at && std::find(m_open.begin(), m_open.end(), *m_at) == m_open.end()) { // kablo çıktı, unutuldu ya da kapatıldı
@@ -71,6 +91,7 @@ void Helm::setPlaces(const std::vector<std::pair<Key, gardi::Box>>& all)
         m_events.moved(std::nullopt);
     }
     m_child.send(line);
+    m_child.send("ortak " + std::to_string(common));
 }
 
 void Helm::said(const std::string& line)

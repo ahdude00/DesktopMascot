@@ -84,6 +84,11 @@ dayanınca geri gelir. Orada biraz kalırsan Gardi de peşinden gider.
 - Bunu ayrı bir program yapar (`GardiKumanda.exe`) ve yalnızca bu özellik açıkken çalışır. Tuşların hiçbir yere kaydedilmez.
   Güvenlik programları tuşları dinleyen programlara temkinli davranır, uyarı verebilir.
 
+**İki bilgisayar aynı monitöre bağlıysa** **Bilgisayar** kartında **Aynı monitör**'ü aç. Gardi öbür bilgisayarın girişini deneyerek
+bulur: her denemede monitör sekiz saniye geçer, kendiliğinden döner. Sonra **Ctrl+Alt+Enter** monitörü, fareyi ve klavyeyi birlikte
+öbürüne geçirir, aynısı geri getirir. Monitörün menüsünde **DDC/CI** açık olmalı; bazı monitörler ve bağlantı çoğaltıcılar bunu
+desteklemez. Geri dönmezse monitörün kendi giriş düğmesini kullan.
+
 **Bir klasörü iki bilgisayarda aynı tutar.** **Bilgisayar** kartında **Eşitlenen klasörler**'e bas, klasörü seç. Öbür bilgisayarda
 **Belgeler\Gardi** altında aynı adla açılır; başka bir yerde dursun istersen oradaki Karşılayıcı'nın **Klasörler** düğmesinden
 değiştir. Bir şeyi değiştirince birkaç saniye içinde öbür yana da geçer.

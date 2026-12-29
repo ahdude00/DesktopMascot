@@ -7,6 +7,7 @@
 #include "Job.h"
 #include "LinkCard.h"
 #include "LinkPlay.h"
+#include "Monitor.h"
 #include "PetWindow.h"
 #include "PlayCore.h"
 #include "Reflex.h"
@@ -145,7 +146,7 @@ public:
                 refill(c); // bağlandı, koptu, yenilendi, taşındı
             }
         }
-        if ((m_oldGreeter || m_offerHelm) && !c.hidden() && m_line.isEmpty() && !m_trip && !m_away && (m_askT -= dt) <= 0) {
+        if ((m_oldGreeter || m_offerHelm) && !c.hidden() && !(m_card && m_card->isOpen()) && m_line.isEmpty() && !m_trip && !m_away && (m_askT -= dt) <= 0) {
             m_askT = 1;
             m_oldGreeter ? offerGreeter(c) : offerHelm(c);
         }
@@ -156,6 +157,7 @@ public:
         }
         if (!m_reach.empty())
             watchScreens(dt);
+        tickMonitor(dt, c);
         speakSync(c);
         follow(dt, c);
         if (const auto dir = m_kind.take())
@@ -223,7 +225,7 @@ public:
     }
 
 private:
-    enum class View { Home, Folders, Folder }; // kartın sayfası
+    enum class View { Home, Folders, Folder, Monitor }; // kartın sayfası
     struct Going { // götürülen
         QString name, who;
         Key to{};
@@ -243,6 +245,7 @@ private:
     static constexpr double kGot = 10 * 60, kSetOff = 4, kNoAnswer = 6, kReturn = 12, kFollow = 1.5, kRenew = 90; // saniye
     static constexpr int kPushes = 2;
     static constexpr size_t kFolders = 8;
+    static constexpr double kTest = 8;
 
     static QString folder() { return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/baglanti"); }
     static QString store() { return folder() + QStringLiteral("/baglanti.gizli"); }
@@ -340,6 +343,7 @@ private:
         m_clip.reset();
         closeSync();
         m_syncs.clear();
+        m_shares.clear();
         m_reach.clear();
         m_clips.clear();
         m_stale.clear();
@@ -457,7 +461,7 @@ private:
     }
     void refill(ReflexCtx& c)
     {
-        m_view == View::Home ? fillHome(c) : m_view == View::Folders ? fillFolders() : fillFolder(c);
+        m_view == View::Home ? fillHome(c) : m_view == View::Folders ? fillFolders() : m_view == View::Folder ? fillFolder(c) : fillMonitor(c);
     }
     void go(View v, ReflexCtx& c)
     {
@@ -481,12 +485,28 @@ private:
                 : m_helmFailed       ? QStringLiteral("Yardımcı açılmadı, güvenlik programına bak")
                 : !here              ? QStringLiteral("Kablo takılınca geçer")
                 : !m_reach.count(k)  ? QStringLiteral("Karşılayıcı yenilenince geçer")
+                                     : sharedOf(k)        ? QStringLiteral("Ctrl+Alt+Enter ile geçer ve döner")
                                      : QStringLiteral("%1 kenara dayan, dönüş Ctrl+Alt+Esc").arg(edgeOf(k).left(1).toUpper() + edgeOf(k).mid(1)),
                 [this, k, &c] { setHelm(k, !helmOn(k) || m_helmFailed, c, false); }, true, on && !m_helmFailed);
         row(QStringLiteral("📋"), QStringLiteral("Kopyaladıklarım"),
             on && here && !m_clips.count(k) ? QStringLiteral("Karşılayıcı yenilenince geçer") : QStringLiteral("Metin ve resim fareyle birlikte geçsin"), [this, k] { setClip(k, !clipOn(k)); }, on,
             on && clipOn(k));
-        row(QStringLiteral("🖥️"), QStringLiteral("Ekranının yeri"), QStringLiteral("Şimdi %1 tarafta. Değiştirmek için tıkla").arg(edgeOf(k)), [this, k, &c] { openPlace(k, c); });
+        const auto shared = sharedOf(k);
+        row(QStringLiteral("🖥️"), QStringLiteral("Ekranının yeri"), shared ? QStringLiteral("Aynı monitörde duruyor") : QStringLiteral("Şimdi %1 tarafta. Değiştirmek için tıkla").arg(edgeOf(k)),
+            [this, k, &c] { openPlace(k, c); }, !shared);
+        row(QStringLiteral("🔀"), QStringLiteral("Aynı monitör"),
+            shared && on          ? QStringLiteral("Ctrl+Alt+Enter ile geç, aynısıyla dön")
+            : shared              ? QStringLiteral("Fare ve klavye açık olmalı")
+            : m_shares.count(k)   ? QStringLiteral("Monitör de kısayolla ona geçsin")
+            : here                ? QStringLiteral("Karşılayıcı yenilenince")
+                                  : QStringLiteral("Kablo takılınca"),
+            [this, k, &c] {
+                if (!sharedOf(k))
+                    return openMonitor(k, c);
+                QSettings().remove(sharedKey(k));
+                steer();
+            },
+            shared || (m_shares.count(k) && QFileInfo::exists(helmExe())), shared.has_value());
         row(QStringLiteral("👋"), there ? QStringLiteral("Gardi'yi geri çağır") : QStringLiteral("Gardi oraya gitsin"),
             there ? QString() : !here ? QStringLiteral("Kablo takılınca") : m_ready.count(k) ? QStringLiteral("Çağırana kadar orada kalır") : QStringLiteral("Gardi oraya taşınıyor, biraz sonra"),
             [this, k, there, &c] {
@@ -525,6 +545,150 @@ private:
                               : m_stale.count(k) ? QStringLiteral("Bağlı, Karşılayıcı yenileniyor")
                                                  : QStringLiteral("Bağlı");
         m_card->showHome(shortened(nameOf(k), 30), state, rows, QStringLiteral("Bilgisayar ekle"), peers().size() > 1 ? QStringLiteral("Öbür bilgisayar  ›") : QString());
+    }
+
+    // ---------------------------------------------------------------- aynı monitör
+
+    struct Shared { // iki bilgisayar aynı monitöre bağlı: hangi monitör, hangisi hangi girişte
+        QString id;
+        gardi::monitor::Brand brand;
+        int own = 0, other = 0;
+    };
+    static QString sharedKey(const Key& k) { return QStringLiteral("baglanti/ayniMonitor/") + qs(gardi::hex(k.data(), 8)); }
+    static std::optional<Shared> sharedOf(const Key& k)
+    {
+        const QStringList v = QSettings().value(sharedKey(k)).toStringList();
+        if (v.size() != 5)
+            return std::nullopt;
+        Shared s{v[0], {v[1].toInt(), v[2].toInt()}, v[3].toInt(), v[4].toInt()};
+        return s.own > 0 && s.other > 0 ? std::optional<Shared>(s) : std::nullopt;
+    }
+    // Monitörü o girişe çevirir, arka planda. Bir istek sürerken gelen sonuncusu kalır.
+    void turn(const Key& k, const Shared& s, bool there)
+    {
+        if (there && m_station) // dönünce, monitör bizi duymazsa o geri versin
+            m_station->input(k, gardi::write({gardi::Act::Monitor, s.own, s.brand.maker, s.brand.model}));
+        m_turn = std::make_pair(s, there);
+        pumpMonitor();
+    }
+    void pumpMonitor()
+    {
+        if (const auto ok = m_turning.take(); ok && !*ok && !m_turn && m_turnedThere) {
+            if (m_test) {
+                m_test->left = 0;
+                m_test->failed = true;
+            } else if (m_mouseAt) { // ekranı göremeden orada kalma
+                m_helm->recall();
+                m_line = QStringLiteral("Monitör öbür girişe geçmedi, fareni geri getirdim 😕");
+            }
+        }
+        if (!m_turn || m_turning.running())
+            return;
+        const auto [s, there] = *std::exchange(m_turn, std::nullopt);
+        m_turnedThere = there;
+        m_turning.start([id = s.id.toStdString(), brand = s.brand, code = there ? s.other : s.own, there] {
+            if (there) // öbür bilgisayarın ekranı uyanıp görüntü versin
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            return gardi::monitor::show(id, code) || gardi::monitor::showOn(brand, code);
+        });
+    }
+    void tickMonitor(double dt, ReflexCtx& c)
+    {
+        pumpMonitor();
+        if (auto found = m_look.take()) {
+            m_monitors = std::move(*found);
+            m_monitorsKnown = true;
+        }
+        if (!m_test || (m_test->left -= dt) > 0)
+            return;
+        if (m_station)
+            m_station->input(m_test->with, gardi::write({gardi::Act::Leave})); // o da geri versin
+        turn(m_test->with, m_test->s, false);
+        if (m_test->failed)
+            m_line = QStringLiteral("Monitör bu girişe geçmedi 😕");
+        else
+            m_did = m_test->s;
+        m_test.reset();
+        if (!m_card->isOpen() && m_did) { // deneme sürerken kapanmış
+            m_view = View::Monitor;
+            card(c);
+            fillMonitor(c);
+        }
+    }
+    void openMonitor(const Key& k, ReflexCtx& c)
+    {
+        m_home = k;
+        m_view = View::Monitor;
+        m_monitors.clear();
+        m_monitorsKnown = false;
+        m_pick.reset();
+        m_own.reset();
+        m_did.reset();
+        if (!m_look.running())
+            m_look.start([] { return gardi::monitor::list(); });
+        fillMonitor(c);
+    }
+    void fillMonitor(ReflexCtx& c)
+    {
+        using namespace gardi::monitor;
+        const Key k = m_home;
+        QList<LinkCard::Row> rows;
+        m_homeRuns.clear();
+        const auto row = [&](const QString& icon, const QString& title, const QString& hint, std::function<void()> run = [] {}, bool enabled = true) {
+            rows << LinkCard::Row{title, hint, icon, {}, enabled};
+            m_homeRuns.push_back(std::move(run));
+        };
+        QString sub = QStringLiteral("%1 ile bu bilgisayar").arg(shortened(nameOf(k), 24));
+        if (m_monitors.size() == 1)
+            m_pick = 0;
+        const Info* on = m_pick && *m_pick < m_monitors.size() ? &m_monitors[*m_pick] : nullptr;
+        const std::vector<int> inputs = on && !on->inputs.empty() ? on->inputs : usualInputs();
+        if (on && !m_own && on->now && std::find(inputs.begin(), inputs.end(), *on->now) != inputs.end())
+            m_own = on->now;
+        if (on)
+            sub = shortened(qs(on->name), 40);
+        if (m_test) {
+            row(QStringLiteral("👀"), QStringLiteral("%1 gösteriliyor").arg(qs(inputName(m_test->s.other))), QStringLiteral("Birkaç saniye sonra kendiliğinden döner"), [] {}, false);
+        } else if (m_did) {
+            sub = qs(inputName(m_did->other)) + QStringLiteral(" girişini denedim");
+            row(QStringLiteral("✅"), QStringLiteral("Öbür bilgisayarı gördüm"), QStringLiteral("Bundan sonra Ctrl+Alt+Enter ile geçer"), [this, k, &c] {
+                const Shared s = *m_did;
+                QSettings set;
+                set.setValue(sharedKey(k), QStringList{s.id, QString::number(s.brand.maker), QString::number(s.brand.model), QString::number(s.own), QString::number(s.other)});
+                set.setValue(helmKey(k), true);
+                set.setValue(helmAskedKey(k), kAsks);
+                m_did.reset();
+                m_offerHelm.reset();
+                m_helmFailed = false;
+                m_card->close();
+                steer();
+                if (!m_helmFailed)
+                    explain(k, c);
+            });
+            row(QStringLiteral("↩️"), QStringLiteral("Görmedim"), QStringLiteral("Başka bir girişi deneyelim"), [this] { m_did.reset(); });
+        } else if (!m_monitorsKnown) {
+            row(QStringLiteral("⏳"), QStringLiteral("Monitöre soruyorum"), QStringLiteral("Birkaç saniye sürebilir"), [] {}, false);
+        } else if (m_monitors.empty()) {
+            row(QStringLiteral("🤷"), QStringLiteral("Giriş değiştirebilen monitör yok"), QStringLiteral("Monitörün menüsünde DDC/CI kapalı olabilir"), [] {}, false);
+            row(QStringLiteral("🔄"), QStringLiteral("Yeniden bak"), QStringLiteral("DDC/CI'yi açtıysan"), [this, k, &c] { openMonitor(k, c); });
+        } else if (!on) {
+            sub = QStringLiteral("Hangi monitörü paylaşıyorlar?");
+            for (size_t i = 0; i < m_monitors.size(); ++i)
+                row(QStringLiteral("🖥️"), shortened(qs(m_monitors[i].name), 34), m_monitors[i].now ? QStringLiteral("Şimdi %1").arg(qs(inputName(*m_monitors[i].now))) : QString(), [this, i] { m_pick = i; });
+        } else if (!m_own) {
+            sub = QStringLiteral("Bu bilgisayar monitörün hangi girişinde?");
+            for (const int x : inputs)
+                row(QStringLiteral("🔌"), qs(inputName(x)), QStringLiteral("Bu bilgisayar burada"), [this, x] { m_own = x; });
+        } else {
+            sub = QStringLiteral("Öbür bilgisayar hangi girişte? Deneyelim");
+            for (const int x : inputs)
+                if (x != *m_own)
+                    row(QStringLiteral("🔌"), qs(inputName(x)), QStringLiteral("8 saniye gösterir, kendiliğinden döner"), [this, k, x, info = *on] {
+                        m_test = Test{k, Shared{qs(info.id), info.brand, *m_own, x}, kTest, false};
+                        turn(k, m_test->s, true);
+                    }, linked(k));
+        }
+        m_card->showHome(QStringLiteral("Aynı monitör"), sub, rows, {}, m_test ? QString() : QStringLiteral("‹  Geri"));
     }
 
     // ---------------------------------------------------------------- eşitlenen klasörler
@@ -770,6 +934,7 @@ private:
         m_ready.erase(k);
         m_reach.erase(k);
         m_syncs.erase(k);
+        m_shares.erase(k);
         if (m_offerHelm == k)
             m_offerHelm.reset();
         if (m_oldGreeter == k)
@@ -923,6 +1088,8 @@ private:
             m_oldGreeter.reset();
         if (!stale(version))
             QSettings().remove(oldKey(l.key));
+        if (Guest::atLeast(version, 0, 8))
+            m_shares.insert(l.key);
         if (Guest::atLeast(version, 0, 7)) {
             m_syncs.insert(l.key);
             m_sync->linked(l.key, l.name);
@@ -1087,13 +1254,15 @@ private:
         steer();
         if (!on)
             return;
-        if (!m_helmFailed && !QSettings().contains(placeKey(k)))
+        if (!m_helmFailed && !sharedOf(k) && !QSettings().contains(placeKey(k)))
             openPlace(k, c); // önce nerede durduğunu göster; kapanınca nasıl geçileceğini anlatır
         else if (!m_helmFailed && aloud)
             explain(k, c);
     }
     void explain(const Key& k, ReflexCtx& c)
     {
+        if (sharedOf(k))
+            return c.tell(QStringLiteral("Ctrl+Alt+Enter ile %1 bilgisayarına geç, aynısıyla dön 🖥️\nMonitör, fare ve klavye birlikte geçer").arg(nameOf(k)), 8000);
         c.tell(QStringLiteral("Ekranın %1 kenarına dayan, %2 bilgisayarına geç 🖱️\nHemen dönmek için Ctrl+Alt+Esc").arg(edgeOf(k), nameOf(k)), 8000);
     }
     // Yardımcı yalnızca açılmış ve bağlı bir bilgisayar varken çalışır
@@ -1102,10 +1271,16 @@ private:
         if (m_screens.isEmpty())
             m_screens = DeskSys::screens();
         std::vector<std::pair<Key, gardi::Box>> all;
-        for (const Key& k : m_reach)
-            if (helmOn(k) && linked(k))
+        std::optional<Key> shared;
+        for (const Key& k : m_reach) {
+            if (!helmOn(k) || !linked(k))
+                continue;
+            if (!sharedOf(k))
                 all.emplace_back(k, placeOf(k));
-        if (all.empty())
+            else if (!shared && m_shares.count(k))
+                shared = k;
+        }
+        if (all.empty() && !shared)
             return m_helm->stop();
         if (m_helmFailed)
             return;
@@ -1116,7 +1291,7 @@ private:
             if (!ok)
                 return helmGone();
         }
-        m_helm->setPlaces(all);
+        m_helm->setPlaces(all, shared);
     }
     void helmGone()
     {
@@ -1150,6 +1325,10 @@ private:
         if (m_mouseAt == to)
             return;
         carryClip(m_mouseAt, to);
+        if (const auto s = m_mouseAt ? sharedOf(*m_mouseAt) : std::nullopt)
+            turn(*m_mouseAt, *s, false);
+        if (const auto s = to ? sharedOf(*to) : std::nullopt)
+            turn(*to, *s, true);
         m_mouseAt = to;
         m_mouseT = 0;
         m_followTried = false;
@@ -1378,6 +1557,23 @@ private:
     std::optional<Guest::Pack> m_pack;
     Job<std::optional<Guest::Pack>> m_packing;
     std::optional<Key> m_oldGreeter;
+    std::set<Key> m_shares; // aynı monitörü paylaşmayı bilen
+    Job<bool> m_turning;    // giriş değiştiriliyor
+    std::optional<std::pair<Shared, bool>> m_turn; // sıradaki: hangi monitör, öbür girişe mi
+    bool m_turnedThere = false;
+    Job<std::vector<gardi::monitor::Info>> m_look; // kurulum
+    std::vector<gardi::monitor::Info> m_monitors;
+    bool m_monitorsKnown = false; // m_monitors dolduruldu
+    std::optional<size_t> m_pick;
+    std::optional<int> m_own; // bu bilgisayarın girişi
+    struct Test {
+        Key with{};
+        Shared s;
+        double left = 0;
+        bool failed = false;
+    };
+    std::optional<Test> m_test;
+    std::optional<Shared> m_did; // denendi, görüldü mü?
     std::shared_ptr<Wire> m_wire;
     std::shared_ptr<gardi::SyncMaster> m_sync; // m_station ile birlikte açılır, ondan önce susar
     std::set<Key> m_syncs;                      // klasör eşitleyebilen
