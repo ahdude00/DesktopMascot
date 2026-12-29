@@ -84,7 +84,8 @@ public:
     bool urgent(const QString& text, int ms = 7000); // bütçeye takılmaz: yalnızca gerçekten acil olan. Tekrarını sen önle
     void tell(const QString& text, int ms = 3000);   // menüden istediği bir şeyin cevabı: hemen, her zaman
     // Her seferinde sorulan soru (çöp). true: soruldu ve then bir kez çağrılacak; yalnızca Yes evet demektir.
-    bool ask(const QString& question, const QString& yes, const QString& no, std::function<void(Answer)> then);
+    // now: kullanıcının az önce yaptığı bir işle ilgili (dosya verdi, kablo taktı); çalışıyor diye ertelenmez
+    bool ask(const QString& question, const QString& yes, const QString& no, std::function<void(Answer)> then, bool now = false);
 
     // ---- oyun
     // İş canlandırmaya bağlı değildir: false dönerse (kenarda saklı, pencerenin üstünde…) canlandırma olmayacak demektir,

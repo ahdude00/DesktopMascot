@@ -64,7 +64,17 @@ gelen dosyayı gösterir. Yanında dursun istersen **Kendiliğinden yaptıkları
 çağırmak için ekranın kenarındaki etikete ya da orada Gardi'ye tıklayıp **Dön**'e bas. Kablo çıkarsa kendisi buraya döner; aynı
 anda iki Gardi olmaz.
 
-Eşleşmek, bu bilgisayardaki Gardi'ye öbür bilgisayarda çalışma izni verir: yalnızca kendi bilgisayarlarını eşleştir.
+**Fare ve klavye de geçer.** Gardi bağlanınca sorar; sonradan sağ tık menüsündeki **Fareyi ve klavyeyi öbür ekrana da geçir**
+satırından açıp kapatabilirsin. Ekranın öbür bilgisayardan yana olan kenarına kısaca dayan, imleç oraya geçer. Karşı kenara
+dayanınca geri gelir. Orada biraz kalırsan Gardi de peşinden gider.
+
+- **Ctrl+Alt+Esc** her durumda hemen geri getirir. Kablo çıkınca ve ekran kilitlenince de kendiliğinden döner.
+- Tam ekran oyunda ve sunumda, bir şeyi sürüklerken ve ekranın köşelerinde geçmez.
+- Orada yönetici olarak açılmış pencerelere ve Windows'un izin ekranına uzanamaz; onları o bilgisayarın kendi faresiyle kullan.
+- Bunu ayrı bir program yapar (`GardiKumanda.exe`) ve yalnızca bu özellik açıkken çalışır. Tuşların hiçbir yere kaydedilmez.
+  Güvenlik programları tuşları dinleyen programlara temkinli davranır, uyarı verebilir.
+
+Eşleşmek, bu bilgisayardaki Gardi'ye öbür bilgisayarda çalışma ve onu kullanma izni verir: yalnızca kendi bilgisayarlarını eşleştir.
 
 Eski bir Karşılayıcı kullanıyorsan Gardi yenisini götürmeyi teklif eder. Yeni dosyaya orada bir kez çift tıklaman yeter.
 

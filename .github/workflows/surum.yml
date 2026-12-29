@@ -80,7 +80,7 @@ jobs:
           Copy-Item "$($crt.FullName)\*.dll" $paket
           Copy-Item release\OKUBENI.md $paket
           Copy-Item release\lisanslar $paket -Recurse
-          foreach ($f in 'Gardi.exe', 'gardi-notify.exe', 'Karsilayici.exe', 'lisanslar\Monocypher.txt', 'Qt6Core.dll', 'Qt6Multimedia.dll', 'platforms\qwindows.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') {
+          foreach ($f in 'Gardi.exe', 'gardi-notify.exe', 'Karsilayici.exe', 'GardiKumanda.exe', 'lisanslar\Monocypher.txt', 'Qt6Core.dll', 'Qt6Multimedia.dll', 'platforms\qwindows.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') {
             if (-not (Test-Path "$paket\$f")) { throw "Pakette eksik: $f" }
           }
           Get-ChildItem $paket -Recurse -File | Sort-Object Length -Descending | Select-Object -First 12 Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}} | Format-Table

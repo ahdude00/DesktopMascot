@@ -34,9 +34,9 @@ bool ReflexCtx::mayAct() { return m_all.mayAct(*this); }
 bool ReflexCtx::offer(const QString& text, int ms, bool again) { return m_all.offer(*this, text, ms, again); }
 bool ReflexCtx::urgent(const QString& text, int ms) { return m_all.urgent(*this, text, ms); }
 void ReflexCtx::tell(const QString& text, int ms) { m_all.m_brain.tell(text, ms); }
-bool ReflexCtx::ask(const QString& question, const QString& yes, const QString& no, std::function<void(Answer)> then)
+bool ReflexCtx::ask(const QString& question, const QString& yes, const QString& no, std::function<void(Answer)> then, bool now)
 {
-    return m_all.ask(*this, question, yes, no, std::move(then));
+    return m_all.ask(*this, question, yes, no, std::move(then), now);
 }
 bool ReflexCtx::play(std::function<std::unique_ptr<Activity>(Playground*)> make, std::function<void(bool)> after)
 {
@@ -286,10 +286,10 @@ void Reflexes::sayInPlay(const QString& text, int ms)
         offer(*m_player, text, ms);
 }
 
-bool Reflexes::ask(ReflexCtx& c, const QString& question, const QString& yes, const QString& no, std::function<void(Answer)> then)
+bool Reflexes::ask(ReflexCtx& c, const QString& question, const QString& yes, const QString& no, std::function<void(Answer)> then, bool now)
 {
     Brain& b = m_brain;
-    const bool trial = &c == m_trial;
+    const bool trial = now || &c == m_trial;
     if (!active(c) || !clear(c) || b.m_play.active() || b.m_away || b.m_bubble->isVisible())
         return false;
     if (!trial && (b.m_mind.user() == Mind::User::Focused || (c.m_again.isValid() && clock() < c.m_again) || !affordable()))

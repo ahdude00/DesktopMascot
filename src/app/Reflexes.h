@@ -59,7 +59,7 @@ private:
     bool mayAct(ReflexCtx& c);
     bool offer(ReflexCtx& c, const QString& text, int ms, bool again = false);
     bool urgent(ReflexCtx& c, const QString& text, int ms);
-    bool ask(ReflexCtx& c, const QString& question, const QString& yes, const QString& no, std::function<void(Answer)> then);
+    bool ask(ReflexCtx& c, const QString& question, const QString& yes, const QString& no, std::function<void(Answer)> then, bool now = false);
     bool play(ReflexCtx& c, const std::function<std::unique_ptr<Playground::Activity>(Playground*)>& make, std::function<void(bool)> after);
 
     void askPermission(ReflexCtx& c);

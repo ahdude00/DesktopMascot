@@ -1,6 +1,7 @@
 #include "Character.h"
 #include "FileSys.h"
 #include "Guest.h"
+#include "Helm.h"
 #include "Job.h"
 #include "LinkCard.h"
 #include "LinkPlay.h"
@@ -13,6 +14,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -70,6 +72,7 @@ public:
             m_pet->setOffers(this, false);
         }
         m_relay->close();
+        m_helm->stop();
         m_station.reset(); // bağlantıya güle güle der, en çok bir iki saniye sürer
     }
     QString id() const override { return QStringLiteral("baglanti"); }
@@ -98,10 +101,11 @@ public:
             if (m_card->isOpen() && !c.hidden())
                 c.hold();
         }
-        if (m_oldGreeter && !c.hidden() && (m_askT -= dt) <= 0) {
-            m_askT = 5;
-            offerGreeter(c);
+        if ((m_oldGreeter || m_offerHelm) && !c.hidden() && m_line.isEmpty() && !m_trip && !m_away && (m_askT -= dt) <= 0) {
+            m_askT = 1;
+            m_oldGreeter ? offerGreeter(c) : offerHelm(c);
         }
+        follow(dt, c);
         if (const auto dir = m_kind.take())
             decide(*dir, c);
         if (const auto s = m_sending.take())
@@ -135,6 +139,14 @@ public:
         Action add{QStringLiteral("Bilgisayar ekle…"), [this, &c] { pair(c); }, m_on};
         add.front = true;
         all << add;
+        for (const Key& key : m_reach) { // açık olan, yoksa ilki
+            if (!helmOn(key) && std::any_of(m_reach.begin(), m_reach.end(), [this](const Key& k) { return helmOn(k); }))
+                continue;
+            Action helm{helmOn(key) ? QStringLiteral("Fareyi ve klavyeyi burada tut") : QStringLiteral("Fareyi ve klavyeyi öbür ekrana da geçir"), [this, key, &c] { setHelm(key, !helmOn(key), c); }};
+            helm.front = true;
+            all << helm;
+            break;
+        }
         const QString group = QStringLiteral("Öbür bilgisayar");
         const auto line = [&](const QString& text, std::function<void()> run, bool enabled = true, bool ticked = false) {
             Action a{text, std::move(run), enabled, group};
@@ -146,11 +158,16 @@ public:
             const Key key = p.key;
             line(name + (linked(key) ? QStringLiteral(": bağlı") : QStringLiteral(": kablo bekleniyor")), [] {}, false);
             for (const int s : {-1, 1})
-                line(QStringLiteral("    %1").arg(s < 0 ? QStringLiteral("Solumda duruyor") : QStringLiteral("Sağımda duruyor")), [this, key, s] { setSide(key, s); }, true, side(key) == s);
+                line(QStringLiteral("    %1").arg(s < 0 ? QStringLiteral("Solumda duruyor") : QStringLiteral("Sağımda duruyor")), [this, key, s] {
+                    setSide(key, s);
+                    steer();
+                }, true, side(key) == s);
             if (m_ready.count(key)) {
                 const bool there = m_away && m_awayTo == key;
                 line(there ? QStringLiteral("    Gardi'yi geri çağır") : QStringLiteral("    Gardi oraya gitsin"), [this, key, there, &c] { there ? recall() : visit(key, c); }, there || (!m_away && !m_trip));
             }
+            if (m_reach.count(key))
+                line(QStringLiteral("    Fare ve klavye kenardan oraya geçsin"), [this, key, &c] { setHelm(key, !helmOn(key), c); }, true, helmOn(key));
             if (m_old.count(key))
                 line(QStringLiteral("    Karşılayıcı'yı yenile"), [this, key] { order(key, {greeter()}); }, linked(key));
             line(QStringLiteral("    Unut"), [this, key, &c] {
@@ -158,6 +175,7 @@ public:
                 if (m_station && m_station->forget(key))
                     c.tell(QStringLiteral("%1 ile artık konuşmuyoruz 👋").arg(who), 3500);
                 offers();
+                steer();
             });
         }
         if (!m_going.empty())
@@ -202,6 +220,7 @@ private:
         std::shared_ptr<Trip> trip;
         bool greeter = false; // yeni Karşılayıcı
     };
+    static constexpr int kAsks = 3;
     struct Order {
         Key to{};
         QStringList paths;
@@ -211,7 +230,7 @@ private:
         Order order;
         int skipped = 0;
     };
-    static constexpr double kGot = 10 * 60, kSetOff = 4, kNoAnswer = 6, kReturn = 12; // saniye
+    static constexpr double kGot = 10 * 60, kSetOff = 4, kNoAnswer = 6, kReturn = 12, kFollow = 1.5; // saniye
 
     static QString folder() { return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/baglanti"); }
     static QString store() { return folder() + QStringLiteral("/baglanti.gizli"); }
@@ -261,6 +280,7 @@ private:
             if (title == "gardi")
                 r->post([this, k, b] { heard(k, QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char*>(b.data()), qsizetype(b.size()))).object()); });
         };
+        e.input = [h = m_helm](const Key& k, const std::string& line) { h->heard(k, line); };
         e.unlinked = [this, r](const Key& k, Failure f) { r->post([this, k, f] { unlinked(k, f); }); };
         e.progress = [this, r](const gardi::Progress& p) { r->post([this, p] { progress(p); }); };
         e.finished = [this, r](const gardi::Progress& p, const Outcome& x) { r->post([this, p, x] { finished(p, x); }); };
@@ -276,6 +296,10 @@ private:
         m_trip.reset();
         if (m_away)
             m_away->home = m_away->done = true;
+        m_helm->stop();
+        m_reach.clear();
+        m_offerHelm.reset();
+        m_oldGreeter.reset();
         m_ready.clear();
         m_guests.clear();
         m_packs.clear();
@@ -318,6 +342,12 @@ private:
     {
         offers();
         m_ready.erase(k);
+        m_reach.erase(k);
+        if (m_offerHelm == k)
+            m_offerHelm.reset();
+        if (m_oldGreeter == k)
+            m_oldGreeter.reset();
+        steer();
         if (m_away && m_awayTo == k) // orada kapandı: yalnız kalmayalım
             m_away->home = true;
         if (f == Failure::NotPaired)
@@ -441,7 +471,15 @@ private:
             return;
         }
         m_old.erase(l.key);
+        if (m_oldGreeter == l.key)
+            m_oldGreeter.reset();
         QSettings().remove(oldKey(l.key));
+        if (Guest::atLeast(version, 0, 3) && QFileInfo::exists(helmExe())) {
+            m_reach.insert(l.key);
+            if (!helmOn(l.key) && QSettings().value(helmAskedKey(l.key)).toInt() < kAsks)
+                m_offerHelm = l.key;
+            steer();
+        }
         m_guests[l.key] = qs(l.package);
         if (m_pack)
             givePack(l.key);
@@ -541,6 +579,92 @@ private:
         if (m_away->far && m_sent && !m_away->home && !whole)
             bringBack();
         m_away.reset();
+        m_followed = false;
+    }
+
+    // ---------------------------------------------------------------- fare ve klavye
+
+    static QString helmExe() { return QCoreApplication::applicationDirPath() + QStringLiteral("/GardiKumanda.exe"); }
+    static QString helmKey(const Key& k) { return QStringLiteral("baglanti/fare/") + qs(gardi::hex(k.data(), 8)); }
+    static QString helmAskedKey(const Key& k) { return QStringLiteral("baglanti/fareSoruldu/") + qs(gardi::hex(k.data(), 8)); }
+    static bool helmOn(const Key& k) { return QSettings().value(helmKey(k)).toBool(); }
+    void setHelm(const Key& k, bool on, ReflexCtx& c)
+    {
+        QSettings().setValue(helmKey(k), on);
+        QSettings().setValue(helmAskedKey(k), kAsks);
+        m_offerHelm.reset();
+        m_helmFailed = false;
+        steer();
+        if (!on)
+            c.tell(QStringLiteral("Tamam, fare ve klavye hep burada 👌"), 3000);
+        else if (!m_helmFailed)
+            c.tell(QStringLiteral("Ekranın %1 kenarına dayan, %2 bilgisayarına geç 🖱️\nHemen dönmek için Ctrl+Alt+Esc").arg(side(k) < 0 ? QStringLiteral("sol") : QStringLiteral("sağ"), nameOf(k)), 8000);
+    }
+    // Yardımcı yalnızca açılmış ve bağlı bir bilgisayar varken çalışır
+    void steer()
+    {
+        std::optional<Key> at[2];
+        for (const Key& k : m_reach)
+            if (std::optional<Key>& to = at[side(k) < 0 ? 0 : 1]; !to && helmOn(k) && linked(k))
+                to = k;
+        if (!at[0] && !at[1])
+            return m_helm->stop();
+        if (m_helmFailed)
+            return;
+        if (!m_helm->running()) {
+            const auto r = m_relay;
+            m_helmSince.start();
+            const bool ok = m_helm->start(pathOf(helmExe()), m_station, {[this, r](const std::optional<Key>& k) { r->post([this, k] { moved(k); }); }, [this, r] { r->post([this] { helmGone(); }); }});
+            if (!ok)
+                return helmGone();
+        }
+        m_helm->setSides(at[0], at[1]);
+    }
+    void helmGone()
+    {
+        m_helm->stop();
+        if (m_helmSince.elapsed() < 60000) { // hemen kapanıyor: üstelemez
+            m_helmFailed = true;
+            m_line = QStringLiteral("Fareyi geçiren yardımcım açılmıyor 😕 Güvenlik programı engellemiş olabilir");
+            return;
+        }
+        steer();
+    }
+    void moved(const std::optional<Key>& to)
+    {
+        if (m_mouseAt == to)
+            return;
+        m_mouseAt = to;
+        m_mouseT = 0;
+        m_followTried = false;
+    }
+    // Fare öbür ekranda kalırsa Gardi de peşinden gider, dönünce döner; bir uğrayıp gelirsen yerinden kalkmaz
+    void follow(double dt, ReflexCtx& c)
+    {
+        if ((m_mouseT += dt) < kFollow || m_followTried)
+            return;
+        if (m_mouseAt) {
+            if (m_away || m_trip || !m_ready.count(*m_mouseAt) || c.hidden() || c.quiet())
+                return;
+            m_followTried = true;
+            visit(*m_mouseAt, c);
+            m_followed = true;
+        } else if (m_followed) {
+            m_followTried = true;
+            recall();
+        }
+    }
+    void offerHelm(ReflexCtx& c)
+    {
+        const Key to = *m_offerHelm;
+        if (c.ask(QStringLiteral("Ekranın kenarına dayanınca fareni ve klavyeni de %1 bilgisayarına geçireyim mi?").arg(nameOf(to)), QStringLiteral("Geçir"), QStringLiteral("Kalsın"),
+                  [this, to, &c](ReflexCtx::Answer a) {
+                      if (a == ReflexCtx::Answer::Yes)
+                          setHelm(to, true, c);
+                      else // istemediyse bir daha sorulmaz, cevaplamadıysa birkaç kez daha; menüde hep durur
+                          QSettings().setValue(helmAskedKey(to), a == ReflexCtx::Answer::No ? kAsks : QSettings().value(helmAskedKey(to)).toInt() + 1);
+                  }, true))
+            m_offerHelm.reset();
     }
 
     void offerGreeter(ReflexCtx& c) // sorar; "evet" derse yenisini sıradan bir dosya gibi götürür
@@ -552,7 +676,7 @@ private:
                           order(to, {greeter()});
                       else if (a == ReflexCtx::Answer::No)
                           QSettings().setValue(oldKey(to), true); // bir daha sormaz, menüden yapılabilir
-                  }))
+                  }, true))
             m_oldGreeter.reset();
     }
 
@@ -673,6 +797,8 @@ private:
                 m_line = QStringLiteral("Yeni Karşılayıcı %1 bilgisayarının İndirilenler\\Gardi klasöründe. Orada bir kez çift tıkla, gerisi kendiliğinden").arg(g.who);
                 break;
             }
+            if (m_old.count(g.to) && !QSettings().value(oldKey(g.to)).toBool()) // neden orada belirmediğini hemen sorar
+                m_oldGreeter = g.to;
             m_line = missing == 0 ? QStringLiteral("“%1” artık %2 bilgisayarında 📦").arg(g.name, g.who)
                                   : QStringLiteral("“%1” %2 bilgisayarında, ama %3 dosyayı götüremedim: açık ya da değişiyor olabilir").arg(g.name, g.who).arg(missing);
             break;
@@ -718,7 +844,7 @@ private:
     std::shared_ptr<Trip> m_trip; // başlamayı bekleyen gösteri
     std::shared_ptr<Trip> m_away; // süren gösteri: yolda ya da öbür ekranda
     Key m_awayTo{};
-    double m_awayT = 0, m_askT = 5;
+    double m_awayT = 0, m_askT = 1;
     bool m_stay = false, m_sent = false, m_called = false, m_arrived = false;
 
     std::map<Key, QString> m_guests;          // orada kurulu misafirin özeti
@@ -727,6 +853,12 @@ private:
     std::optional<Guest::Pack> m_pack;
     Job<std::optional<Guest::Pack>> m_packing;
     std::optional<Key> m_oldGreeter;
+    std::shared_ptr<Helm> m_helm = std::make_shared<Helm>(); // bağlantı, bizden sonra da bir an yaşayabilir
+    std::set<Key> m_reach; // bağlı ve faremizi alabilen
+    std::optional<Key> m_offerHelm, m_mouseAt;
+    QElapsedTimer m_helmSince;
+    double m_mouseT = 0;
+    bool m_helmFailed = false, m_followed = false, m_followTried = true;
     std::set<Key> m_old; // Karşılayıcı'sı misafir ağırlayamayanlar
     std::shared_ptr<Relay> m_relay = std::make_shared<Relay>();
     QObject m_link; // en son: yıkılınca bekleyen haberler de düşer

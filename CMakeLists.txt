@@ -67,7 +67,7 @@ add_executable(Gardi WIN32
     src/app/Drives.h src/app/DrivesWin.cpp src/app/Trash.cpp src/app/TrashReflex.cpp src/app/UsbReflex.cpp
     src/app/DrivePlay.h src/app/DrivePlay.cpp src/app/PlayStage.h src/app/PaperKit.h
     src/app/Sorting.h src/app/SortReflex.cpp src/app/PlanCard.h src/app/PlanCard.cpp src/app/CardKit.h src/app/SortPlay.h src/app/SortPlay.cpp
-    src/app/LinkCard.h src/app/LinkCard.cpp src/app/LinkPlay.h src/app/LinkPlay.cpp src/app/LinkReflex.cpp src/app/Guest.h src/app/Guest.cpp src/app/GuestReflex.cpp
+    src/app/LinkCard.h src/app/LinkCard.cpp src/app/LinkPlay.h src/app/LinkPlay.cpp src/app/LinkReflex.cpp src/app/Guest.h src/app/Guest.cpp src/app/GuestReflex.cpp src/app/Helm.h src/app/Helm.cpp
     src/app/Tree.h src/app/Tree.cpp
     src/app/Snow.h src/app/Snow.cpp
     src/app/Arrange.h src/app/Arrange.cpp
@@ -89,7 +89,7 @@ target_link_libraries(Gardi PRIVATE gardi_link Qt6::Widgets Qt6::Network Qt6::Mu
                       iphlpapi powrprof psapi version)
 
 if(TARGET Karsilayici) # Gardi'yi derleyen onu da derlesin
-    add_dependencies(Gardi Karsilayici)
+    add_dependencies(Gardi Karsilayici GardiKumanda)
 endif()
 
 # gardi-notify: Claude Code hook'larının çağırdığı, Qt'siz küçük istemci
