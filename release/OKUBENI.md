@@ -89,6 +89,11 @@ bulur: her denemede monitör sekiz saniye geçer, kendiliğinden döner. Sonra *
 öbürüne geçirir, aynısı geri getirir. Monitörün menüsünde **DDC/CI** açık olmalı; bazı monitörler ve bağlantı çoğaltıcılar bunu
 desteklemez. Geri dönmezse monitörün kendi giriş düğmesini kullan.
 
+**Öbür bilgisayarın ekranına bakabilirsin.** **Bilgisayar** kartında **Ekranına bak**'a bas, orası burada bir pencerede görünür. Çift
+tıklama ya da **F11** tam ekran yapar, **Esc** geri alır. Pencereyi küçültünce ya da kapatınca öbür bilgisayar görüntü yollamayı bırakır.
+Şimdilik yalnızca bakılır; oradaki ana ekran görünür. Windows'un izin ekranı ve kilit ekranı buradan görünmez. Öbür bilgisayar da
+ekranına bakıldığını söyler.
+
 **Bir klasörü iki bilgisayarda aynı tutar.** **Bilgisayar** kartında **Eşitlenen klasörler**'e bas, klasörü seç. Öbür bilgisayarda
 **Belgeler\Gardi** altında aynı adla açılır; başka bir yerde dursun istersen oradaki Karşılayıcı'nın **Klasörler** düğmesinden
 değiştir. Bir şeyi değiştirince birkaç saniye içinde öbür yana da geçer.

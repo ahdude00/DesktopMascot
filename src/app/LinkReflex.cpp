@@ -11,6 +11,7 @@
 #include "PetWindow.h"
 #include "PlayCore.h"
 #include "Reflex.h"
+#include "ScreenView.h"
 #include "Sync.h"
 #include "Util.h"
 
@@ -113,6 +114,7 @@ public:
         m_relay->close();
         m_helm->stop();
         m_clip.reset(); // süren gönderme yarıda kalır
+        closeView();
         closeSync();
         m_station.reset(); // bağlantıya güle güle der, en çok bir iki saniye sürer
     }
@@ -311,6 +313,7 @@ private:
             else
                 h->heard(k, line);
         };
+        e.screen = [d = m_viewDoor](const Key& k, const gardi::Bytes& b) { d->heard(k, b); };
         e.sync = [y = m_sync](const Key& k, const gardi::Bytes& b) { y->heard(k, b); };
         e.unlinked = [this, r, y = m_sync](const Key& k, Failure f) {
             y->unlinked(k);
@@ -341,8 +344,10 @@ private:
             m_away->home = m_away->done = true;
         m_helm->stop();
         m_clip.reset();
+        closeView();
         closeSync();
         m_syncs.clear();
+        m_views.clear();
         m_shares.clear();
         m_reach.clear();
         m_clips.clear();
@@ -507,6 +512,13 @@ private:
                 steer();
             },
             shared || (m_shares.count(k) && QFileInfo::exists(helmExe())), shared.has_value());
+        row(QStringLiteral("👀"), QStringLiteral("Ekranına bak"),
+            !here ? QStringLiteral("Kablo takılınca") : m_views.count(k) ? QStringLiteral("Burada bir pencerede görünsün") : QStringLiteral("Karşılayıcı yenilenince"),
+            [this, k] {
+                m_card->close();
+                openView(k);
+            },
+            here && m_views.count(k));
         row(QStringLiteral("👋"), there ? QStringLiteral("Gardi'yi geri çağır") : QStringLiteral("Gardi oraya gitsin"),
             there ? QString() : !here ? QStringLiteral("Kablo takılınca") : m_ready.count(k) ? QStringLiteral("Çağırana kadar orada kalır") : QStringLiteral("Gardi oraya taşınıyor, biraz sonra"),
             [this, k, there, &c] {
@@ -545,6 +557,52 @@ private:
                               : m_stale.count(k) ? QStringLiteral("Bağlı, Karşılayıcı yenileniyor")
                                                  : QStringLiteral("Bağlı");
         m_card->showHome(shortened(nameOf(k), 30), state, rows, QStringLiteral("Bilgisayar ekle"), peers().size() > 1 ? QStringLiteral("Öbür bilgisayar  ›") : QString());
+    }
+
+    // ---------------------------------------------------------------- uzak ekran
+
+    // Station'ın iş parçacığı pencere açılıp kapanırken de gelir: kapı hep aynı durur, arkasındaki pencere değişir
+    struct ViewDoor {
+        std::mutex lock;
+        std::shared_ptr<ScreenView::Door> to;
+        void heard(const Key& k, const gardi::Bytes& b)
+        {
+            std::shared_ptr<ScreenView::Door> d;
+            {
+                const std::lock_guard<std::mutex> hold(lock);
+                d = to;
+            }
+            if (d)
+                d->heard(k, b);
+        }
+        void set(std::shared_ptr<ScreenView::Door> d)
+        {
+            const std::lock_guard<std::mutex> hold(lock);
+            to = std::move(d);
+        }
+    };
+    void openView(const Key& k)
+    {
+        if (!m_window || m_window->host() != k) {
+            closeView();
+            m_window = std::make_unique<ScreenView>(k, nameOf(k), [w = std::weak_ptr<Station>(m_station)](const Key& to, const gardi::Bytes& b) {
+                const auto s = w.lock();
+                return s && s->screen(to, b);
+            });
+            m_viewDoor->set(m_window->door());
+            m_window->onClosed = [this, r = m_relay] { r->post([this] { if (m_window && !m_window->isVisible()) closeView(); }); };
+            m_window->setLinked(linked(k));
+        }
+        if (m_window->isMinimized())
+            m_window->showNormal();
+        m_window->show();
+        m_window->raise();
+        m_window->activateWindow();
+    }
+    void closeView()
+    {
+        m_viewDoor->set(nullptr);
+        m_window.reset();
     }
 
     // ---------------------------------------------------------------- aynı monitör
@@ -934,6 +992,9 @@ private:
         m_ready.erase(k);
         m_reach.erase(k);
         m_syncs.erase(k);
+        m_views.erase(k);
+        if (m_window && m_window->host() == k)
+            m_window->setLinked(false);
         m_shares.erase(k);
         if (m_offerHelm == k)
             m_offerHelm.reset();
@@ -1088,6 +1149,11 @@ private:
             m_oldGreeter.reset();
         if (!stale(version))
             QSettings().remove(oldKey(l.key));
+        if (Guest::atLeast(version, 0, 9)) {
+            m_views.insert(l.key);
+            if (m_window && m_window->host() == l.key)
+                m_window->setLinked(true);
+        }
         if (Guest::atLeast(version, 0, 8))
             m_shares.insert(l.key);
         if (Guest::atLeast(version, 0, 7)) {
@@ -1557,6 +1623,9 @@ private:
     std::optional<Guest::Pack> m_pack;
     Job<std::optional<Guest::Pack>> m_packing;
     std::optional<Key> m_oldGreeter;
+    std::set<Key> m_views; // ekranını gösterebilen
+    const std::shared_ptr<ViewDoor> m_viewDoor = std::make_shared<ViewDoor>();
+    std::unique_ptr<ScreenView> m_window;
     std::set<Key> m_shares; // aynı monitörü paylaşmayı bilen
     Job<bool> m_turning;    // giriş değiştiriliyor
     std::optional<std::pair<Shared, bool>> m_turn; // sıradaki: hangi monitör, öbür girişe mi
