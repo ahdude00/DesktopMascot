@@ -5,8 +5,8 @@
 #include <functional>
 #include <optional>
 
-// Öbür bilgisayarla eşleşme: kabloda bulunanlar, kodun yazılması, sonucu. Birden çok bilgisayar varken ya da klasör
-// bırakılınca "nereye" sorusunu da sorar; öbür bilgisayarın ekranının nerede durduğu da burada sürüklenerek gösterilir. Çarpıya ya da Esc'e basınca kapanır.
+// Öbür bilgisayarla ilgili her şey: ayarları, eşleşme (kabloda bulunanlar, kodun yazılması, sonucu), klasör bırakılınca ya
+// da birden çok bilgisayar varken "nereye" sorusu, ekranının nerede durduğu. Çarpıya ya da Esc'e basınca kapanır.
 class LinkCard : public QWidget {
 public:
     std::function<void(int)> onPick;             // aramada i. bilgisayar; ardından showCode() beklenir
@@ -18,13 +18,22 @@ public:
     std::function<void(const QRect&)> onPlaced;  // ekran sürüklenip bırakıldı, yeni yeri
     std::function<void()> onPlaceDone;           // ekran yeri sayfası kapandı
 
+    std::function<void(int)> onChoice;           // eşleşilen bilgisayarın sayfasında i. satır
+    std::function<void()> onAdd;                 // "Bilgisayar ekle"
+    std::function<void()> onNext;                // birden çok bilgisayar varken sıradaki
+
     struct Row {
         QString title, hint;
+        QString icon = {};               // emoji; boşsa küçük bir bilgisayar
+        std::optional<bool> tick = {};   // açılıp kapanan bir ayar
+        bool enabled = true;
+        bool operator==(const Row& o) const { return title == o.title && hint == o.hint && icon == o.icon && tick == o.tick && enabled == o.enabled; }
     };
-    enum class Page { Search, Code, Busy, Done, Where, Place };
+    enum class Page { Home, Search, Code, Busy, Done, Where, Place };
 
     LinkCard();
     void place(QPointF feet, double S, const QRect& screen); // bundan sonra açılan kart buraya gelir
+    void showHome(const QString& name, const QString& state, const QList<Row>& rows, bool more); // açıkken yeniden çağrılınca tazelenir
     void showSearch();
     void setFound(const QList<Row>& rows);  // yalnızca aramada etkilidir
     void setWide(bool on);                   // bütün ağlara soruluyor
@@ -38,6 +47,7 @@ public:
 
     bool isOpen() const { return m_open; }
     Page page() const { return m_page; }
+    const QList<Row>& rows() const { return m_rows; }
     void tick(double dt);
 
     QRectF rowRect(int i) const;
@@ -69,7 +79,7 @@ private:
     Page m_page = Page::Search;
     QString m_title, m_text, m_trouble, m_code;
     QList<Row> m_rows;
-    bool m_canSort = false, m_wide = false;
+    bool m_canSort = false, m_wide = false, m_more = false;
     bool m_open = false, m_held = false, m_drag = false;
     int m_hover = Nothing;
     double m_age = 0;

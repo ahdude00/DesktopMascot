@@ -104,6 +104,10 @@ public:
             m_card->tick(dt);
             if (m_card->isOpen() && !c.hidden())
                 c.hold();
+            if (m_card->isOpen() && m_card->page() == LinkCard::Page::Home && (m_homeT -= dt) <= 0) {
+                m_homeT = .5;
+                fillHome(c); // bağlandı, koptu, yenilendi
+            }
         }
         if ((m_oldGreeter || m_offerHelm) && !c.hidden() && m_line.isEmpty() && !m_trip && !m_away && (m_askT -= dt) <= 0) {
             m_askT = 1;
@@ -144,64 +148,20 @@ public:
         }
     }
 
+    // Hepsi Gardi'ye tıklayınca açılan halkada: "Bilgisayar" düğmesi, arkasında tek kart. Sağ tık menüsüne bir şey koymaz.
     QList<Action> actions(ReflexCtx& c) override
     {
         QList<Action> all;
-        Action add{QStringLiteral("Bilgisayar ekle…"), [this, &c] { pair(c); }, m_on};
-        add.front = true;
-        all << add;
-        for (const Key& key : m_reach) { // açık olan, yoksa ilki
-            if (!helmOn(key) && std::any_of(m_reach.begin(), m_reach.end(), [this](const Key& k) { return helmOn(k); }))
-                continue;
-            Action helm{helmOn(key) ? QStringLiteral("Fareyi ve klavyeyi burada tut") : QStringLiteral("Fareyi ve klavyeyi öbür ekrana da geçir"), [this, key, &c] { setHelm(key, !helmOn(key), c); }};
-            helm.front = true;
-            all << helm;
-            break;
-        }
-        const QString group = QStringLiteral("Öbür bilgisayar");
-        const auto line = [&](const QString& text, std::function<void()> run, bool enabled = true, bool ticked = false) {
-            Action a{text, std::move(run), enabled, group};
-            a.ticked = ticked;
+        const auto ring = [&](const QString& icon, const QString& brief, std::function<void()> run) {
+            Action a{brief, std::move(run), m_on};
+            a.icon = icon;
+            a.brief = brief;
+            a.ring = true;
             all << a;
         };
-        for (const gardi::Peer& p : peers()) {
-            const QString name = shortened(qs(p.name), 28).replace(QLatin1Char('&'), QStringLiteral("&&"));
-            const Key key = p.key;
-            line(name + (!linked(key) ? QStringLiteral(": kablo bekleniyor")
-                         : m_old.count(key) ? QStringLiteral(": bağlı, Karşılayıcı eski")
-                         : m_stale.count(key) ? QStringLiteral(": bağlı, Karşılayıcı yenileniyor")
-                                              : QStringLiteral(": bağlı")), [] {}, false);
-            line(QStringLiteral("    Ekranının yerini ayarla…"), [this, key, &c] { openPlace(key, c); });
-            if (m_ready.count(key)) {
-                const bool there = m_away && m_awayTo == key;
-                line(there ? QStringLiteral("    Gardi'yi geri çağır") : QStringLiteral("    Gardi oraya gitsin"), [this, key, there, &c] { there ? recall() : visit(key, c); }, there || (!m_away && !m_trip));
-            }
-            if (m_reach.count(key))
-                line(QStringLiteral("    Fare ve klavye kenardan oraya geçsin"), [this, key, &c] { setHelm(key, !helmOn(key), c); }, true, helmOn(key));
-            if (m_clips.count(key) && helmOn(key))
-                line(QStringLiteral("    Kopyaladıklarım da fareyle geçsin"), [this, key] { setClip(key, !clipOn(key)); }, true, clipOn(key));
-            if (m_old.count(key))
-                line(QStringLiteral("    Karşılayıcı'yı yenile"), [this, key] { order(key, {greeter()}); }, linked(key));
-            line(QStringLiteral("    Unut"), [this, key, &c] {
-                const QString who = nameOf(key);
-                if (m_station && m_station->forget(key))
-                    c.tell(QStringLiteral("%1 ile artık konuşmuyoruz 👋").arg(who), 3500);
-                offers();
-                steer();
-            });
-        }
-        if (!m_going.empty())
-            line(QStringLiteral("Götürdüğünden vazgeç"), [this] {
-                for (const auto& [id, g] : std::map<gardi::TransferId, Going>(m_going))
-                    m_station->cancel(id);
-            });
-        line(QStringLiteral("Karşılayıcı'yı göster"), [this] { showGreeter(); });
-        if (m_gotT > 0) {
-            Action got{QStringLiteral("Gelenleri aç"), [this] { reveal(m_got); }, true, group};
-            got.icon = QStringLiteral("📦");
-            got.brief = QStringLiteral("Gelenler");
-            all << got;
-        }
+        ring(QStringLiteral("🖥️"), QStringLiteral("Bilgisayar"), [this, &c] { openHome(c); });
+        if (m_gotT > 0)
+            ring(QStringLiteral("📦"), QStringLiteral("Gelenler"), [this] { reveal(m_got); });
         return all;
     }
 
@@ -418,6 +378,92 @@ private:
         }
         return QStringLiteral("yan");
     }
+    // ---------------------------------------------------------------- eşleşilen bilgisayarın sayfası
+
+    void openHome(ReflexCtx& c)
+    {
+        const auto all = peers();
+        if (all.empty())
+            return pair(c); // daha kimse yok: doğrudan ekleme
+        const auto known = [&](const Key& k) { return std::any_of(all.begin(), all.end(), [&](const gardi::Peer& p) { return p.key == k; }); };
+        if (!known(m_home) || !linked(m_home)) {
+            const auto it = std::find_if(all.begin(), all.end(), [this](const gardi::Peer& p) { return linked(p.key); });
+            m_home = (it == all.end() ? all.front() : *it).key;
+        }
+        m_sure = false;
+        m_screens = DeskSys::screens();
+        c.clearBubble();
+        card(c);
+        fillHome(c);
+    }
+    void fillHome(ReflexCtx& c)
+    {
+        const Key k = m_home;
+        const bool here = linked(k), on = helmOn(k), there = m_away && m_awayTo == k;
+        QList<LinkCard::Row> rows;
+        m_homeRuns.clear();
+        const auto row = [&](const QString& icon, const QString& title, const QString& hint, std::function<void()> run, bool enabled = true, std::optional<bool> tick = {}) {
+            rows << LinkCard::Row{title, hint, icon, tick, enabled};
+            m_homeRuns.push_back(std::move(run));
+        };
+        if (QFileInfo::exists(helmExe()))
+            row(QStringLiteral("🖱️"), QStringLiteral("Fare ve klavye"),
+                !on                  ? QStringLiteral("Ekranın kenarından oraya geçsin")
+                : m_helmFailed       ? QStringLiteral("Yardımcı açılmadı, güvenlik programına bak")
+                : !here              ? QStringLiteral("Kablo takılınca geçer")
+                : !m_reach.count(k)  ? QStringLiteral("Karşılayıcı yenilenince geçer")
+                                     : QStringLiteral("%1 kenara dayan, dönüş Ctrl+Alt+Esc").arg(edgeOf(k).left(1).toUpper() + edgeOf(k).mid(1)),
+                [this, k, &c] { setHelm(k, !helmOn(k) || m_helmFailed, c, false); }, true, on && !m_helmFailed);
+        row(QStringLiteral("📋"), QStringLiteral("Kopyaladıklarım"),
+            on && here && !m_clips.count(k) ? QStringLiteral("Karşılayıcı yenilenince geçer") : QStringLiteral("Metin ve resim fareyle birlikte geçsin"), [this, k] { setClip(k, !clipOn(k)); }, on,
+            on && clipOn(k));
+        row(QStringLiteral("🖥️"), QStringLiteral("Ekranının yeri"), QStringLiteral("Şimdi %1 tarafta. Değiştirmek için tıkla").arg(edgeOf(k)), [this, k, &c] { openPlace(k, c); });
+        row(QStringLiteral("👋"), there ? QStringLiteral("Gardi'yi geri çağır") : QStringLiteral("Gardi oraya gitsin"),
+            there ? QString() : !here ? QStringLiteral("Kablo takılınca") : m_ready.count(k) ? QStringLiteral("Çağırana kadar orada kalır") : QStringLiteral("Gardi oraya taşınıyor, biraz sonra"),
+            [this, k, there, &c] {
+                m_card->close();
+                there ? recall() : visit(k, c);
+            },
+            there || (m_ready.count(k) && !m_away && !m_trip));
+        if (m_old.count(k))
+            row(QStringLiteral("🔄"), QStringLiteral("Karşılayıcı'yı yenile"), QStringLiteral("Eski sürüm: bazı yenilikler orada çalışmaz"), [this, k] {
+                m_card->close();
+                order(k, {greeter()});
+            }, here);
+        if (std::any_of(m_going.begin(), m_going.end(), [&](const auto& g) { return g.second.to == k; }))
+            row(QStringLiteral("✋"), QStringLiteral("Götürdüğünden vazgeç"), {}, [this, k] {
+                for (const auto& [id, g] : std::map<gardi::TransferId, Going>(m_going))
+                    if (g.to == k)
+                        m_station->cancel(id);
+            });
+        row(QStringLiteral("🗑️"), m_sure ? QStringLiteral("Emin misin? Bir daha tıkla") : QStringLiteral("Bu bilgisayarı unut"), QStringLiteral("Yeniden bağlanmak için kod gerekir"), [this, k, &c] {
+            if (!std::exchange(m_sure, true))
+                return;
+            m_sure = false;
+            const QString who = nameOf(k);
+            m_card->close();
+            if (m_station && m_station->forget(k))
+                c.tell(QStringLiteral("%1 ile artık konuşmuyoruz 👋").arg(who), 3500);
+            offers();
+            steer();
+        });
+        const QString state = !here              ? QStringLiteral("Kablo bekleniyor")
+                              : m_old.count(k)   ? QStringLiteral("Bağlı, Karşılayıcı eski")
+                              : m_stale.count(k) ? QStringLiteral("Bağlı, Karşılayıcı yenileniyor")
+                                                 : QStringLiteral("Bağlı");
+        m_card->showHome(shortened(nameOf(k), 30), state, rows, peers().size() > 1);
+    }
+    void nextHome(ReflexCtx& c)
+    {
+        const auto all = peers();
+        const auto it = std::find_if(all.begin(), all.end(), [this](const gardi::Peer& p) { return p.key == m_home; });
+        if (all.empty())
+            return;
+        m_home = (it == all.end() || it + 1 == all.end() ? all.front() : *(it + 1)).key;
+        m_sure = false;
+        fillHome(c);
+    }
+
     void openPlace(const Key& k, ReflexCtx& c)
     {
         m_screens = DeskSys::screens();
@@ -460,7 +506,7 @@ private:
         if (m_away && m_awayTo == k) // orada kapandı: yalnız kalmayalım
             m_away->home = true;
         if (f == Failure::NotPaired)
-            m_c->offer(QStringLiteral("%1 beni unutmuş 🥺 Sağ tık menümden yeniden ekleyebilirsin").arg(nameOf(k)), 5000, true);
+            m_c->offer(QStringLiteral("%1 beni unutmuş 🥺 Üstüme tıkla, Bilgisayar’dan yeniden ekle").arg(nameOf(k)), 5000, true);
         else if (f == Failure::OtherVersion)
             m_c->offer(QStringLiteral("%1 ile anlaşamıyoruz: oradaki Karşılayıcı'nın sürümü başka").arg(nameOf(k)), 5000);
     }
@@ -489,6 +535,19 @@ private:
             };
             m_card->onGreeter = [this] { showGreeter(); };
             m_card->onWhere = [this](int i) { where(i); };
+            m_card->onAdd = [this, &c] { pair(c); };
+            m_card->onNext = [this, &c] { nextHome(c); };
+            m_card->onChoice = [this, &c](int i) {
+                if (i >= int(m_homeRuns.size()))
+                    return;
+                const auto run = m_homeRuns[size_t(i)]; // çalışırken liste yenilenebilir
+                const bool sure = m_sure;
+                run();
+                if (sure)
+                    m_sure = false; // araya başka bir satır girdi
+                if (m_card->isOpen() && m_card->page() == LinkCard::Page::Home)
+                    fillHome(c);
+            };
             m_card->onPlaced = [this](const QRect& r) {
                 QSettings().setValue(placeKey(m_placing), r.topLeft());
                 steer();
@@ -737,7 +796,7 @@ private:
     static QString helmKey(const Key& k) { return QStringLiteral("baglanti/fare/") + qs(gardi::hex(k.data(), 8)); }
     static QString helmAskedKey(const Key& k) { return QStringLiteral("baglanti/fareSoruldu/") + qs(gardi::hex(k.data(), 8)); }
     static bool helmOn(const Key& k) { return QSettings().value(helmKey(k)).toBool(); }
-    void setHelm(const Key& k, bool on, ReflexCtx& c)
+    void setHelm(const Key& k, bool on, ReflexCtx& c, bool aloud = true) // aloud: karttan değil, sorudan geldi; sözle de anlatır
     {
         QSettings().setValue(helmKey(k), on);
         QSettings().setValue(helmAskedKey(k), kAsks);
@@ -745,10 +804,10 @@ private:
         m_helmFailed = false;
         steer();
         if (!on)
-            c.tell(QStringLiteral("Tamam, fare ve klavye hep burada 👌"), 3000);
-        else if (!m_helmFailed && !QSettings().contains(placeKey(k)))
+            return;
+        if (!m_helmFailed && !QSettings().contains(placeKey(k)))
             openPlace(k, c); // önce nerede durduğunu göster; kapanınca nasıl geçileceğini anlatır
-        else if (!m_helmFailed)
+        else if (!m_helmFailed && aloud)
             explain(k, c);
     }
     void explain(const Key& k, ReflexCtx& c)
@@ -836,7 +895,7 @@ private:
                   [this, to, &c](ReflexCtx::Answer a) {
                       if (a == ReflexCtx::Answer::Yes)
                           setHelm(to, true, c);
-                      else // istemediyse bir daha sorulmaz, cevaplamadıysa birkaç kez daha; menüde hep durur
+                      else // istemediyse bir daha sorulmaz, cevaplamadıysa birkaç kez daha; kartında hep durur
                           QSettings().setValue(helmAskedKey(to), a == ReflexCtx::Answer::No ? kAsks : QSettings().value(helmAskedKey(to)).toInt() + 1);
                   }, true))
             m_offerHelm.reset();
@@ -850,7 +909,7 @@ private:
                       if (a == ReflexCtx::Answer::Yes)
                           order(to, {greeter()});
                       else if (a == ReflexCtx::Answer::No)
-                          QSettings().setValue(oldKey(to), true); // bir daha sormaz, menüden yapılabilir
+                          QSettings().setValue(oldKey(to), true); // bir daha sormaz, kartından yapılabilir
                   }, true))
             m_oldGreeter.reset();
     }
@@ -1045,6 +1104,10 @@ private:
     double m_mouseT = 0, m_screensT = 0;
     QVector<Layout::Screen> m_screens; // bu bilgisayarın ekranları
     Key m_placing{};
+    Key m_home{}; // sayfası açık olan
+    std::vector<std::function<void()>> m_homeRuns; // satırların işi
+    double m_homeT = 0;
+    bool m_sure = false; // "unut"a bir kez basıldı
     bool m_helmFailed = false, m_followed = false, m_followTried = true;
     std::set<Key> m_old; // Karşılayıcı'sı misafir ağırlayamayanlar
     std::shared_ptr<Relay> m_relay = std::make_shared<Relay>();

@@ -32,6 +32,7 @@ public:
         QString brief = {};    // oradaki kısa adı
         QString what = {};     // iki huyun kısa adı aynı anda aynıysa onun yerine yazılır: "Pencereler"
         bool front = false;    // kendiliğinden yapılanların arasında değil, sağ tık menüsünün başında durur
+        bool ring = false;     // yalnızca halkada; sağ tık menüsünde görünmez
     };
 
     virtual ~Reflex() = default;

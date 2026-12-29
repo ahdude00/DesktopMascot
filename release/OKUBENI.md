@@ -44,7 +44,7 @@ klasörlere dokunmaz. Yazılım projelerini, program ve Windows klasörlerini, U
 
 İki bilgisayarı bir Ethernet kablosuyla birbirine bağla. Bu bilgisayarda yönetici izni ya da IP ayarı gerekmez.
 
-1. Sağ tık menüsünden **Bilgisayar ekle…** de, **Karşılayıcı'yı göster**'e bas. Açılan klasördeki `Karsilayici.exe`'yi bir
+1. Gardi'ye tıkla, çıkan düğmelerden **Bilgisayar**'a bas. Açılan kartta **Karşılayıcı'yı göster** de. Açılan klasördeki `Karsilayici.exe`'yi bir
    bellekle öbür bilgisayara taşı.
 2. Orada çift tıkla, **Başla** de, Windows'un sorusunu onayla. Ekranda altı haneli bir kod çıkar.
 3. Gardi'nin kartında o bilgisayarı seç, kodu yaz. Bu bir kez yapılır; sonra kabloyu takman yeter.
@@ -54,24 +54,24 @@ götürür. Klasör bırakırsan götürmesini mi, düzenlemesini mi istediğini
 götürür; Gardi'yi kapatırsan unutur. Kablo yolda çıkarsa kaldığı yerden sürer. Senin dosyan yerinde kalır, orada aynı adda
 bir şey varsa üstüne yazılmaz.
 
-Öbür bilgisayarın ekranı nerede duruyorsa **Kendiliğinden yaptıkları > Öbür bilgisayar > Ekranının yerini ayarla…** ile göster:
-küçük resmini sağına, soluna, üstüne ya da altına sürükle. Gardi o yandan çıkar, fare de tam oradan geçer. Aynı menüden
-bilgisayarı unutturabilirsin de. Dosyalar şifreli gider, internete çıkmaz. Gardi yalnızca doğrudan kabloya bakar; şirket ya da
+Bundan sonra her şey aynı yerde: Gardi'ye tıkla, **Bilgisayar**'a bas. **Ekranının yeri** satırından öbür ekranın küçük resmini
+sağına, soluna, üstüne ya da altına sürükle; Gardi o yandan çıkar, fare de tam oradan geçer. Başka bir bilgisayar eklemek ve
+unutturmak da bu kartta. Dosyalar şifreli gider, internete çıkmaz. Gardi yalnızca doğrudan kabloya bakar; şirket ya da
 ev ağına ancak **Bütün ağlarda ara** dersen sorar.
 
 **Gardi oraya da uğrar.** Eşleştikten sonra kendi programını kablodan öbür bilgisayara yollar; orada bir şey kurman gerekmez.
 Hazır olunca götürdüğü dosyayla buradan çıkıp öbür ekranda belirir, dosyayı bırakır ve döner. Üstüne tıklayıp **Aç** dersen
-gelen dosyayı gösterir. Yanında dursun istersen **Kendiliğinden yaptıkları > Öbür bilgisayar > Gardi oraya gitsin** de. Geri
+gelen dosyayı gösterir. Yanında dursun istersen aynı kartta **Gardi oraya gitsin** de. Geri
 çağırmak için ekranın kenarındaki etikete ya da orada Gardi'ye tıklayıp **Dön**'e bas. Kablo çıkarsa kendisi buraya döner; aynı
 anda iki Gardi olmaz.
 
-**Fare ve klavye de geçer.** Gardi bağlanınca sorar; sonradan sağ tık menüsündeki **Fareyi ve klavyeyi öbür ekrana da geçir**
-satırından açıp kapatabilirsin. Ekranın öbür bilgisayardan yana olan kenarına kısaca dayan, imleç oraya geçer. Karşı kenara
+**Fare ve klavye de geçer.** Gardi bağlanınca sorar; sonradan **Bilgisayar** kartındaki **Fare ve klavye** anahtarından
+açıp kapatabilirsin. Ekranın öbür bilgisayardan yana olan kenarına kısaca dayan, imleç oraya geçer. Karşı kenara
 dayanınca geri gelir. Orada biraz kalırsan Gardi de peşinden gider.
 
 - **Kopyaladıkların da seninle geçer:** burada kopyala, oraya geç, yapıştır; dönerken de aynısı. Metin, biçimli metin ve resim
   gider. Kopyaladığın dosyalar gitmez, onları Gardi'nin üstüne bırak. Parola yöneticilerinin gizli işaretledikleri de gitmez.
-  İstemezsen **Kendiliğinden yaptıkları > Öbür bilgisayar** menüsünden kapat.
+  İstemezsen aynı karttan kapat.
 - **Ctrl+Alt+Esc** her durumda hemen geri getirir. Kablo çıkınca ve ekran kilitlenince de kendiliğinden döner.
 - Tam ekran oyunda ve sunumda, bir şeyi sürüklerken ve ekranın köşelerinde geçmez.
 - Orada yönetici olarak açılmış pencerelere ve Windows'un izin ekranına uzanamaz; onları o bilgisayarın kendi faresiyle kullan.

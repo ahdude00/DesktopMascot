@@ -82,6 +82,24 @@ void LinkCard::open(Page page, int height)
     update();
 }
 
+void LinkCard::showHome(const QString& name, const QString& state, const QList<Row>& rows, bool more)
+{
+    if (m_open && m_page == Page::Home && m_title == name && m_text == state && m_rows == rows && m_more == more)
+        return;
+    const bool same = m_open && m_page == Page::Home && m_title == name && m_rows.size() == rows.size();
+    const int hover = m_hover;
+    const double age = m_age;
+    m_title = name;
+    m_text = state;
+    m_rows = rows;
+    m_more = more;
+    open(Page::Home, kHead + int(m_rows.size()) * kRow + 14 + kFoot);
+    if (same) { // yalnızca tazelendi: imlecin altındaki satır basılabilir kalsın
+        m_hover = hover;
+        m_age = age;
+    }
+}
+
 void LinkCard::showSearch()
 {
     m_rows.clear();
@@ -94,9 +112,8 @@ void LinkCard::setFound(const QList<Row>& rows)
 {
     if (m_page != Page::Search || !m_open)
         return;
-    const auto same = [](const Row& a, const Row& b) { return a.title == b.title && a.hint == b.hint; };
     const QList<Row> now = rows.mid(0, kMost);
-    if (now.size() == m_rows.size() && std::equal(now.begin(), now.end(), m_rows.begin(), same))
+    if (now == m_rows)
         return;
     m_rows = now;
     const int hover = m_hover;
@@ -188,7 +205,7 @@ void LinkCard::tick(double dt)
     m_age += dt;
     if (m_page == Page::Done && m_age > kBye && !underMouse())
         close();
-    else if (m_page != Page::Where && m_page != Page::Place)
+    else if (m_page != Page::Where && m_page != Page::Place && m_page != Page::Home)
         update(); // arama noktaları, imleç
 }
 
@@ -208,6 +225,7 @@ QRectF LinkCard::boxRect(int i) const
 QString LinkCard::leftText() const
 {
     switch (m_page) {
+    case Page::Home: return QStringLiteral("Bilgisayar ekle");
     case Page::Search: return QStringLiteral("Karşılayıcı'yı göster");
     case Page::Where: return m_canSort ? QStringLiteral("Klasörü düzenle") : QString();
     default: return {};
@@ -215,6 +233,8 @@ QString LinkCard::leftText() const
 }
 QString LinkCard::rightText() const
 {
+    if (m_page == Page::Home)
+        return m_more ? QStringLiteral("Öbür bilgisayar  ›") : QString();
     if (m_page == Page::Search)
         return m_wide ? QString() : QStringLiteral("Bütün ağlarda ara");
     return m_page == Page::Where ? QStringLiteral("Vazgeç") : m_page == Page::Place ? QStringLiteral("Tamam") : QString();
@@ -250,9 +270,9 @@ int LinkCard::spotAt(QPointF p) const
         return Left;
     if (!rightText().isEmpty() && rightRect().contains(p))
         return Right;
-    if (m_page == Page::Search || m_page == Page::Where)
+    if (m_page == Page::Search || m_page == Page::Where || m_page == Page::Home)
         for (int i = 0; i < int(m_rows.size()); ++i)
-            if (rowRect(i).contains(p))
+            if (m_rows[i].enabled && rowRect(i).contains(p))
                 return i;
     return Nothing;
 }
@@ -310,6 +330,13 @@ void LinkCard::mousePressEvent(QMouseEvent* e)
     };
     if (i == Close || (i == Right && (m_page == Page::Where || m_page == Page::Place))) {
         dismiss();
+    } else if (m_page == Page::Home && i != Nothing) {
+        if (i == Left)
+            call(onAdd);
+        else if (i == Right)
+            call(onNext);
+        else
+            call(onChoice, i);
     } else if (i == Left && m_page == Page::Search) {
         call(onGreeter);
     } else if (i == Right) {
@@ -413,7 +440,7 @@ void LinkCard::paintEvent(QPaintEvent*)
 {
     QPainter p(this);
     paintBox(p, rect());
-    const bool list = m_page == Page::Search || m_page == Page::Where;
+    const bool list = m_page == Page::Search || m_page == Page::Where || m_page == Page::Home;
     paintComputer(p, {kPad + 14.0, 30}, m_page == Page::Done ? QColor(0xA9, 0xE3, 0xBF) : QColor(0x9F, 0xD8, 0xF5));
     p.setFont(fontOf(15, QFont::DemiBold));
     p.setPen(kInk);
@@ -435,6 +462,11 @@ void LinkCard::paintEvent(QPaintEvent*)
                        QStringLiteral("Öbür bilgisayarda Karşılayıcı'yı aç ve kabloyu tak. Bende bir kopyası var: aşağıdan göster de, bir belleğe "
                                       "kopyalayıp orada çift tıkla.\n\nOrada bir kod çıkınca bilgisayarın burada görünecek."));
         }
+        break;
+    case Page::Home:
+        line(p, head, m_title);
+        small();
+        line(p, sub, m_text);
         break;
     case Page::Where:
         line(p, head, m_title);
@@ -488,15 +520,34 @@ void LinkCard::paintEvent(QPaintEvent*)
         p.setPen(Qt::NoPen);
         p.setBrush(i == m_hover ? QColor(0xFF, 0xF1, 0xD6) : kPanel);
         p.drawRoundedRect(r, 9, 9);
-        paintComputer(p, {r.left() + 24, r.center().y()}, QColor(0x9F, 0xD8, 0xF5));
+        p.setOpacity(m_rows[i].enabled ? 1 : .45);
+        if (m_rows[i].icon.isEmpty()) {
+            paintComputer(p, {r.left() + 24, r.center().y()}, QColor(0x9F, 0xD8, 0xF5));
+        } else {
+            QFont f(QStringLiteral("Segoe UI Emoji"));
+            f.setPixelSize(19);
+            p.setFont(f);
+            p.setPen(kInk);
+            p.drawText(QRectF(r.left() + 6, r.top(), 36, r.height()), Qt::AlignCenter, m_rows[i].icon);
+        }
+        if (m_rows[i].tick) { // anahtar
+            const bool on = *m_rows[i].tick;
+            const QRectF k(r.right() - 48, r.center().y() - 10, 36, 20);
+            p.setPen(Qt::NoPen);
+            p.setBrush(on ? kGreen : QColor(0xB8, 0xC4, 0xCE));
+            p.drawRoundedRect(k, 10, 10);
+            p.setBrush(Qt::white);
+            p.drawEllipse(QPointF(on ? k.right() - 10 : k.left() + 10, k.center().y()), 7.5, 7.5);
+        }
         p.setFont(fontOf(14, QFont::DemiBold));
         p.setPen(kInk);
-        const QRectF text = r.adjusted(48, 0, -12, 0);
+        const QRectF text = r.adjusted(48, 0, m_rows[i].tick ? -56 : -12, 0);
         line(p, m_rows[i].hint.isEmpty() ? text : QRectF(text.left(), r.top() + 4, text.width(), 19), m_rows[i].title);
         p.setFont(fontOf(12, QFont::Normal));
         p.setPen(kDim);
         if (!m_rows[i].hint.isEmpty())
             line(p, {text.left(), r.top() + 22, text.width(), 16}, m_rows[i].hint);
+        p.setOpacity(1);
     }
     const auto button = [&](const QRectF& r, const QString& text, bool hot) {
         if (text.isEmpty())
