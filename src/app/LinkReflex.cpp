@@ -348,6 +348,7 @@ private:
         closeSync();
         m_syncs.clear();
         m_views.clear();
+        m_uses.clear();
         m_shares.clear();
         m_reach.clear();
         m_clips.clear();
@@ -494,8 +495,8 @@ private:
                                      : QStringLiteral("%1 kenara dayan, dönüş Ctrl+Alt+Esc").arg(edgeOf(k).left(1).toUpper() + edgeOf(k).mid(1)),
                 [this, k, &c] { setHelm(k, !helmOn(k) || m_helmFailed, c, false); }, true, on && !m_helmFailed);
         row(QStringLiteral("📋"), QStringLiteral("Kopyaladıklarım"),
-            on && here && !m_clips.count(k) ? QStringLiteral("Karşılayıcı yenilenince geçer") : QStringLiteral("Metin ve resim fareyle birlikte geçsin"), [this, k] { setClip(k, !clipOn(k)); }, on,
-            on && clipOn(k));
+            on && here && !m_clips.count(k) ? QStringLiteral("Karşılayıcı yenilenince geçer") : QStringLiteral("Metin ve resim fareyle birlikte geçsin"), [this, k] { setClip(k, !clipOn(k)); }, on || m_uses.count(k),
+            (on || m_uses.count(k)) && clipOn(k));
         const auto shared = sharedOf(k);
         row(QStringLiteral("🖥️"), QStringLiteral("Ekranının yeri"), shared ? QStringLiteral("Aynı monitörde duruyor") : QStringLiteral("Şimdi %1 tarafta. Değiştirmek için tıkla").arg(edgeOf(k)),
             [this, k, &c] { openPlace(k, c); }, !shared);
@@ -513,7 +514,7 @@ private:
             },
             shared || (m_shares.count(k) && QFileInfo::exists(helmExe())), shared.has_value());
         row(QStringLiteral("👀"), QStringLiteral("Ekranına bak"),
-            !here ? QStringLiteral("Kablo takılınca") : m_views.count(k) ? QStringLiteral("Burada bir pencerede görünsün") : QStringLiteral("Karşılayıcı yenilenince"),
+            !here ? QStringLiteral("Kablo takılınca") : m_views.count(k) ? m_uses.count(k) ? QStringLiteral("Burada bir pencerede, içinden de kullan") : QStringLiteral("Burada bir pencerede görünsün") : QStringLiteral("Karşılayıcı yenilenince"),
             [this, k] {
                 m_card->close();
                 openView(k);
@@ -591,7 +592,17 @@ private:
             });
             m_viewDoor->set(m_window->door());
             m_window->onClosed = [this, r = m_relay] { r->post([this] { if (m_window && !m_window->isVisible()) closeView(); }); };
+            m_window->say = [this, k](const std::string& line) {
+                if (m_station)
+                    m_station->input(k, line);
+            };
+            m_window->onUse = [this, k](bool on) { // kopyalanan da birlikte geçer
+                carryClip(on ? std::nullopt : std::optional<Key>(k), on ? std::optional<Key>(k) : std::nullopt);
+                steer(); // tam ekranın kenarına dayanan el öbür bilgisayara kaçmasın
+            };
             m_window->setLinked(linked(k));
+            m_window->setUsable(m_uses.count(k) > 0);
+            m_window->setElsewhere(m_mouseAt.has_value());
         }
         if (m_window->isMinimized())
             m_window->showNormal();
@@ -1151,8 +1162,14 @@ private:
             QSettings().remove(oldKey(l.key));
         if (Guest::atLeast(version, 0, 9)) {
             m_views.insert(l.key);
-            if (m_window && m_window->host() == l.key)
+            if (Guest::atLeast(version, 0, 10))
+                m_uses.insert(l.key);
+            else
+                m_uses.erase(l.key);
+            if (m_window && m_window->host() == l.key) {
                 m_window->setLinked(true);
+                m_window->setUsable(m_uses.count(l.key) > 0);
+            }
         }
         if (Guest::atLeast(version, 0, 8))
             m_shares.insert(l.key);
@@ -1357,6 +1374,8 @@ private:
             if (!ok)
                 return helmGone();
         }
+        if (m_window && m_window->inUse())
+            all.clear();
         m_helm->setPlaces(all, shared);
     }
     void helmGone()
@@ -1396,6 +1415,8 @@ private:
         if (const auto s = to ? sharedOf(*to) : std::nullopt)
             turn(*to, *s, true);
         m_mouseAt = to;
+        if (m_window)
+            m_window->setElsewhere(to.has_value());
         m_mouseT = 0;
         m_followTried = false;
     }
@@ -1624,6 +1645,7 @@ private:
     Job<std::optional<Guest::Pack>> m_packing;
     std::optional<Key> m_oldGreeter;
     std::set<Key> m_views; // ekranını gösterebilen
+    std::set<Key> m_uses;  // penceresinden kullanılabilen
     const std::shared_ptr<ViewDoor> m_viewDoor = std::make_shared<ViewDoor>();
     std::unique_ptr<ScreenView> m_window;
     std::set<Key> m_shares; // aynı monitörü paylaşmayı bilen
